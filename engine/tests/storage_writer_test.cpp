@@ -89,8 +89,8 @@ TEST_CASE("one failing op in a batch of 100: 99 commit, 1 error reaches its call
   db.writer().exec("CREATE TABLE t(x INTEGER)");
   std::vector<std::future<int>> results;
   {
+    Gate gate;  // outlives w: the writer thread may still be inside open.wait()
     Writer w{db.writer()};
-    Gate gate;
     gate.hold(w);  // all 100 ops land in the queue, then in one batch
     for (int i = 0; i < 100; ++i)
       results.push_back(w.submit([i](Connection& c) {
@@ -125,8 +125,8 @@ TEST_CASE("shutdown with 5k queued ops persists all of them and truncates the WA
   Database db{dir.path, 2};
   db.writer().exec("CREATE TABLE t(x INTEGER)");
   {
+    Gate gate;  // outlives w: the writer thread may still be inside open.wait()
     Writer w{db.writer()};
-    Gate gate;
     gate.hold(w);
     for (int i = 0; i < 5000; ++i) w.post([i](Connection& c) { insert(c, i); });
     REQUIRE(w.depth() == 5000);
@@ -139,8 +139,8 @@ TEST_CASE("shutdown with 5k queued ops persists all of them and truncates the WA
 TEST_CASE("a full queue blocks, then throws Backpressure") {
   TempDir dir;
   Database db{dir.path, 2};
+  Gate gate;  // outlives w: the writer thread may still be inside open.wait()
   Writer w{db.writer(), {.capacity = 1, .enqueue_timeout = std::chrono::milliseconds{50}}};
-  Gate gate;
   gate.hold(w);
   w.post([](Connection&) {});  // fills the only slot
   CHECK_THROWS_AS(w.post([](Connection&) {}), Backpressure);
