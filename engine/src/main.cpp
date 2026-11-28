@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "server/http_server.hpp"
+#include "storage/db.hpp"
 
 namespace {
 
@@ -38,7 +39,7 @@ void usage(std::FILE* out) {
 
 int serve(std::span<char*> args) {
   sutra::server::ServerOptions opts;
-  std::string data_dir = "./sutra-data";  // used from Phase 1 (storage)
+  std::string data_dir = "./sutra-data";
   for (std::size_t i = 0; i < args.size(); ++i) {
     const std::string_view flag = args[i];
     if (i + 1 >= args.size()) {
@@ -61,7 +62,14 @@ int serve(std::span<char*> args) {
       return kExitUsage;
     }
   }
-  return sutra::server::run_server(opts);
+  try {
+    // ponytail: only creates/validates the DB for now; the server takes it in #41.
+    const sutra::storage::Database db{data_dir};
+    return sutra::server::run_server(opts);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "sutra: %s\n", e.what());
+    return 1;
+  }
 }
 
 }  // namespace

@@ -13,6 +13,7 @@ option(SUTRA_SANITIZE "Build with ASan + UBSan" OFF)
 find_package(Boost CONFIG REQUIRED COMPONENTS beast asio)
 find_package(ZLIB REQUIRED)
 find_package(OpenSSL REQUIRED)
+find_package(unofficial-sqlite3 CONFIG REQUIRED)
 find_package(Catch2 3 CONFIG REQUIRED)
 
 execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -41,7 +42,7 @@ add_library(sutra_core STATIC ${SUTRA_CORE_SOURCES} ${SUTRA_EMBEDDED_ASSETS})
 target_include_directories(sutra_core PUBLIC engine/include)
 target_compile_definitions(sutra_core PUBLIC
   SUTRA_VERSION="${PROJECT_VERSION}" SUTRA_GIT_SHA="${SUTRA_GIT_SHA}")
-target_link_libraries(sutra_core PUBLIC Boost::beast Boost::asio ZLIB::ZLIB PRIVATE sutra_warnings)
+target_link_libraries(sutra_core PUBLIC Boost::beast Boost::asio ZLIB::ZLIB unofficial::sqlite3::sqlite3 PRIVATE sutra_warnings)
 
 add_executable(sutra engine/src/main.cpp)
 target_link_libraries(sutra PRIVATE sutra_core sutra_warnings)
@@ -52,3 +53,8 @@ add_executable(sutra_tests ${SUTRA_TEST_SOURCES})
 target_link_libraries(sutra_tests PRIVATE sutra_core sutra_warnings Catch2::Catch2WithMain OpenSSL::Crypto)
 include(Catch)
 catch_discover_tests(sutra_tests)
+
+# Storage boundary: SQLite is only called from engine/src/storage/.
+add_test(NAME no_raw_sqlite_outside_storage
+  COMMAND sh -c "! grep -rnE 'sqlite3_[a-z0-9_]+ *\\(' engine --include=*.cpp --include=*.hpp | grep -v '^engine/src/storage/'"
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
