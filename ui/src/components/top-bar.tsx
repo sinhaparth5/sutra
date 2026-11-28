@@ -1,0 +1,66 @@
+import { Link, useRouterState } from '@tanstack/react-router'
+import { Bell, ChevronRight, Plus } from 'lucide-react'
+import { useEffect, useState } from 'react'
+
+import { Button } from '@/components/ui/button'
+import { SidebarTrigger } from '@/components/ui/sidebar'
+import { findNav } from '@/lib/nav'
+
+function useClock() {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 15_000)
+    return () => clearInterval(id)
+  }, [])
+  return now
+}
+
+const fmt = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+})
+
+export function TopBar() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const current = findNav(pathname)
+  const parts = fmt.formatToParts(useClock())
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
+  const clock = `${part('weekday')}, ${part('month')} ${part('day')} · ${part('hour')}:${part('minute')} ${part('dayPeriod')}`
+
+  return (
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
+      <SidebarTrigger className="-ml-1" />
+      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-muted-foreground">
+        {current && (
+          <>
+            <span>{current.group.label}</span>
+            <ChevronRight className="size-3.5" />
+            <Link to={current.item.to} className="font-medium text-foreground">
+              {current.item.title}
+            </Link>
+          </>
+        )}
+      </nav>
+
+      <div className="ml-auto flex items-center gap-2">
+        {/* Dot turns green once the telemetry WebSocket exists (Phase 4). */}
+        <span className="hidden items-center gap-2 rounded-full border bg-muted px-2.5 py-1 font-mono text-[11px] uppercase tracking-wide sm:inline-flex">
+          <span className="size-1.5 rounded-full bg-muted-foreground" />
+          {clock}
+        </span>
+        <Button variant="outline" size="icon" aria-label="Notifications">
+          <Bell />
+        </Button>
+        <Button asChild>
+          <Link to="/workflows">
+            <Plus />
+            New workflow
+          </Link>
+        </Button>
+      </div>
+    </header>
+  )
+}

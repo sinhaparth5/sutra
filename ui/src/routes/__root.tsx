@@ -1,0 +1,51 @@
+import type { QueryClient } from '@tanstack/react-query'
+import { Outlet, createRootRouteWithContext } from '@tanstack/react-router'
+import { lazy, Suspense, useState } from 'react'
+
+import { AppSidebar } from '@/components/app-sidebar'
+import { CommandMenu } from '@/components/command-menu'
+import { TopBar } from '@/components/top-bar'
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
+import { Toaster } from '@/components/ui/sonner'
+import { TooltipProvider } from '@/components/ui/tooltip'
+
+const Devtools = import.meta.env.DEV
+  ? lazy(async () => {
+      const [{ TanStackRouterDevtools }, { ReactQueryDevtools }] = await Promise.all([
+        import('@tanstack/react-router-devtools'),
+        import('@tanstack/react-query-devtools'),
+      ])
+      return {
+        default: () => (
+          <>
+            <TanStackRouterDevtools position="bottom-right" />
+            <ReactQueryDevtools buttonPosition="bottom-left" />
+          </>
+        ),
+      }
+    })
+  : () => null
+
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  component: RootLayout,
+})
+
+function RootLayout() {
+  const [searchOpen, setSearchOpen] = useState(false)
+  return (
+    <TooltipProvider>
+      <SidebarProvider>
+        <AppSidebar onSearch={() => setSearchOpen(true)} />
+        <SidebarInset>
+          <TopBar />
+          <Outlet />
+        </SidebarInset>
+      </SidebarProvider>
+      <CommandMenu open={searchOpen} onOpenChange={setSearchOpen} />
+      <Toaster />
+      <Suspense>
+        <Devtools />
+      </Suspense>
+    </TooltipProvider>
+  )
+}

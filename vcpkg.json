@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "sutra",
+  "version-semver": "0.1.0",
+  "builtin-baseline": "ba33ef1a2fb3c6519e819cd767bb8fd1677f1323",
+  "dependencies": [
+    "boost-asio",
+    "boost-beast",
+    "catch2",
+    "croncpp",
+    "curl",
+    "nlohmann-json",
+    "openssl",
+    "quickjs-ng",
+    "sqlite3",
+    "zlib",
+    "zstd"
+  ]
+}

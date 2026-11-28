@@ -1,0 +1,54 @@
+cmake_minimum_required(VERSION 3.28)
+project(sutra VERSION 0.1.0 LANGUAGES CXX)
+
+# GCC 14+ / Clang 18+: needed for <chrono> tzdb and std::jthread.
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(SUTRA_SKIP_UI "Do not run pnpm; embed whatever is in ui/dist" OFF)
+option(SUTRA_SANITIZE "Build with ASan + UBSan" OFF)
+
+find_package(Boost CONFIG REQUIRED COMPONENTS beast asio)
+find_package(ZLIB REQUIRED)
+find_package(OpenSSL REQUIRED)
+find_package(Catch2 3 CONFIG REQUIRED)
+
+execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+                OUTPUT_VARIABLE SUTRA_GIT_SHA OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT SUTRA_GIT_SHA)
+  set(SUTRA_GIT_SHA unknown)
+endif()
+
+include(cmake/EmbedAssets.cmake)
+
+# Applied to our targets only, never to third-party code.
+add_library(sutra_warnings INTERFACE)
+target_compile_options(sutra_warnings INTERFACE -Wall -Wextra -Wpedantic -Wconversion -Werror)
+if(SUTRA_SANITIZE)
+  target_compile_options(sutra_warnings INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer)
+  target_link_options(sutra_warnings INTERFACE -fsanitize=address,undefined)
+endif()
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+  target_compile_options(sutra_warnings INTERFACE -O3 -fvisibility=hidden)
+endif()
+
+file(GLOB_RECURSE SUTRA_CORE_SOURCES CONFIGURE_DEPENDS engine/src/*.cpp)
+list(REMOVE_ITEM SUTRA_CORE_SOURCES ${CMAKE_SOURCE_DIR}/engine/src/main.cpp)
+
+add_library(sutra_core STATIC ${SUTRA_CORE_SOURCES} ${SUTRA_EMBEDDED_ASSETS})
+target_include_directories(sutra_core PUBLIC engine/include)
+target_compile_definitions(sutra_core PUBLIC
+  SUTRA_VERSION="${PROJECT_VERSION}" SUTRA_GIT_SHA="${SUTRA_GIT_SHA}")
+target_link_libraries(sutra_core PUBLIC Boost::beast Boost::asio ZLIB::ZLIB PRIVATE sutra_warnings)
+
+add_executable(sutra engine/src/main.cpp)
+target_link_libraries(sutra PRIVATE sutra_core sutra_warnings)
+
+enable_testing()
+file(GLOB_RECURSE SUTRA_TEST_SOURCES CONFIGURE_DEPENDS engine/tests/*.cpp)
+add_executable(sutra_tests ${SUTRA_TEST_SOURCES})
+target_link_libraries(sutra_tests PRIVATE sutra_core sutra_warnings Catch2::Catch2WithMain OpenSSL::Crypto)
+include(Catch)
+catch_discover_tests(sutra_tests)
