@@ -14,6 +14,8 @@ find_package(Boost CONFIG REQUIRED COMPONENTS beast asio)
 find_package(ZLIB REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
+find_package(zstd CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
 find_package(Catch2 3 CONFIG REQUIRED)
 
 execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -42,7 +44,8 @@ add_library(sutra_core STATIC ${SUTRA_CORE_SOURCES} ${SUTRA_EMBEDDED_ASSETS})
 target_include_directories(sutra_core PUBLIC engine/include)
 target_compile_definitions(sutra_core PUBLIC
   SUTRA_VERSION="${PROJECT_VERSION}" SUTRA_GIT_SHA="${SUTRA_GIT_SHA}")
-target_link_libraries(sutra_core PUBLIC Boost::beast Boost::asio ZLIB::ZLIB unofficial::sqlite3::sqlite3 PRIVATE sutra_warnings)
+target_link_libraries(sutra_core PUBLIC Boost::beast Boost::asio ZLIB::ZLIB unofficial::sqlite3::sqlite3
+  nlohmann_json::nlohmann_json PRIVATE zstd::libzstd sutra_warnings)
 
 add_executable(sutra engine/src/main.cpp)
 target_link_libraries(sutra PRIVATE sutra_core sutra_warnings)
