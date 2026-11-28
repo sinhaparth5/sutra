@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { Outlet, createRootRouteWithContext } from '@tanstack/react-router'
+import { HeadContent, Outlet, createRootRouteWithContext } from '@tanstack/react-router'
 import { lazy, Suspense, useState } from 'react'
 
 import { AppSidebar } from '@/components/app-sidebar'
@@ -27,6 +27,7 @@ const Devtools = import.meta.env.DEV
   : () => null
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  head: () => ({ meta: [{ title: 'sutra' }] }),
   component: RootLayout,
 })
 
@@ -34,6 +35,7 @@ function RootLayout() {
   const [searchOpen, setSearchOpen] = useState(false)
   return (
     <TooltipProvider>
+      <HeadContent />
       <SidebarProvider>
         <AppSidebar onSearch={() => setSearchOpen(true)} />
         <SidebarInset>

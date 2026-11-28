@@ -5,7 +5,10 @@ import { useTheme } from 'next-themes'
 import { Page } from '@/components/page'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
-export const Route = createFileRoute('/settings')({ component: SettingsPage })
+export const Route = createFileRoute('/settings')({
+  head: () => ({ meta: [{ title: 'Settings · sutra' }] }),
+  component: SettingsPage,
+})
 
 function SettingsPage() {
   const { theme, setTheme } = useTheme()

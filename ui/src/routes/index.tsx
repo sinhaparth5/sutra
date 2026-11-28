@@ -6,6 +6,7 @@ import { StatusBadge, type ExecutionStatus } from '@/components/status-badge'
 const legend: ExecutionStatus[] = ['queued', 'running', 'success', 'failed', 'retrying']
 
 export const Route = createFileRoute('/')({
+  head: () => ({ meta: [{ title: 'Overview · sutra' }] }),
   component: () => (
     <Page title="Overview" description="Workflow health at a glance.">
       <div className="flex flex-wrap items-center gap-2">

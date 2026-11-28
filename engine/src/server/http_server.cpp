@@ -22,6 +22,9 @@ using tcp = asio::ip::tcp;
 using Request = http::request<http::string_body>;
 using Response = http::response<http::string_body>;
 
+// Hashed build output dir; matches build.assetsDir in ui/vite.config.ts.
+constexpr std::string_view kStaticPrefix = "/_sutra/";
+
 Response text(const Request& req, http::status status, std::string_view type, std::string body) {
   Response res{status, req.version()};
   res.set(http::field::server, "sutra");
@@ -48,9 +51,9 @@ Response serve_asset(const Request& req, const Asset& a) {
   res.set(http::field::content_type, a.mime);
   res.set(http::field::etag, a.etag);
   res.set(http::field::vary, "Accept-Encoding");
-  // Vite fingerprints everything under /assets/; everything else must revalidate.
+  // Vite fingerprints everything under kStaticPrefix; everything else must revalidate.
   res.set(http::field::cache_control,
-          a.path.starts_with("/assets/") ? "public, max-age=31536000, immutable" : "no-cache");
+          a.path.starts_with(kStaticPrefix) ? "public, max-age=31536000, immutable" : "no-cache");
   res.keep_alive(req.keep_alive());
   if (accepts_gzip(req)) {
     res.set(http::field::content_encoding, "gzip");
@@ -75,7 +78,7 @@ Response handle(const Request& req) {
 
   if (path == "/") path = "/index.html";
   const Asset* a = find_asset(path);
-  if (!a && !path.starts_with("/assets/")) a = find_asset("/index.html");  // SPA fallback
+  if (!a && !path.starts_with(kStaticPrefix)) a = find_asset("/index.html");  // SPA fallback
   if (!a) return text(req, http::status::not_found, "text/plain", "not found");
   return serve_asset(req, *a);
 }
