@@ -1,0 +1,148 @@
+{
+  "edges": [
+    {
+      "source": "01936f3a-0000-7000-8000-000000000001",
+      "sourcePort": "main",
+      "target": "01936f3a-0000-7000-8000-000000000002",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3a-0000-7000-8000-000000000002",
+      "sourcePort": "true",
+      "target": "01936f3a-0000-7000-8000-000000000003",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3a-0000-7000-8000-000000000002",
+      "sourcePort": "false",
+      "target": "01936f3a-0000-7000-8000-000000000004",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3a-0000-7000-8000-000000000003",
+      "sourcePort": "main",
+      "target": "01936f3a-0000-7000-8000-000000000005",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3a-0000-7000-8000-000000000004",
+      "sourcePort": "main",
+      "target": "01936f3a-0000-7000-8000-000000000005",
+      "targetPort": 1
+    }
+  ],
+  "name": "Route orders by total",
+  "nodes": [
+    {
+      "disabled": false,
+      "id": "01936f3a-0000-7000-8000-000000000001",
+      "maxTries": 3,
+      "name": "Start",
+      "onError": "stop",
+      "parameters": {},
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "manualTrigger",
+      "typeVersion": 1
+    },
+    {
+      "disabled": false,
+      "id": "01936f3a-0000-7000-8000-000000000002",
+      "maxTries": 3,
+      "name": "Big order?",
+      "onError": "stop",
+      "parameters": {
+        "combine": "and",
+        "conditions": [
+          {
+            "left": "{{ $json.total }}",
+            "operator": "gt",
+            "right": 100,
+            "type": "number"
+          }
+        ]
+      },
+      "position": {
+        "x": 240,
+        "y": 0
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "if",
+      "typeVersion": 1
+    },
+    {
+      "disabled": false,
+      "id": "01936f3a-0000-7000-8000-000000000003",
+      "maxTries": 3,
+      "name": "Tag priority",
+      "onError": "stop",
+      "parameters": {
+        "fields": [
+          {
+            "name": "priority",
+            "type": "string",
+            "value": "high"
+          }
+        ],
+        "keepOnlySet": false
+      },
+      "position": {
+        "x": 480,
+        "y": -120
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "setFields",
+      "typeVersion": 1
+    },
+    {
+      "disabled": false,
+      "id": "01936f3a-0000-7000-8000-000000000004",
+      "maxTries": 3,
+      "name": "Tag normal",
+      "onError": "stop",
+      "parameters": {
+        "fields": [
+          {
+            "name": "priority",
+            "type": "string",
+            "value": "normal"
+          }
+        ],
+        "keepOnlySet": false
+      },
+      "position": {
+        "x": 480,
+        "y": 120
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "setFields",
+      "typeVersion": 1
+    },
+    {
+      "disabled": false,
+      "id": "01936f3a-0000-7000-8000-000000000005",
+      "maxTries": 3,
+      "name": "Merge",
+      "onError": "stop",
+      "parameters": {
+        "mode": "waitForAll"
+      },
+      "position": {
+        "x": 720,
+        "y": 0
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "merge",
+      "typeVersion": 1
+    }
+  ],
+  "version": 1
+}

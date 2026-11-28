@@ -54,6 +54,7 @@ enable_testing()
 file(GLOB_RECURSE SUTRA_TEST_SOURCES CONFIGURE_DEPENDS engine/tests/*.cpp)
 add_executable(sutra_tests ${SUTRA_TEST_SOURCES})
 target_link_libraries(sutra_tests PRIVATE sutra_core sutra_warnings Catch2::Catch2WithMain OpenSSL::Crypto)
+target_compile_definitions(sutra_tests PRIVATE SUTRA_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/engine/tests/fixtures")
 include(Catch)
 catch_discover_tests(sutra_tests)
 

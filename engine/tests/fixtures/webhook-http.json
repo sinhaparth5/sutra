@@ -1,0 +1,111 @@
+{
+  "edges": [
+    {
+      "source": "01936f3b-0000-7000-8000-000000000001",
+      "sourcePort": "main",
+      "target": "01936f3b-0000-7000-8000-000000000002",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3b-0000-7000-8000-000000000002",
+      "sourcePort": "main",
+      "target": "01936f3b-0000-7000-8000-000000000003",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3b-0000-7000-8000-000000000002",
+      "sourcePort": "error",
+      "target": "01936f3b-0000-7000-8000-000000000004",
+      "targetPort": 0
+    }
+  ],
+  "name": "Enrich signup via API",
+  "nodes": [
+    {
+      "disabled": false,
+      "id": "01936f3b-0000-7000-8000-000000000001",
+      "maxTries": 3,
+      "name": "Signup webhook",
+      "onError": "stop",
+      "parameters": {
+        "method": "POST",
+        "path": "signups",
+        "responseMode": "lastNode"
+      },
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "webhookTrigger",
+      "typeVersion": 1
+    },
+    {
+      "disabled": false,
+      "id": "01936f3b-0000-7000-8000-000000000002",
+      "maxTries": 5,
+      "name": "Lookup company",
+      "onError": "errorPort",
+      "parameters": {
+        "headers": {
+          "Accept": "application/json"
+        },
+        "method": "GET",
+        "query": {
+          "domain": "{{ $json.body.email.split('@')[1] }}"
+        },
+        "url": "https://api.example.com/v1/companies"
+      },
+      "position": {
+        "x": 240,
+        "y": 0
+      },
+      "retryOnFail": true,
+      "timeoutMs": 10000,
+      "type": "httpRequest",
+      "typeVersion": 1
+    },
+    {
+      "disabled": false,
+      "id": "01936f3b-0000-7000-8000-000000000003",
+      "maxTries": 3,
+      "name": "Reply",
+      "onError": "stop",
+      "parameters": {
+        "body": "{{ $json }}",
+        "status": 200
+      },
+      "position": {
+        "x": 480,
+        "y": -120
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "respondToWebhook",
+      "typeVersion": 1
+    },
+    {
+      "disabled": true,
+      "id": "01936f3b-0000-7000-8000-000000000004",
+      "maxTries": 3,
+      "name": "Reply with error",
+      "onError": "continue",
+      "parameters": {
+        "body": {
+          "error": "{{ $json.error.message }}"
+        },
+        "status": 502
+      },
+      "position": {
+        "x": 480,
+        "y": 120
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "respondToWebhook",
+      "typeVersion": 1
+    }
+  ],
+  "version": 1
+}

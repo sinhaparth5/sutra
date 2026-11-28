@@ -1,0 +1,83 @@
+# Workflow file format (v1)
+
+A workflow is a JSON object: a list of **nodes** and the **edges** that connect them. Every edge carries an ordered list of JSON items from one node's output port to another node's input.
+
+The same format is stored in `workflows.definition_json`, read by `sutra run` / `sutra validate`, produced by `sutra export` and sent by the editor.
+
+```json
+{
+  "edges": [
+    { "source": "<node id>", "sourcePort": "main", "target": "<node id>", "targetPort": 0 }
+  ],
+  "name": "Route orders by total",
+  "nodes": [
+    {
+      "disabled": false,
+      "id": "01936f3a-0000-7000-8000-000000000001",
+      "maxTries": 3,
+      "name": "Start",
+      "onError": "stop",
+      "parameters": {},
+      "position": { "x": 0, "y": 0 },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "manualTrigger",
+      "typeVersion": 1
+    }
+  ],
+  "version": 1
+}
+```
+
+Full examples: [`engine/tests/fixtures/`](../engine/tests/fixtures/).
+
+## Top level
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `version` | integer | yes | Format version. This binary reads `1`; anything else is rejected. |
+| `name` | string | yes | Display name. |
+| `nodes` | array of [Node](#node) | yes | |
+| `edges` | array of [Edge](#edge) | yes | |
+
+## Node
+
+| Field | Type | Default | Notes |
+|---|---|---|---|
+| `id` | string | required | Unique in the workflow. UUIDv7 when created by sutra. Edges refer to nodes by id. |
+| `name` | string | required | Unique in the workflow. Expressions refer to nodes by name: `$node["Name"]`. |
+| `type` | string | required | Node type from the registry, e.g. `manualTrigger`, `if`, `httpRequest`. |
+| `typeVersion` | integer | `1` | Version of that node type's parameter schema. |
+| `parameters` | object | `{}` | Type-specific; checked against the node's schema by the validator, not the parser. |
+| `position` | `{x, y}` integers | `{0, 0}` | Editor canvas position. |
+| `disabled` | boolean | `false` | Disabled nodes pass their input through untouched. |
+| `retryOnFail` | boolean | `false` | Retry the node on failure, up to `maxTries` attempts in total. |
+| `maxTries` | integer ≥ 1 | `3` | |
+| `timeoutMs` | integer ≥ 0 | `0` | Per-attempt timeout; `0` means none. |
+| `onError` | `"stop"` \| `"continue"` \| `"errorPort"` | `"stop"` | `stop` fails the execution; `continue` passes the input on; `errorPort` sends failed items out of the `error` port. |
+
+## Edge
+
+| Field | Type | Default | Notes |
+|---|---|---|---|
+| `source` | string | required | Source node id. |
+| `sourcePort` | string | `"main"` | Output port, see below. |
+| `target` | string | required | Target node id. |
+| `targetPort` | integer ≥ 0 | `0` | Input index on the target. `Merge` uses `0`, `1`, … |
+
+### Output ports
+
+| Port | Emitted by |
+|---|---|
+| `main` | Every node's normal output. |
+| `true`, `false` | `if` |
+| `case_0` … `case_N`, `fallback` | `switch` |
+| `error` | Any node with `onError: "errorPort"`. |
+
+A port that emits zero items marks its edges **skipped** (see design doc §3, *Execution semantics*).
+
+## Rules
+
+- **Strict:** unknown fields, wrong types and duplicate node ids or names are rejected. Each error names its JSON path, e.g. `nodes[3].name: duplicate node name "Merge" (also nodes[0])`.
+- **Parser vs validator:** the parser only checks structure. Graph checks (cycles, edges pointing at unknown nodes or ports, unknown node types, missing required parameters) are done by `sutra validate`.
+- **Canonical form:** sutra always writes every field, sorts object keys (including inside `parameters`), indents with 2 spaces and ends with a newline. A file in canonical form survives a parse → write round-trip byte-for-byte, so exported workflows diff cleanly in git.
