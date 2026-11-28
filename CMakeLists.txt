@@ -62,3 +62,6 @@ catch_discover_tests(sutra_tests)
 add_test(NAME no_raw_sqlite_outside_storage
   COMMAND sh -c "! grep -rnE 'sqlite3_[a-z0-9_]+ *\\(' engine --include=*.cpp --include=*.hpp | grep -v '^engine/src/storage/'"
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+add_test(NAME cli_validate
+  COMMAND sh ${CMAKE_SOURCE_DIR}/engine/tests/cli_validate_test.sh $<TARGET_FILE:sutra> ${CMAKE_SOURCE_DIR}/engine/tests/fixtures)

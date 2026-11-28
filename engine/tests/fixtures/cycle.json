@@ -1,0 +1,118 @@
+{
+  "edges": [
+    {
+      "source": "01936f3c-0000-7000-8000-000000000001",
+      "sourcePort": "main",
+      "target": "01936f3c-0000-7000-8000-000000000002",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3c-0000-7000-8000-000000000002",
+      "sourcePort": "main",
+      "target": "01936f3c-0000-7000-8000-000000000003",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3c-0000-7000-8000-000000000003",
+      "sourcePort": "main",
+      "target": "01936f3c-0000-7000-8000-000000000004",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3c-0000-7000-8000-000000000004",
+      "sourcePort": "main",
+      "target": "01936f3c-0000-7000-8000-000000000002",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3c-0000-7000-8000-000000000004",
+      "sourcePort": "main",
+      "target": "01936f3c-0000-7000-8000-000000000005",
+      "targetPort": 0
+    }
+  ],
+  "name": "Cycle A -> B -> C -> A",
+  "nodes": [
+    {
+      "disabled": false,
+      "id": "01936f3c-0000-7000-8000-000000000001",
+      "maxTries": 3,
+      "name": "Start",
+      "onError": "stop",
+      "parameters": {},
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "manualTrigger",
+      "typeVersion": 1
+    },
+    {
+      "disabled": false,
+      "id": "01936f3c-0000-7000-8000-000000000002",
+      "maxTries": 3,
+      "name": "A",
+      "onError": "stop",
+      "parameters": {},
+      "position": {
+        "x": 240,
+        "y": 0
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "setFields",
+      "typeVersion": 1
+    },
+    {
+      "disabled": false,
+      "id": "01936f3c-0000-7000-8000-000000000003",
+      "maxTries": 3,
+      "name": "B",
+      "onError": "stop",
+      "parameters": {},
+      "position": {
+        "x": 480,
+        "y": 0
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "setFields",
+      "typeVersion": 1
+    },
+    {
+      "disabled": false,
+      "id": "01936f3c-0000-7000-8000-000000000004",
+      "maxTries": 3,
+      "name": "C",
+      "onError": "stop",
+      "parameters": {},
+      "position": {
+        "x": 720,
+        "y": 0
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "setFields",
+      "typeVersion": 1
+    },
+    {
+      "disabled": false,
+      "id": "01936f3c-0000-7000-8000-000000000005",
+      "maxTries": 3,
+      "name": "D",
+      "onError": "stop",
+      "parameters": {},
+      "position": {
+        "x": 960,
+        "y": 0
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "setFields",
+      "typeVersion": 1
+    }
+  ],
+  "version": 1
+}

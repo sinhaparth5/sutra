@@ -1,9 +1,14 @@
 #include <charconv>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
 
+#include <nlohmann/json.hpp>
+
+#include "core/validate.hpp"
 #include "server/http_server.hpp"
 #include "storage/db.hpp"
 
@@ -34,6 +39,8 @@ void usage(std::FILE* out) {
                "  --host <addr>   bind address (default 127.0.0.1)\n"
                "  --port <n>      port (default 8080)\n"
                "  --data <dir>    data directory (default ./sutra-data)\n"
+               "\nvalidate <file> [--json]\n"
+               "  exit 0 valid, 1 invalid, 64 usage\n"
                "\n  --version       print version\n  --help          show this help\n");
 }
 
@@ -63,13 +70,57 @@ int serve(std::span<char*> args) {
     }
   }
   try {
-    // ponytail: only creates/validates the DB for now; the server takes it in #41.
+    // ponytail: only creates/migrates the DB for now; the server takes it in #41.
     const sutra::storage::Database db{data_dir};
     return sutra::server::run_server(opts);
   } catch (const std::exception& e) {
     std::fprintf(stderr, "sutra: %s\n", e.what());
     return 1;
   }
+}
+
+int validate(std::span<char*> args) {
+  const char* file = nullptr;
+  bool json = false;
+  for (const std::string_view a : args) {
+    if (a == "--json") {
+      json = true;
+    } else if (!file && !a.starts_with("-")) {
+      file = a.data();
+    } else {
+      std::fprintf(stderr, "sutra validate: unexpected argument %s\n", a.data());
+      return kExitUsage;
+    }
+  }
+  if (!file) {
+    std::fprintf(stderr, "Usage: sutra validate <workflow.json> [--json]\n");
+    return kExitUsage;
+  }
+  std::ifstream in{file, std::ios::binary};
+  if (!in) {
+    std::fprintf(stderr, "sutra validate: cannot read %s\n", file);
+    return 1;
+  }
+  const std::string text{std::istreambuf_iterator<char>{in}, {}};
+  const auto diags = sutra::validate_workflow(text);
+  const bool ok = !sutra::has_errors(diags);
+
+  if (json) {
+    nlohmann::json out = {{"valid", ok}, {"diagnostics", nlohmann::json::array()}};
+    for (const auto& d : diags)
+      out["diagnostics"].push_back(
+          {{"severity", d.severity == sutra::Diagnostic::Severity::Error ? "error" : "warning"},
+           {"path", d.path},
+           {"message", d.message}});
+    std::printf("%s\n", out.dump(2).c_str());
+  } else {
+    for (const auto& d : diags)
+      std::printf("%s: %s: %s%s%s\n", file,
+                  d.severity == sutra::Diagnostic::Severity::Error ? "error" : "warning",
+                  d.path.c_str(), d.path.empty() ? "" : ": ", d.message.c_str());
+    if (ok) std::printf("%s: ok\n", file);
+  }
+  return ok ? 0 : 1;
 }
 
 }  // namespace
@@ -90,6 +141,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (cmd == "serve") return serve(args.subspan(1));
+  if (cmd == "validate") return validate(args.subspan(1));
   for (const auto& c : kCommands) {
     if (c.name == cmd) {
       std::fprintf(stderr, "sutra %s: not implemented yet\n", args[0]);
