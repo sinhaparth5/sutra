@@ -127,6 +127,90 @@ Stmt Connection::query(std::string_view sql) {
   return Stmt{it->second.get()};
 }
 
+// --- Migrations -----------------------------------------------------------------------------
+
+namespace {
+// Append only. Never edit a shipped entry: its index is its version.
+constexpr std::string_view kMigrations[] = {
+    // v1
+    R"sql(
+CREATE TABLE workflows(
+  id              TEXT PRIMARY KEY,
+  name            TEXT NOT NULL,
+  active          INTEGER NOT NULL DEFAULT 0,
+  definition_json TEXT NOT NULL,
+  version         INTEGER NOT NULL DEFAULT 1,
+  settings_json   TEXT,
+  created_at      TEXT,
+  updated_at      TEXT
+);
+CREATE TABLE executions(
+  id               TEXT PRIMARY KEY,
+  workflow_id      TEXT REFERENCES workflows(id) ON DELETE CASCADE,
+  workflow_version INTEGER,
+  mode             TEXT CHECK(mode IN ('manual','cron','webhook','test','cli')),
+  status           TEXT CHECK(status IN ('QUEUED','RUNNING','SUCCESS','FAILED','CANCELED','INTERRUPTED')),
+  started_at       TEXT,
+  finished_at      TEXT,
+  error            TEXT
+);
+CREATE INDEX executions_workflow_started ON executions(workflow_id, started_at DESC);
+CREATE INDEX executions_status ON executions(status);
+CREATE TABLE node_runs(
+  id           INTEGER PRIMARY KEY,
+  execution_id TEXT REFERENCES executions(id) ON DELETE CASCADE,
+  node_id      TEXT,
+  status       TEXT,
+  started_at   TEXT,
+  duration_ms  INTEGER,
+  item_count   INTEGER,
+  input_zst    BLOB,
+  output_zst   BLOB,
+  error        TEXT
+);
+CREATE INDEX node_runs_execution ON node_runs(execution_id);
+CREATE TABLE pinned_data(
+  workflow_id TEXT REFERENCES workflows(id) ON DELETE CASCADE,
+  node_id     TEXT,
+  data_zst    BLOB,
+  PRIMARY KEY(workflow_id, node_id)
+);
+)sql",
+};
+}  // namespace
+
+int schema_version(Connection& c) {
+  c.exec(
+      "CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT)");
+  auto s = c.query("SELECT coalesce(max(version), 0) FROM schema_migrations");
+  s.step();
+  return static_cast<int>(s.int64(0));
+}
+
+void migrate(Connection& c, std::span<const std::string_view> migrations) {
+  const int known = static_cast<int>(migrations.size());
+  const int current = schema_version(c);
+  if (current > known)
+    throw Error{SQLITE_ERROR, "database schema v" + std::to_string(current) +
+                                  " is newer than this binary (v" + std::to_string(known) +
+                                  "); refusing to start"};
+  for (int v = current + 1; v <= known; ++v) {
+    c.exec("BEGIN IMMEDIATE");
+    try {
+      c.exec(migrations[v - 1]);
+      c.query("INSERT INTO schema_migrations VALUES (?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))")
+          .bind(v)
+          .run();
+      c.exec("COMMIT");
+    } catch (const Error& e) {
+      c.exec("ROLLBACK");
+      throw Error{e.code, "migration " + std::to_string(v) + " failed: " + e.what()};
+    }
+  }
+}
+
+void migrate(Connection& c) { migrate(c, kMigrations); }
+
 // --- Database -------------------------------------------------------------------------------
 
 namespace {
@@ -138,6 +222,7 @@ std::filesystem::path db_file(const std::filesystem::path& dir) {
 
 Database::Database(const std::filesystem::path& data_dir, std::size_t readers)
     : file_(db_file(data_dir)), writer_(file_, Connection::Mode::ReadWrite) {
+  migrate(writer_);
   if (readers == 0) readers = std::max(2u, std::thread::hardware_concurrency());
   readers_.reserve(readers);  // free_ points into it; must never reallocate
   for (std::size_t i = 0; i < readers; ++i) {

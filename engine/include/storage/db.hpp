@@ -92,7 +92,15 @@ class Connection {
   std::unordered_map<std::string, std::unique_ptr<sqlite3_stmt, Finalize>> cache_;
 };
 
-// <data_dir>/sutra.db: one read-write connection plus a pool of read-only ones.
+// Forward-only migrations: migrations[i] is schema version i+1, each applied in its own
+// BEGIN IMMEDIATE transaction. Throws Error ("migration N failed: ...") after rolling back, or if
+// the DB is newer than the list (downgrade protection). Already-applied versions are skipped.
+void migrate(Connection& c, std::span<const std::string_view> migrations);
+void migrate(Connection& c);  // the built-in schema
+int schema_version(Connection& c);
+
+// <data_dir>/sutra.db, migrated to the latest schema: one read-write connection plus a pool of
+// read-only ones.
 // Writes are serialized by the writer thread (#17); readers lease a connection here.
 class Database {
  public:
