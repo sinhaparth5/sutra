@@ -101,7 +101,7 @@ int schema_version(Connection& c);
 
 // <data_dir>/sutra.db, migrated to the latest schema: one read-write connection plus a pool of
 // read-only ones.
-// Writes are serialized by the writer thread (#17); readers lease a connection here.
+// Writes go through a storage::Writer built on writer(); readers lease a connection here.
 class Database {
  public:
   class Lease {
