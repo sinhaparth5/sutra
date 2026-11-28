@@ -28,7 +28,7 @@ include(cmake/EmbedAssets.cmake)
 
 # Applied to our targets only, never to third-party code.
 add_library(sutra_warnings INTERFACE)
-target_compile_options(sutra_warnings INTERFACE -Wall -Wextra -Wpedantic -Wconversion -Werror)
+target_compile_options(sutra_warnings INTERFACE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror)
 if(SUTRA_SANITIZE)
   target_compile_options(sutra_warnings INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer)
   target_link_options(sutra_warnings INTERFACE -fsanitize=address,undefined)

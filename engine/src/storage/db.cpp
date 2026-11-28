@@ -197,7 +197,7 @@ void migrate(Connection& c, std::span<const std::string_view> migrations) {
   for (int v = current + 1; v <= known; ++v) {
     c.exec("BEGIN IMMEDIATE");
     try {
-      c.exec(migrations[v - 1]);
+      c.exec(migrations[static_cast<std::size_t>(v - 1)]);
       c.query("INSERT INTO schema_migrations VALUES (?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))")
           .bind(v)
           .run();
