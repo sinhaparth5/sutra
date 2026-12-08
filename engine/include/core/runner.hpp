@@ -1,0 +1,65 @@
+#pragma once
+
+#include <chrono>
+#include <expected>
+#include <functional>
+#include <map>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "core/item.hpp"
+#include "core/node_types.hpp"
+#include "core/workflow.hpp"
+
+namespace sutra {
+
+using Outputs = std::map<Port, Items>;
+
+struct NodeError {
+  std::string message;
+  bool cancelled = false;  // the execution was cancelled: never retried, never routed by onError
+};
+
+using NodeResult = std::expected<Outputs, NodeError>;
+
+struct ExecutionInfo {
+  std::string id;
+  std::string workflow_id;
+  std::string mode;  // manual | cron | webhook | test | cli
+};
+
+struct NodeContext {
+  const Node& node;
+  std::vector<Items> inputs;  // by input index
+  nlohmann::json parameters;  // resolved: {{ }} already evaluated
+  ExecutionInfo execution;
+  // Each callback may be empty.
+  std::function<const Outputs*(std::string_view name)> upstream;  // $node["name"]; null = not run
+  std::function<void(std::string_view)> log;
+  std::function<void(const nlohmann::json&)> emit;  // telemetry
+  // ponytail: credential accessor lands with the vault (#56).
+};
+
+struct NodeRunner {
+  virtual ~NodeRunner() = default;
+  // Return outputs or an error, or throw. Long-running work must watch `stop` and return soon
+  // after it fires (timeout or cancellation); a runner that ignores it blocks its worker.
+  virtual NodeResult run(NodeContext& ctx, std::stop_token stop) = 0;
+};
+
+struct Backoff {
+  std::chrono::milliseconds base{1000};
+  std::chrono::milliseconds cap{30000};
+};
+
+// Runs a node under its settings: per-attempt timeoutMs, retryOnFail/maxTries with exponential
+// backoff + jitter, then onError (stop: error; continue: inputs out of the first output port;
+// errorPort: inputs + {"error": msg} out of "error"). `cancel` aborts attempts and backoff.
+NodeResult run_node(NodeRunner& runner, NodeContext& ctx, const NodeType& type,
+                    std::stop_token cancel, Backoff backoff = {});
+
+}  // namespace sutra
