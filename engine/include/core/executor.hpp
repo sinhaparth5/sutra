@@ -1,0 +1,100 @@
+#pragma once
+
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <deque>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <stop_token>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "core/node_types.hpp"
+#include "core/runner.hpp"
+#include "core/workflow.hpp"
+
+namespace sutra {
+
+namespace storage {
+class Writer;
+}
+
+// Fixed set of threads shared by every execution; tasks run FIFO. Destruction finishes the queued
+// tasks, then joins.
+class WorkerPool {
+ public:
+  explicit WorkerPool(std::size_t threads = 0);  // 0 = hardware threads (min 2)
+  void post(std::move_only_function<void()> task);
+
+ private:
+  void loop(std::stop_token stop);
+
+  std::mutex mu_;
+  std::condition_variable_any cv_;
+  std::deque<std::move_only_function<void()>> q_;
+  std::vector<std::jthread> threads_;  // last: stopped and joined first
+};
+
+struct ExecutionRequest {
+  ExecutionInfo info;  // id is minted (UUIDv7) when empty
+  std::string start;   // id of the node the execution starts from (normally the trigger)
+  std::optional<Items> trigger_items;   // emitted by `start` instead of running it
+  std::map<std::string, Items> pinned;  // node id -> items, used instead of running the node in
+                                        // manual/test mode
+};
+
+struct NodeRun {
+  std::string status;  // SUCCESS | FAILED | SKIPPED | CANCELED
+  Outputs outputs;
+  std::string error;
+  std::chrono::steady_clock::time_point started, finished;
+};
+
+struct ExecutionResult {
+  std::string id;
+  std::string status;  // SUCCESS | FAILED | CANCELED
+  std::string error;
+  std::map<std::string, NodeRun> nodes;  // by node id; only nodes reachable from `start`
+};
+
+// EXECUTION_STARTED, NODE_RUNNING, NODE_COMPLETED, NODE_FAILED, EXECUTION_FINISHED.
+struct Event {
+  std::string type;
+  std::string execution_id;
+  std::string node_id;  // "" for execution events
+  nlohmann::json data;
+};
+// Called serially (under the execution's lock) from worker threads: keep it quick.
+using EventSink = std::function<void(const Event&)>;
+
+// Runs workflows on a shared pool with Kahn's algorithm (design doc §3, Execution semantics).
+// A node is ready once all its incoming edges resolve: items delivered, or skipped because the
+// source port emitted nothing. A node whose inputs are all skipped is SKIPPED and propagates.
+// A node error (not routed by onError) fails the execution: in-flight nodes are stopped and nodes
+// that never ran are CANCELED. Each reachable node gets exactly one node_runs row.
+class Executor {
+ public:
+  Executor(WorkerPool& pool, const NodeRegistry& registry, storage::Writer* writer = nullptr,
+           EventSink events = {})
+      : pool_(pool), registry_(registry), writer_(writer), events_(std::move(events)) {}
+
+  // Blocks until the execution finishes; never call it from a pool worker. `cancel` stops it
+  // (status CANCELED). Throws std::invalid_argument if `req.start` is not a node of `wf`.
+  ExecutionResult run(const Workflow& wf, ExecutionRequest req, std::stop_token cancel = {});
+
+  Backoff backoff;  // retryOnFail delays
+
+ private:
+  WorkerPool& pool_;
+  const NodeRegistry& registry_;
+  storage::Writer* writer_;
+  EventSink events_;
+};
+
+}  // namespace sutra
