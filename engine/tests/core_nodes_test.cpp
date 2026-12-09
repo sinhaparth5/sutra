@@ -183,7 +183,7 @@ TEST_CASE("setFields: set, rename, remove, keepOnlySet, typed values") {
 }
 
 TEST_CASE("native nodes are registered with runners and schemas") {
-  for (const char* t : {"manualTrigger", "if", "switch", "setFields"}) {
+  for (const char* t : {"manualTrigger", "if", "switch", "setFields", "merge"}) {
     INFO(t);
     const auto* s = builtin_registry().find(t);
     REQUIRE(s);
@@ -199,4 +199,72 @@ TEST_CASE("native nodes are registered with runners and schemas") {
         json::array({"name"}));
   Fixture f{json::object(), {}};
   CHECK(jsons(manual_trigger(f.ctx), "main") == std::vector<json>{json::object()});
+}
+
+TEST_CASE("merge append keeps input order and skips empty inputs") {
+  Fixture f(json::object(), items({{{"a", 1}}, {{"a", 2}}}));
+  f.ctx.inputs.push_back({});  // input 1 skipped
+  f.ctx.inputs.push_back(items({{{"c", 1}}}));
+  const auto out = merge(f.ctx).at("main");
+  REQUIRE(out.size() == 3);
+  CHECK(out[0].json == json{{"a", 1}});
+  CHECK(out[1].json == json{{"a", 2}});
+  CHECK(out[2].json == json{{"c", 1}});
+  CHECK(out[1].paired->item == 1);
+  CHECK(out[2].paired->input == 2);
+  CHECK(out[2].paired->item == 0);
+}
+
+TEST_CASE("merge joinByKey") {
+  const Items left = items({{{"id", 1}, {"l", "x"}},
+                            {{"id", 2}, {"l", "y"}},
+                            {{"l", "no id"}},
+                            {{"id", nullptr}, {"l", "null id"}}});
+  const Items right = items({{{"uid", 1}, {"r", "a"}},
+                             {{"uid", 1}, {"r", "b"}},
+                             {{"uid", 3}, {"r", "c"}},
+                             {{"r", "no uid"}},
+                             {{"uid", nullptr}, {"r", "null uid"}}});
+  json p = {{"mode", "joinByKey"}, {"input1Field", "id"}, {"input2Field", "uid"}};
+
+  SECTION("inner: duplicate keys give one row per pair; missing/null keys never match") {
+    Fixture f(p, left);
+    f.ctx.inputs.push_back(right);
+    const auto out = merge(f.ctx).at("main");
+    REQUIRE(out.size() == 2);
+    CHECK(out[0].json == json{{"id", 1}, {"l", "x"}, {"uid", 1}, {"r", "a"}});
+    CHECK(out[1].json == json{{"id", 1}, {"l", "x"}, {"uid", 1}, {"r", "b"}});
+    CHECK(out[1].paired->item == 0);
+  }
+  SECTION("left keeps unmatched input 1 items") {
+    p["join"] = "left";
+    Fixture f(p, left);
+    f.ctx.inputs.push_back(right);
+    const auto out = merge(f.ctx).at("main");
+    REQUIRE(out.size() == 5);
+    CHECK(out[2].json == json{{"id", 2}, {"l", "y"}});
+    CHECK(out[3].json == json{{"l", "no id"}});
+  }
+  SECTION("dot paths and input 2 winning on clashes") {
+    Fixture f({{"mode", "joinByKey"}, {"input1Field", "k.v"}, {"input2Field", "k.v"}},
+              items({{{"k", {{"v", "1"}}}, {"x", 1}}}));
+    f.ctx.inputs.push_back(items({{{"k", {{"v", "1"}}}, {"x", 2}}}));
+    CHECK(jsons(merge(f.ctx), "main") == std::vector<json>{{{"k", {{"v", "1"}}}, {"x", 2}}});
+  }
+  SECTION("skipped input 2: inner is empty") {
+    Fixture f(p, left);  // inputs[1] absent
+    CHECK(merge(f.ctx).at("main").empty());
+  }
+  SECTION("missing field parameter throws") {
+    Fixture f({{"mode", "joinByKey"}, {"input1Field", "id"}}, left);
+    CHECK_THROWS(merge(f.ctx));
+  }
+}
+
+TEST_CASE("merge waitForAll passes input 1 through; bad mode throws") {
+  Fixture f({{"mode", "waitForAll"}}, items({{{"a", 1}}}));
+  f.ctx.inputs.push_back(items({{{"b", 1}}}));
+  CHECK(jsons(merge(f.ctx), "main") == std::vector<json>{{{"a", 1}}});
+  f.ctx.parameters = {{"mode", "zip"}};
+  CHECK_THROWS(merge(f.ctx));
 }

@@ -125,6 +125,25 @@ TEST_CASE("diamond runs its branches concurrently") {
   CHECK(d.outputs.at("main").size() == 2);
 }
 
+TEST_CASE("real Merge: all inputs skipped -> Merge skipped; one live input -> append") {
+  WorkerPool pool{2};
+  Executor ex{pool, builtin_registry()};
+  // T -> If -> true: M[0], M[1]; If -> false: M2[0].
+  auto wf = graph({{"T", "manualTrigger"}, {"If", "if"}, {"M", "merge"}, {"M2", "merge"}},
+                  {{"T", "main", "If", 0},
+                   {"If", "true", "M", 0},
+                   {"If", "true", "M", 1},
+                   {"If", "false", "M2", 0}});
+  wf.nodes[1].parameters = {
+      {"conditions",
+       {{{"left", 1}, {"operator", "eq"}, {"right", 2}, {"type", "number"}}}}};  // always false
+  const auto r = ex.run(wf, from("T"));
+  REQUIRE(r.status == "SUCCESS");
+  CHECK(r.nodes.at("M").status == "SKIPPED");
+  CHECK(r.nodes.at("M2").status == "SUCCESS");
+  CHECK(r.nodes.at("M2").outputs.at("main").size() == 1);
+}
+
 TEST_CASE("an If sending everything to true skips the false branch; Merge still runs") {
   WorkerPool pool{2};
   const auto reg =

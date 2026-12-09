@@ -78,6 +78,14 @@ A port that emits zero items marks its edges **skipped** (see design doc §3, *E
 
 `switch` sends each item to the first matching rule's `case_i`, or in `mode: "expression"` to `case_<output>`. An item that matches nothing goes to `fallback` when `parameters.fallback` is `true`; otherwise it is **dropped**.
 
+`merge` runs once every input edge has resolved; if all of them were skipped, the merge is skipped too. A skipped input counts as empty:
+
+| `mode` | Output | With skipped inputs |
+|---|---|---|
+| `append` (default) | Items from input 0, then 1, … | Only the non-skipped inputs' items. |
+| `joinByKey` | One item per pair where input 0's `input1Field` equals input 1's `input2Field` (dot paths), merged with input 1 winning on clashing keys. A missing or null key never matches. `join: "left"` also keeps unmatched input 0 items. | `inner` (default): empty. `left`: input 0 unchanged. |
+| `waitForAll` | Input 0 unchanged. | Input 0, or nothing if it was skipped. |
+
 ## Rules
 
 - **Strict:** unknown fields, wrong types and duplicate node ids or names are rejected. Each error names its JSON path, e.g. `nodes[3].name: duplicate node name "Merge" (also nodes[0])`.

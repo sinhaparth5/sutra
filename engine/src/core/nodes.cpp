@@ -126,9 +126,9 @@ const Items& main_input(const NodeContext& ctx) {
   return ctx.inputs.empty() ? kNone : ctx.inputs[0];
 }
 
-Item derive(const Item& in, std::size_t i) {
+Item derive(const Item& in, std::size_t i, std::size_t input = 0) {
   Item out = in;
-  out.paired = PairedItem{.item = static_cast<int>(i), .input = 0};
+  out.paired = PairedItem{.item = static_cast<int>(i), .input = static_cast<int>(input)};
   return out;
 }
 
@@ -271,6 +271,48 @@ Outputs set_fields(NodeContext& ctx) {
     out["main"].push_back(std::move(o));
   }
   return out;
+}
+
+Outputs merge(NodeContext& ctx) {
+  const auto& p = ctx.parameters;
+  const auto input = [&](std::size_t k) -> const Items& {
+    static const Items kNone;
+    return k < ctx.inputs.size() ? ctx.inputs[k] : kNone;
+  };
+  const auto mode = p.value("mode", "append");
+  Items out;
+  if (mode == "append") {
+    for (std::size_t k = 0; k < ctx.inputs.size(); ++k)
+      for (std::size_t i = 0; i < ctx.inputs[k].size(); ++i)
+        out.push_back(derive(ctx.inputs[k][i], i, k));
+  } else if (mode == "waitForAll") {
+    for (std::size_t i = 0; i < input(0).size(); ++i) out.push_back(derive(input(0)[i], i));
+  } else if (mode == "joinByKey") {
+    const auto join = p.value("join", "inner");
+    if (join != "inner" && join != "left")
+      throw std::runtime_error("join must be \"inner\" or \"left\"");
+    const auto f1 = pointer(p.value("input1Field", ""));
+    const auto f2 = pointer(p.value("input2Field", ""));
+    const auto &a = input(0), &b = input(1);
+    // ponytail: nested-loop join, O(n*m); hash input 2 by key if big joins show up.
+    for (std::size_t i = 0; i < a.size(); ++i) {
+      bool matched = false;
+      if (a[i].json.contains(f1) && !a[i].json.at(f1).is_null()) {
+        const auto& key = a[i].json.at(f1);
+        for (const auto& r : b) {
+          if (!r.json.contains(f2) || r.json.at(f2) != key) continue;
+          Item o = derive(a[i], i);
+          o.json.update(r.json);  // input 2 wins on clashing keys
+          out.push_back(std::move(o));
+          matched = true;
+        }
+      }
+      if (!matched && join == "left") out.push_back(derive(a[i], i));
+    }
+  } else {
+    throw std::runtime_error("mode must be \"append\", \"joinByKey\" or \"waitForAll\"");
+  }
+  return {{"main", std::move(out)}};
 }
 
 }  // namespace sutra
