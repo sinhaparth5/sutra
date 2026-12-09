@@ -1,0 +1,276 @@
+#include "core/nodes.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <optional>
+#include <regex>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+namespace sutra {
+namespace {
+
+using json = nlohmann::json;
+
+std::string_view trim(std::string_view s) {
+  const auto b = s.find_first_not_of(" \t\r\n");
+  if (b == std::string_view::npos) return {};
+  return s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
+}
+
+// "a.b.0" -> /a/b/0
+json::json_pointer pointer(std::string_view path) {
+  if (path.empty()) throw std::runtime_error("empty field name");
+  std::string p = "/";
+  for (char c : path) {
+    if (c == '~')
+      p += "~0";
+    else if (c == '/')
+      p += "~1";
+    else if (c == '.')
+      p += '/';
+    else
+      p += c;
+  }
+  return json::json_pointer{p};
+}
+
+void erase(json& j, const json::json_pointer& ptr) {
+  if (!j.contains(ptr)) return;
+  auto& parent = j[ptr.parent_pointer()];
+  if (parent.is_object())
+    parent.erase(ptr.back());
+  else if (parent.is_array())
+    parent.erase(std::stoul(ptr.back()));
+}
+
+template <class T>
+std::optional<T> parse_full(std::string_view s) {
+  s = trim(s);
+  T v{};
+  const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+  if (s.empty() || ec != std::errc{} || end != s.data() + s.size()) return std::nullopt;
+  return v;
+}
+
+std::optional<double> to_number(const json& v) {
+  if (v.is_number()) return v.get<double>();
+  if (v.is_boolean()) return v.get<bool>() ? 1.0 : 0.0;
+  if (v.is_string()) return parse_full<double>(v.get_ref<const std::string&>());
+  return std::nullopt;
+}
+
+std::optional<bool> to_bool(const json& v) {
+  if (v.is_boolean()) return v.get<bool>();
+  if (v.is_number()) return v.get<double>() != 0;
+  if (v == "true") return true;
+  if (v == "false") return false;
+  return std::nullopt;
+}
+
+std::optional<std::string> to_string(const json& v) {
+  if (v.is_null()) return std::nullopt;
+  return v.is_string() ? v.get<std::string>() : v.dump();
+}
+
+// ISO 8601 (date, or date-time with Z / ±hh:mm / no zone = UTC) or epoch milliseconds.
+std::optional<double> to_date(const json& v) {
+  if (v.is_number()) return v.get<double>();
+  if (!v.is_string()) return std::nullopt;
+  for (const char* fmt : {"%FT%T%Ez", "%FT%TZ", "%FT%T", "%F"}) {
+    std::istringstream in{v.get<std::string>()};
+    std::chrono::sys_time<std::chrono::milliseconds> t;
+    in >> std::chrono::parse(fmt, t);
+    if (in && in.peek() == std::char_traits<char>::eof())
+      return static_cast<double>(t.time_since_epoch().count());
+  }
+  return std::nullopt;
+}
+
+bool is_order(std::string_view op) {
+  return op == "eq" || op == "ne" || op == "gt" || op == "gte" || op == "lt" || op == "lte";
+}
+
+template <class T>
+bool order(std::string_view op, const T& a, const T& b) {
+  if (op == "eq") return a == b;
+  if (op == "ne") return a != b;
+  if (op == "gt") return a > b;
+  if (op == "gte") return a >= b;
+  if (op == "lt") return a < b;
+  return a <= b;
+}
+
+[[noreturn]] void bad_operator(std::string_view type, std::string_view op) {
+  throw std::runtime_error("operator \"" + std::string{op} + "\" is not valid for type \"" +
+                           std::string{type} + "\"");
+}
+
+// {combine: and|or, conditions: [...]}
+bool group_holds(const json& g) {
+  const auto conds = g.value("conditions", json::array());
+  if (!conds.is_array()) throw std::runtime_error("conditions must be an array");
+  const auto combine = g.value("combine", "and");
+  if (combine == "and") return std::ranges::all_of(conds, condition_holds);
+  if (combine == "or") return std::ranges::any_of(conds, condition_holds);
+  throw std::runtime_error("combine must be \"and\" or \"or\"");
+}
+
+const Items& main_input(const NodeContext& ctx) {
+  static const Items kNone;
+  return ctx.inputs.empty() ? kNone : ctx.inputs[0];
+}
+
+Item derive(const Item& in, std::size_t i) {
+  Item out = in;
+  out.paired = PairedItem{.item = static_cast<int>(i), .input = 0};
+  return out;
+}
+
+json coerce(const json& v, std::string_view type) {
+  if (type == "string") return to_string(v).value_or("");
+  if (type == "number") {
+    if (v.is_number()) return v;
+    if (v.is_string()) {
+      if (auto i = parse_full<std::int64_t>(v.get_ref<const std::string&>())) return *i;
+      if (auto d = parse_full<double>(v.get_ref<const std::string&>())) return *d;
+    }
+  } else if (type == "boolean") {
+    if (auto b = to_bool(v)) return *b;
+  } else if (type == "json") {
+    return v.is_string() ? json::parse(v.get<std::string>()) : v;
+  } else {
+    throw std::runtime_error("unknown field type \"" + std::string{type} + "\"");
+  }
+  throw std::runtime_error(v.dump() + " is not a valid " + std::string{type});
+}
+
+}  // namespace
+
+bool condition_holds(const json& c) {
+  const std::string op = c.value("operator", "eq");
+  const std::string type = c.value("type", "string");
+  const json left = c.value("left", json{});
+  const json right = c.value("right", json{});
+  if (op == "exists") return !left.is_null();
+  if (op == "notExists") return left.is_null();
+
+  if (type == "number" || type == "date") {
+    if (!is_order(op)) bad_operator(type, op);
+    const auto conv = type == "number" ? to_number : to_date;
+    const auto a = conv(left), b = conv(right);
+    return a && b && order(op, *a, *b);
+  }
+  if (type == "boolean") {
+    const auto a = to_bool(left);
+    if (op == "isTrue") return a == true;
+    if (op == "isFalse") return a == false;
+    if (op != "eq" && op != "ne") bad_operator(type, op);
+    const auto b = to_bool(right);
+    return a && b && order(op, *a, *b);
+  }
+  if (type == "string") {
+    const auto a = to_string(left);
+    if (op == "isEmpty") return !a || a->empty();
+    if (op == "isNotEmpty") return a && !a->empty();
+    if (!is_order(op) && op != "contains" && op != "notContains" && op != "startsWith" &&
+        op != "endsWith" && op != "regex")
+      bad_operator(type, op);
+    const auto b = to_string(right);
+    if (!a || !b) return false;
+    if (op == "contains") return a->contains(*b);
+    if (op == "notContains") return !a->contains(*b);
+    if (op == "startsWith") return a->starts_with(*b);
+    if (op == "endsWith") return a->ends_with(*b);
+    // ponytail: regex recompiled per item; cache per node run if If/Switch shows up in profiles.
+    if (op == "regex") return std::regex_search(*a, std::regex{*b});
+    return order(op, *a, *b);
+  }
+  throw std::runtime_error("unknown condition type \"" + type + "\"");
+}
+
+json resolve_params(const json& params, const Item& item) {
+  if (params.is_string()) {
+    const auto s = trim(params.get_ref<const std::string&>());
+    if (!s.starts_with("{{") || !s.ends_with("}}") || s.size() < 4) return params;
+    const auto expr = trim(s.substr(2, s.size() - 4));
+    if (expr == "$json") return item.json;
+    if (!expr.starts_with("$json.")) return params;
+    const auto ptr = pointer(expr.substr(6));
+    return item.json.contains(ptr) ? item.json.at(ptr) : json{};
+  }
+  if (!params.is_structured()) return params;
+  json out = params;
+  for (auto& v : out) v = resolve_params(v, item);
+  return out;
+}
+
+Outputs manual_trigger(NodeContext&) { return {{"main", {Item{}}}}; }
+
+Outputs if_node(NodeContext& ctx) {
+  Outputs out{{"true", {}}, {"false", {}}};
+  const auto& in = main_input(ctx);
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    const bool hit = group_holds(resolve_params(ctx.parameters, in[i]));
+    out[hit ? "true" : "false"].push_back(derive(in[i], i));
+  }
+  return out;
+}
+
+Outputs switch_node(NodeContext& ctx) {
+  const auto mode = ctx.parameters.value("mode", "rules");
+  if (mode != "rules" && mode != "expression")
+    throw std::runtime_error("mode must be \"rules\" or \"expression\"");
+  Outputs out;
+  const auto& in = main_input(ctx);
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    const json p = resolve_params(ctx.parameters, in[i]);
+    std::optional<std::size_t> hit;
+    if (mode == "rules") {
+      const auto rules = p.value("rules", json::array());
+      for (std::size_t r = 0; r < rules.size() && !hit; ++r)
+        if (group_holds(rules[r])) hit = r;
+    } else if (const auto n = to_number(p.value("output", json{}));
+               n && *n >= 0 && *n < 1e6 && *n == std::floor(*n)) {
+      hit = static_cast<std::size_t>(*n);
+    }
+    if (hit)
+      out["case_" + std::to_string(*hit)].push_back(derive(in[i], i));
+    else if (p.value("fallback", false))
+      out["fallback"].push_back(derive(in[i], i));
+  }
+  return out;
+}
+
+// rename (from the input item) -> set -> remove. keepOnlySet starts from {} instead of the item.
+Outputs set_fields(NodeContext& ctx) {
+  Outputs out{{"main", {}}};
+  const auto& in = main_input(ctx);
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    const json p = resolve_params(ctx.parameters, in[i]);
+    const json& src = in[i].json;
+    json j = p.value("keepOnlySet", false) ? json::object() : src;
+    for (const auto& r : p.value("rename", json::array())) {
+      const auto from = pointer(r.at("from").get<std::string>());
+      if (!src.contains(from)) continue;
+      erase(j, from);
+      j[pointer(r.at("to").get<std::string>())] = src.at(from);
+    }
+    for (const auto& f : p.value("fields", json::array()))
+      j[pointer(f.at("name").get<std::string>())] =
+          coerce(f.value("value", json{}), f.value("type", "string"));
+    for (const auto& path : p.value("remove", json::array()))
+      erase(j, pointer(path.get<std::string>()));
+    Item o = derive(in[i], i);
+    o.json = std::move(j);
+    out["main"].push_back(std::move(o));
+  }
+  return out;
+}
+
+}  // namespace sutra

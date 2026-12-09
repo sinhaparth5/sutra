@@ -76,6 +76,8 @@ Full examples: [`engine/tests/fixtures/`](../engine/tests/fixtures/).
 
 A port that emits zero items marks its edges **skipped** (see design doc §3, *Execution semantics*).
 
+`switch` sends each item to the first matching rule's `case_i`, or in `mode: "expression"` to `case_<output>`. An item that matches nothing goes to `fallback` when `parameters.fallback` is `true`; otherwise it is **dropped**.
+
 ## Rules
 
 - **Strict:** unknown fields, wrong types and duplicate node ids or names are rejected. Each error names its JSON path, e.g. `nodes[3].name: duplicate node name "Merge" (also nodes[0])`.

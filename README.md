@@ -6,7 +6,7 @@ Design: [docs/design/sutra.md](docs/design/sutra.md) · Roadmap: [Sutra project]
 
 ## Build
 
-Requires GCC 14+ or Clang 18+, CMake 3.28+, Ninja, Node 24 + pnpm, and [vcpkg](https://github.com/microsoft/vcpkg) with `VCPKG_ROOT` set.
+Requires GCC 14+ or Clang 19+, CMake 3.28+, Ninja, Node 24 + pnpm, and [vcpkg](https://github.com/microsoft/vcpkg) with `VCPKG_ROOT` set.
 
 ```sh
 cmake --preset dev            # first run builds C++ deps via vcpkg (slow once)

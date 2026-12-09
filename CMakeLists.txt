@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.28)
 project(sutra VERSION 0.1.0 LANGUAGES CXX)
 
-# GCC 14+ / Clang 18+: needed for <chrono> tzdb and std::jthread.
+# GCC 14+ / Clang 19+: <chrono> tzdb, std::jthread, and libstdc++ std::expected
+# (gated on __cpp_concepts >= 202002L, which Clang 18 does not report).
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)

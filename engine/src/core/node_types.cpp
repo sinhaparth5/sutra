@@ -1,5 +1,7 @@
 #include "core/node_types.hpp"
 
+#include "core/nodes.hpp"
+
 namespace sutra {
 
 void NodeRegistry::add(NodeSpec spec) {
@@ -28,6 +30,78 @@ nlohmann::json NodeRegistry::schemas() const {
   return out;
 }
 
+namespace {
+
+using json = nlohmann::json;
+
+template <Outputs (*F)(NodeContext&)>
+std::unique_ptr<NodeRunner> native() {
+  struct R : NodeRunner {
+    NodeResult run(NodeContext& ctx, std::stop_token) override { return F(ctx); }
+  };
+  return std::make_unique<R>();
+}
+
+json condition_group() {
+  const json condition = {{"type", "object"},
+                          {"required", json::array({"left", "operator"})},
+                          {"properties",
+                           {{"left", json::object()},
+                            {"right", json::object()},
+                            {"type", {{"enum", {"string", "number", "boolean", "date"}}}},
+                            {"operator",
+                             {{"enum",
+                               {"eq", "ne", "gt", "gte", "lt", "lte", "contains", "notContains",
+                                "startsWith", "endsWith", "regex", "isEmpty", "isNotEmpty",
+                                "isTrue", "isFalse", "exists", "notExists"}}}}}}};
+  return {{"type", "object"},
+          {"properties",
+           {{"combine", {{"enum", {"and", "or"}}}},
+            {"conditions", {{"type", "array"}, {"items", condition}}}}}};
+}
+
+// Parameter properties and runner of each native node.
+struct Native {
+  json properties;
+  std::unique_ptr<NodeRunner> (*make)();
+};
+
+std::map<std::string_view, Native> natives() {
+  const json group = condition_group();
+  const json path = {{"type", "string"}, {"minLength", 1}};
+  return {
+      {"manualTrigger", {json::object(), native<manual_trigger>}},
+      {"if", {group["properties"], native<if_node>}},
+      {"switch",
+       {{{"mode", {{"enum", {"rules", "expression"}}}},
+         {"rules", {{"type", "array"}, {"items", group}}},
+         {"output", json::object()},
+         {"fallback", {{"type", "boolean"}}}},
+        native<switch_node>}},
+      {"setFields",
+       {{{"keepOnlySet", {{"type", "boolean"}}},
+         {"fields",
+          {{"type", "array"},
+           {"items",
+            {{"type", "object"},
+             {"required", json::array({"name"})},
+             {"properties",
+              {{"name", path},
+               {"type", {{"enum", {"string", "number", "boolean", "json"}}}},
+               {"value", json::object()}}}}}}},
+         {"rename",
+          {{"type", "array"},
+           {"items",
+            {{"type", "object"},
+             {"required", json::array({"from", "to"})},
+             {"properties", {{"from", path}, {"to", path}}}}}}},
+         {"remove", {{"type", "array"}, {"items", path}}}},
+        native<set_fields>}},
+  };
+}
+
+}  // namespace
+
 const NodeRegistry& builtin_registry() {
   static const NodeRegistry kRegistry = [] {
     const std::vector<NodeType> types = {
@@ -47,17 +121,22 @@ const NodeRegistry& builtin_registry() {
         {.type = "executeCommand", .outputs = {"main"}, .required = {"command"}},
         {.type = "respondToWebhook", .outputs = {"main"}},
     };
+    const auto impl = natives();
     NodeRegistry r;
     for (const auto& t : types) {
-      // ponytail: schemas only list required keys; each node brings its full schema with its
-      // runner (#23-#26).
+      // ponytail: nodes without a runner yet list only required keys; #24-#26 fill them in.
       nlohmann::json schema = {{"type", "object"}};
+      const auto it = impl.find(t.type);
+      if (it != impl.end() && !it->second.properties.empty())
+        schema["properties"] = it->second.properties;
       if (!t.required.empty()) {
         auto req = nlohmann::json::array();
         for (auto k : t.required) req.push_back(k);
         schema["required"] = std::move(req);
       }
-      r.add({.type = t, .schema = std::move(schema), .make = nullptr});
+      r.add({.type = t,
+             .schema = std::move(schema),
+             .make = it != impl.end() ? it->second.make : nullptr});
     }
     return r;
   }();
