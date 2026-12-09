@@ -47,7 +47,7 @@ jobs:
       matrix:
         include:
           - { cc: gcc-14, cxx: g++-14 }
-          - { cc: clang-18, cxx: clang++-18 }
+          - { cc: clang-19, cxx: clang++-19 }
     env:
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
@@ -64,7 +64,7 @@ jobs:
           key: vcpkg-${{ matrix.cc }}-${{ hashFiles('vcpkg.json') }}
           restore-keys: vcpkg-${{ matrix.cc }}-
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 clang-18 libstdc++-14-dev
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 clang-19 libstdc++-14-dev
       - name: Set up vcpkg
         run: |
           git clone https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
