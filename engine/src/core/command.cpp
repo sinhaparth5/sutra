@@ -95,7 +95,7 @@ std::vector<std::string> environment(const json& p) {
       if (eq != std::string_view::npos) env[std::string{kv.substr(0, eq)}] = kv.substr(eq + 1);
     }
   }
-  for (const auto& [k, v] : p.value("env", json::object()).items()) {
+  for (const json obj = p.value("env", json::object()); const auto& [k, v] : obj.items()) {
     if (v.is_null()) {
       env.erase(k);
     } else {

@@ -10,18 +10,41 @@
   "name": "Sleep",
   "nodes": [
     {
+      "disabled": false,
       "id": "01936f3a-0000-7000-8000-000000000001",
+      "maxTries": 3,
       "name": "Start",
-      "type": "manualTrigger"
+      "onError": "stop",
+      "parameters": {},
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "manualTrigger",
+      "typeVersion": 1
     },
     {
+      "disabled": false,
       "id": "01936f3a-0000-7000-8000-000000000002",
+      "maxTries": 3,
       "name": "Sleep",
+      "onError": "stop",
       "parameters": {
-        "command": "sleep",
-        "args": ["29.75"]
+        "args": [
+          "29.75"
+        ],
+        "command": "sleep"
       },
-      "type": "executeCommand"
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "executeCommand",
+      "typeVersion": 1
     }
   ],
   "version": 1

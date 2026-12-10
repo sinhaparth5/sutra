@@ -7,6 +7,9 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# No C++ modules here. Scanning would also run in try_compile checks and needs clang-scan-deps,
+# which the clang-19 package does not ship (FindThreads then fails).
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 option(SUTRA_SKIP_UI "Do not run pnpm; embed whatever is in ui/dist" OFF)
 option(SUTRA_SANITIZE "Build with ASan + UBSan" OFF)

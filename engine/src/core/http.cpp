@@ -141,7 +141,7 @@ Response send(const json& p, std::stop_token stop) {
   const Url u{curl_url()};
   if (!u || curl_url_set(u.get(), CURLUPART_URL, url.c_str(), 0) != CURLUE_OK)
     throw std::runtime_error("invalid url \"" + url + "\"");
-  for (const auto& [k, v] : p.value("query", json::object()).items()) {
+  for (const json obj = p.value("query", json::object()); const auto& [k, v] : obj.items()) {
     const auto kv = k + "=" + text(v);
     if (curl_url_set(u.get(), CURLUPART_QUERY, kv.c_str(), CURLU_APPENDQUERY | CURLU_URLENCODE) !=
         CURLUE_OK)
@@ -172,13 +172,13 @@ Response send(const json& p, std::stop_token stop) {
     body = p.value("body", json{}).dump();
     content_type("application/json");
   } else if (type == "form-urlencoded") {
-    for (const auto& [k, v] : p.value("body", json::object()).items())
+    for (const json obj = p.value("body", json::object()); const auto& [k, v] : obj.items())
       body += (body.empty() ? "" : "&") + escape(e, k) + "=" + escape(e, text(v));
     content_type("application/x-www-form-urlencoded");
   } else if (type == "multipart") {
     // ponytail: string fields only; file parts wait for binary item storage.
     mime.reset(curl_mime_init(e));
-    for (const auto& [k, v] : p.value("body", json::object()).items()) {
+    for (const json obj = p.value("body", json::object()); const auto& [k, v] : obj.items()) {
       curl_mimepart* part = curl_mime_addpart(mime.get());
       const auto s = text(v);
       curl_mime_name(part, k.c_str());
