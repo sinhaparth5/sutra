@@ -27,15 +27,23 @@
       "displayName": "CI (RelWithDebInfo + sanitizers)",
       "inherits": "base",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "SUTRA_SANITIZE": "ON" }
+    },
+    {
+      "name": "ci-tsan",
+      "displayName": "CI (RelWithDebInfo + TSan)",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "SUTRA_TSAN": "ON" }
     }
   ],
   "buildPresets": [
     { "name": "dev", "configurePreset": "dev" },
     { "name": "release", "configurePreset": "release" },
-    { "name": "ci", "configurePreset": "ci" }
+    { "name": "ci", "configurePreset": "ci" },
+    { "name": "ci-tsan", "configurePreset": "ci-tsan" }
   ],
   "testPresets": [
     { "name": "dev", "configurePreset": "dev", "output": { "outputOnFailure": true } },
-    { "name": "ci", "configurePreset": "ci", "output": { "outputOnFailure": true } }
+    { "name": "ci", "configurePreset": "ci", "output": { "outputOnFailure": true } },
+    { "name": "ci-tsan", "configurePreset": "ci-tsan", "output": { "outputOnFailure": true } }
   ]
 }

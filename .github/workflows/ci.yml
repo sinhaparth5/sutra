@@ -46,8 +46,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { cc: gcc-14, cxx: g++-14 }
-          - { cc: clang-19, cxx: clang++-19 }
+          - { cc: gcc-14, cxx: g++-14, preset: ci }
+          - { cc: clang-19, cxx: clang++-19, preset: ci }
+          - { cc: clang-19, cxx: clang++-19, preset: ci-tsan }
     env:
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
@@ -73,10 +74,13 @@ jobs:
           echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
           mkdir -p ~/.cache/vcpkg-bin
           echo "VCPKG_BINARY_SOURCES=clear;files,$HOME/.cache/vcpkg-bin,readwrite" >> "$GITHUB_ENV"
-      - run: cmake --preset ci -DSUTRA_SKIP_UI=ON
-      - run: cmake --build --preset ci
-      - run: ctest --preset ci
+      # TSan's shadow memory layout breaks with the runner's 32-bit mmap ASLR.
+      - if: matrix.preset == 'ci-tsan'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - run: cmake --preset ${{ matrix.preset }} -DSUTRA_SKIP_UI=ON
+      - run: cmake --build --preset ${{ matrix.preset }}
+      - run: ctest --preset ${{ matrix.preset }}
       - uses: actions/upload-artifact@v4
         with:
-          name: sutra-${{ matrix.cc }}
-          path: build/ci/sutra
+          name: sutra-${{ matrix.cc }}-${{ matrix.preset }}
+          path: build/${{ matrix.preset }}/sutra

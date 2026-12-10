@@ -1,0 +1,167 @@
+{
+  "edges": [
+    {
+      "source": "01936f3a-0000-7000-8000-000000000061",
+      "sourcePort": "main",
+      "target": "01936f3a-0000-7000-8000-000000000062",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3a-0000-7000-8000-000000000062",
+      "sourcePort": "main",
+      "target": "01936f3a-0000-7000-8000-000000000063",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3a-0000-7000-8000-000000000063",
+      "sourcePort": "true",
+      "target": "01936f3a-0000-7000-8000-000000000064",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3a-0000-7000-8000-000000000063",
+      "sourcePort": "false",
+      "target": "01936f3a-0000-7000-8000-000000000065",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3a-0000-7000-8000-000000000064",
+      "sourcePort": "main",
+      "target": "01936f3a-0000-7000-8000-000000000066",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3a-0000-7000-8000-000000000065",
+      "sourcePort": "main",
+      "target": "01936f3a-0000-7000-8000-000000000066",
+      "targetPort": 1
+    }
+  ],
+  "name": "Branching six",
+  "nodes": [
+    {
+      "disabled": false,
+      "id": "01936f3a-0000-7000-8000-000000000061",
+      "maxTries": 3,
+      "name": "Start",
+      "onError": "stop",
+      "parameters": {},
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "manualTrigger",
+      "typeVersion": 1
+    },
+    {
+      "disabled": false,
+      "id": "01936f3a-0000-7000-8000-000000000062",
+      "maxTries": 3,
+      "name": "Fetch order",
+      "onError": "stop",
+      "parameters": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8765/order"
+      },
+      "position": {
+        "x": 240,
+        "y": 0
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "httpRequest",
+      "typeVersion": 1
+    },
+    {
+      "disabled": false,
+      "id": "01936f3a-0000-7000-8000-000000000063",
+      "maxTries": 3,
+      "name": "Big order?",
+      "onError": "stop",
+      "parameters": {
+        "combine": "and",
+        "conditions": [
+          {
+            "left": 250,
+            "operator": "gt",
+            "right": 100,
+            "type": "number"
+          }
+        ]
+      },
+      "position": {
+        "x": 480,
+        "y": 0
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "if",
+      "typeVersion": 1
+    },
+    {
+      "disabled": false,
+      "id": "01936f3a-0000-7000-8000-000000000064",
+      "maxTries": 3,
+      "name": "Process",
+      "onError": "stop",
+      "parameters": {
+        "command": "sleep \"${SUTRA_EXAMPLE_SLEEP:-0}\"; echo processed",
+        "shell": true
+      },
+      "position": {
+        "x": 720,
+        "y": -120
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "executeCommand",
+      "typeVersion": 1
+    },
+    {
+      "disabled": false,
+      "id": "01936f3a-0000-7000-8000-000000000065",
+      "maxTries": 3,
+      "name": "Tag normal",
+      "onError": "stop",
+      "parameters": {
+        "fields": [
+          {
+            "name": "priority",
+            "type": "string",
+            "value": "normal"
+          }
+        ],
+        "keepOnlySet": false
+      },
+      "position": {
+        "x": 720,
+        "y": 120
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "setFields",
+      "typeVersion": 1
+    },
+    {
+      "disabled": false,
+      "id": "01936f3a-0000-7000-8000-000000000066",
+      "maxTries": 3,
+      "name": "Merge",
+      "onError": "stop",
+      "parameters": {
+        "mode": "append"
+      },
+      "position": {
+        "x": 960,
+        "y": 0
+      },
+      "retryOnFail": false,
+      "timeoutMs": 0,
+      "type": "merge",
+      "typeVersion": 1
+    }
+  ],
+  "version": 1
+}

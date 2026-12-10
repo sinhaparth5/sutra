@@ -13,6 +13,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 option(SUTRA_SKIP_UI "Do not run pnpm; embed whatever is in ui/dist" OFF)
 option(SUTRA_SANITIZE "Build with ASan + UBSan" OFF)
+option(SUTRA_TSAN "Build with TSan (not combinable with SUTRA_SANITIZE)" OFF)
 
 find_package(Boost CONFIG REQUIRED COMPONENTS beast asio)
 find_package(ZLIB REQUIRED)
@@ -38,6 +39,12 @@ if(SUTRA_SANITIZE)
   target_compile_options(sutra_warnings INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer)
   target_link_options(sutra_warnings INTERFACE -fsanitize=address,undefined)
 endif()
+if(SUTRA_TSAN)
+  # GCC warns that Boost.Asio's atomic_thread_fence is invisible to TSan; Asio's own state is
+  # mutex-guarded, so the warning is noise here.
+  target_compile_options(sutra_warnings INTERFACE -fsanitize=thread $<$<CXX_COMPILER_ID:GNU>:-Wno-tsan>)
+  target_link_options(sutra_warnings INTERFACE -fsanitize=thread)
+endif()
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
   target_compile_options(sutra_warnings INTERFACE -O3 -fvisibility=hidden)
 endif()
@@ -59,7 +66,9 @@ enable_testing()
 file(GLOB_RECURSE SUTRA_TEST_SOURCES CONFIGURE_DEPENDS engine/tests/*.cpp)
 add_executable(sutra_tests ${SUTRA_TEST_SOURCES})
 target_link_libraries(sutra_tests PRIVATE sutra_core sutra_warnings Catch2::Catch2WithMain OpenSSL::Crypto)
-target_compile_definitions(sutra_tests PRIVATE SUTRA_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/engine/tests/fixtures")
+target_compile_definitions(sutra_tests PRIVATE SUTRA_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/engine/tests/fixtures"
+  SUTRA_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/examples" SUTRA_BIN="$<TARGET_FILE:sutra>")
+add_dependencies(sutra_tests sutra)  # the gate tests run the binary
 include(Catch)
 catch_discover_tests(sutra_tests)
 
