@@ -27,6 +27,10 @@ Outputs merge(NodeContext& ctx);
 // with retryNonIdempotent. Returns promptly once `stop` fires. Parameters: docs/workflow-format.md.
 Outputs http_request(NodeContext& ctx, std::stop_token stop);
 void set_http_ca_file(std::string path);  // overrides the system CA bundle; call before any run
+// One process per input item (argv, no shell unless parameters.shell) in its own process group,
+// stdout/stderr captured up to maxOutputBytes each. On `stop`: SIGTERM to the group, SIGKILL
+// after 2 s; always reaped. Throws when SUTRA_DISABLE_EXECUTE_COMMAND=1.
+Outputs execute_command(NodeContext& ctx, std::stop_token stop);
 
 // One already-resolved condition {left, operator, right, type}. A value that cannot be coerced
 // to `type` (missing field, null, "abc" as number) makes every operator false, except

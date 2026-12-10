@@ -106,6 +106,24 @@ A port that emits zero items marks its edges **skipped** (see design doc §3, *E
 
 A status of 400 or above fails the node, after retries.
 
+### `executeCommand` parameters
+
+> **Security:** this node runs any program as the sutra process's user, so whoever can edit a workflow can run code on the host. Set `SUTRA_DISABLE_EXECUTE_COMMAND=1` to turn it off; the Docker image will default to off.
+
+One run per input item, each output item `{stdout, stderr, exitCode, signal, durationMs, truncated}`. `exitCode` is null when the process was killed by `signal`; a non-zero exit does not fail the node.
+
+| Parameter | Default | Notes |
+|---|---|---|
+| `command` | required | Program, looked up on `PATH`. Run directly, without a shell. |
+| `args` | `[]` | Argument list; non-strings are JSON-encoded. |
+| `shell` | `false` | `true`: run `command` with `/bin/sh -c`; `args` become `$1`, `$2`, … |
+| `cwd` | inherited | Working directory. |
+| `env`, `envMode` | `{}`, `merge` | `merge` adds `env` to sutra's environment (`null` removes a variable); `replace` uses only `env`. |
+| `stdin` | none | Text written to the process's stdin, e.g. `"{{ $json.body }}"`. Without it, stdin is `/dev/null`. |
+| `maxOutputBytes` | 10 MB | Per stream; output past it is dropped and `truncated` set. |
+
+The node's `timeoutMs` setting, or cancelling the execution, sends `SIGTERM` to the process and everything it started, then `SIGKILL` 2 s later.
+
 ## Rules
 
 - **Strict:** unknown fields, wrong types and duplicate node ids or names are rejected. Each error names its JSON path, e.g. `nodes[3].name: duplicate node name "Merge" (also nodes[0])`.
