@@ -1,16 +1,29 @@
+#include <csignal>
+#include <ctime>
+
+#include <algorithm>
+#include <atomic>
 #include <charconv>
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include <nlohmann/json.hpp>
 
+#include "core/executor.hpp"
+#include "core/nodes.hpp"
 #include "core/validate.hpp"
 #include "server/http_server.hpp"
 #include "storage/db.hpp"
+#include "storage/writer.hpp"
 
 namespace {
 
@@ -39,6 +52,15 @@ void usage(std::FILE* out) {
                "  --host <addr>   bind address (default 127.0.0.1)\n"
                "  --port <n>      port (default 8080)\n"
                "  --data <dir>    data directory (default ./sutra-data)\n"
+               "\nrun <file> [options]\n"
+               "  --data <dir>       data directory (default ./sutra-data)\n"
+               "  --no-persist       do not record the execution\n"
+               "  --input <file>     trigger items: a JSON object or array of objects\n"
+               "  --output <fmt>     json | pretty (default) | none\n"
+               "  --node <name>      print this node's items (default: the last node to finish)\n"
+               "  --timeout <s>      cancel the execution after s seconds\n"
+               "  --ca-file <file>   CA bundle for httpRequest\n"
+               "  exit 0 success, 1 failed, 2 invalid workflow, 64 usage, 130/143 interrupted\n"
                "\nvalidate <file> [--json]\n"
                "  exit 0 valid, 1 invalid, 64 usage\n"
                "\n  --version       print version\n  --help          show this help\n");
@@ -123,6 +145,206 @@ int validate(std::span<char*> args) {
   return ok ? 0 : 1;
 }
 
+std::optional<std::string> read_file(const std::string& path) {
+  std::ifstream in{path, std::ios::binary};
+  if (!in) return std::nullopt;
+  return std::string{std::istreambuf_iterator<char>{in}, {}};
+}
+
+// One port: its items' JSON. Several: {port: items}.
+nlohmann::json outputs_json(const sutra::Outputs& out) {
+  const auto list = [](const sutra::Items& items) {
+    auto a = nlohmann::json::array();
+    for (const auto& i : items) a.push_back(i.json);
+    return a;
+  };
+  if (out.size() == 1) return list(out.begin()->second);
+  auto o = nlohmann::json::object();
+  for (const auto& [port, items] : out) o[port] = list(items);
+  return o;
+}
+
+int run(std::span<char*> args) {
+  constexpr int kExitFailed = 1, kExitInvalid = 2;
+  std::string file, data_dir = "./sutra-data", output = "pretty", input_file, node_name;
+  bool persist = true;
+  int timeout_s = 0;
+  for (std::size_t i = 0; i < args.size(); ++i) {
+    const std::string_view a = args[i];
+    if (a == "--no-persist") {
+      persist = false;
+      continue;
+    }
+    if (!a.starts_with("-") && file.empty()) {
+      file = a;
+      continue;
+    }
+    if (!a.starts_with("--") || i + 1 >= args.size()) {
+      std::fprintf(stderr, "sutra run: unexpected argument %s\n", args[i]);
+      return kExitUsage;
+    }
+    const std::string_view v = args[++i];
+    if (a == "--data") {
+      data_dir = v;
+    } else if (a == "--input") {
+      input_file = v;
+    } else if (a == "--node") {
+      node_name = v;
+    } else if (a == "--ca-file") {
+      sutra::set_http_ca_file(std::string{v});
+    } else if (a == "--output" && (v == "json" || v == "pretty" || v == "none")) {
+      output = v;
+    } else if (a == "--timeout") {
+      const auto [end, ec] = std::from_chars(v.data(), v.data() + v.size(), timeout_s);
+      if (ec != std::errc{} || end != v.data() + v.size() || timeout_s <= 0) {
+        std::fprintf(stderr, "sutra run: invalid timeout '%s'\n", args[i]);
+        return kExitUsage;
+      }
+    } else {
+      std::fprintf(stderr, "sutra run: bad option %s %s\n", args[i - 1], args[i]);
+      return kExitUsage;
+    }
+  }
+  if (file.empty()) {
+    std::fprintf(stderr, "Usage: sutra run <workflow.json> [options]\n");
+    return kExitUsage;
+  }
+
+  const auto text = read_file(file);
+  if (!text) {
+    std::fprintf(stderr, "sutra run: cannot read %s\n", file.c_str());
+    return kExitInvalid;
+  }
+  sutra::Workflow wf;
+  try {
+    wf = sutra::parse_workflow(*text);
+  } catch (const sutra::WorkflowError& e) {
+    std::fprintf(stderr, "%s: error: %s\n", file.c_str(), e.what());
+    return kExitInvalid;
+  }
+  const auto diags = sutra::validate(wf);
+  for (const auto& d : diags)
+    std::fprintf(stderr, "%s: %s: %s%s%s\n", file.c_str(),
+                 d.severity == sutra::Diagnostic::Severity::Error ? "error" : "warning",
+                 d.path.c_str(), d.path.empty() ? "" : ": ", d.message.c_str());
+  if (sutra::has_errors(diags)) return kExitInvalid;
+  if (!node_name.empty() && !wf.node_by_name(node_name)) {
+    std::fprintf(stderr, "sutra run: no node named \"%s\"\n", node_name.c_str());
+    return kExitUsage;
+  }
+  // ponytail: runs from the first trigger; a --trigger flag when workflows have several.
+  const auto trigger = std::ranges::find_if(wf.nodes, [](const sutra::Node& n) {
+    const auto* t = sutra::builtin_node_type(n.type);
+    return t && t->trigger;
+  });
+
+  // The trigger emits --input's items, or one empty item.
+  sutra::Items items{sutra::Item{}};
+  if (!input_file.empty()) {
+    const auto in = read_file(input_file);
+    auto j = nlohmann::json::parse(in.value_or(""), nullptr, false);
+    if (j.is_object()) j = nlohmann::json::array({std::move(j)});
+    if (!j.is_array() || !std::ranges::all_of(j, &nlohmann::json::is_object)) {
+      std::fprintf(stderr, "sutra run: %s: want a JSON object or array of objects\n",
+                   input_file.c_str());
+      return kExitInvalid;
+    }
+    items.clear();
+    for (auto& o : j) {
+      items.emplace_back();
+      items.back().json = std::move(o);
+    }
+  }
+
+  // Blocked before any thread starts, so only the watcher below sees them. Default disposition
+  // first: an ignored signal (sh starts background jobs with SIGINT ignored) is never queued.
+  std::signal(SIGINT, SIG_DFL);
+  std::signal(SIGTERM, SIG_DFL);
+  sigset_t sigs;
+  sigemptyset(&sigs);
+  sigaddset(&sigs, SIGINT);
+  sigaddset(&sigs, SIGTERM);
+  pthread_sigmask(SIG_BLOCK, &sigs, nullptr);
+
+  try {
+    std::optional<sutra::storage::Database> db;
+    std::optional<sutra::storage::Writer> writer;
+    if (persist) {
+      db.emplace(data_dir);
+      writer.emplace(db->writer());
+    }
+    sutra::WorkerPool pool;
+    sutra::Executor executor{
+        pool, sutra::builtin_registry(), writer ? &*writer : nullptr, [&](const sutra::Event& e) {
+          const auto* n = wf.node(e.node_id);
+          if (!n) return;
+          if (e.type == "NODE_FAILED")
+            std::fprintf(stderr, "x %s: %s\n", n->name.c_str(), e.data.value("error", "").c_str());
+          else if (e.type == "NODE_COMPLETED")
+            std::fprintf(stderr, "%s %s (%s, %d items)\n",
+                         e.data["status"] == "SUCCESS" ? "+" : "-", n->name.c_str(),
+                         e.data.value("status", "").c_str(), e.data.value("items", 0));
+        }};
+
+    // First SIGINT/SIGTERM (or --timeout) cancels; a second signal exits at once.
+    std::stop_source cancel;
+    std::atomic<int> signalled = 0;
+    std::atomic<bool> timed_out = false;
+    std::jthread watcher{[&](std::stop_token done) {
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{timeout_s};
+      const timespec tick{0, 100'000'000};
+      while (!done.stop_requested()) {
+        if (const int s = sigtimedwait(&sigs, nullptr, &tick); s > 0) {
+          if (signalled) std::_Exit(128 + s);
+          signalled = s;
+          std::fprintf(stderr, "sutra run: %s, stopping\n",
+                       s == SIGINT ? "interrupted" : "terminated");
+          cancel.request_stop();
+        }
+        if (timeout_s > 0 && !timed_out && std::chrono::steady_clock::now() >= deadline) {
+          timed_out = true;
+          cancel.request_stop();
+        }
+      }
+    }};
+
+    const auto result = executor.run(wf,
+                                     {.info = {.id = "", .workflow_id = "", .mode = "cli"},
+                                      .start = trigger->id,
+                                      .trigger_items = std::move(items),
+                                      .pinned = {}},
+                                     cancel.get_token());
+    watcher.request_stop();
+    watcher.join();
+
+    if (signalled) return 128 + signalled;
+    if (timed_out) {
+      std::fprintf(stderr, "sutra run: timed out after %d s\n", timeout_s);
+      return kExitFailed;
+    }
+    if (result.status != "SUCCESS") {
+      std::fprintf(stderr, "sutra run: %s: %s\n", result.status.c_str(), result.error.c_str());
+      return kExitFailed;
+    }
+    const sutra::NodeRun* shown = nullptr;
+    if (!node_name.empty()) {
+      const auto it = result.nodes.find(wf.node_by_name(node_name)->id);
+      if (it != result.nodes.end()) shown = &it->second;
+    } else {
+      for (const auto& [id, nr] : result.nodes)
+        if (nr.status == "SUCCESS" && (!shown || nr.finished >= shown->finished)) shown = &nr;
+    }
+    if (output != "none") {
+      const auto j = shown ? outputs_json(shown->outputs) : nlohmann::json::array();
+      std::printf("%s\n", j.dump(output == "pretty" ? 2 : -1).c_str());
+    }
+    return 0;
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "sutra run: %s\n", e.what());
+    return kExitFailed;
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -142,6 +364,7 @@ int main(int argc, char** argv) {
   }
   if (cmd == "serve") return serve(args.subspan(1));
   if (cmd == "validate") return validate(args.subspan(1));
+  if (cmd == "run") return run(args.subspan(1));
   for (const auto& c : kCommands) {
     if (c.name == cmd) {
       std::fprintf(stderr, "sutra %s: not implemented yet\n", args[0]);

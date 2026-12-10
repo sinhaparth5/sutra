@@ -1,0 +1,32 @@
+{
+  "edges": [
+    {
+      "source": "01936f3a-0000-7000-8000-000000000001",
+      "sourcePort": "main",
+      "target": "01936f3a-0000-7000-8000-000000000002",
+      "targetPort": 0
+    }
+  ],
+  "name": "Hello",
+  "nodes": [
+    {
+      "id": "01936f3a-0000-7000-8000-000000000001",
+      "name": "Start",
+      "type": "manualTrigger"
+    },
+    {
+      "id": "01936f3a-0000-7000-8000-000000000002",
+      "name": "Say hello",
+      "parameters": {
+        "fields": [
+          {
+            "name": "message",
+            "value": "hello from sutra"
+          }
+        ]
+      },
+      "type": "setFields"
+    }
+  ],
+  "version": 1
+}

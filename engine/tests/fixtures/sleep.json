@@ -1,0 +1,28 @@
+{
+  "edges": [
+    {
+      "source": "01936f3a-0000-7000-8000-000000000001",
+      "sourcePort": "main",
+      "target": "01936f3a-0000-7000-8000-000000000002",
+      "targetPort": 0
+    }
+  ],
+  "name": "Sleep",
+  "nodes": [
+    {
+      "id": "01936f3a-0000-7000-8000-000000000001",
+      "name": "Start",
+      "type": "manualTrigger"
+    },
+    {
+      "id": "01936f3a-0000-7000-8000-000000000002",
+      "name": "Sleep",
+      "parameters": {
+        "command": "sleep",
+        "args": ["29.75"]
+      },
+      "type": "executeCommand"
+    }
+  ],
+  "version": 1
+}

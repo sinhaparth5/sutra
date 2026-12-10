@@ -67,3 +67,6 @@ add_test(NAME no_raw_sqlite_outside_storage
 
 add_test(NAME cli_validate
   COMMAND sh ${CMAKE_SOURCE_DIR}/engine/tests/cli_validate_test.sh $<TARGET_FILE:sutra> ${CMAKE_SOURCE_DIR}/engine/tests/fixtures)
+
+add_test(NAME cli_run
+  COMMAND sh ${CMAKE_SOURCE_DIR}/engine/tests/cli_run_test.sh $<TARGET_FILE:sutra> ${CMAKE_SOURCE_DIR}/engine/tests/fixtures ${CMAKE_SOURCE_DIR}/examples)
