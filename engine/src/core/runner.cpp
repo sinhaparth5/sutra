@@ -10,18 +10,17 @@
 
 namespace sutra {
 
-namespace {
-
-using std::chrono::milliseconds;
-
-// Sleeps for `d`; true if `stop` fired first.
-bool interrupted(std::stop_token stop, milliseconds d) {
+bool interrupted(std::stop_token stop, std::chrono::milliseconds d) {
   std::mutex m;
   std::condition_variable_any cv;
   std::unique_lock lock{m};
   cv.wait_for(lock, stop, d, [] { return false; });
   return stop.stop_requested();
 }
+
+namespace {
+
+using std::chrono::milliseconds;
 
 // Delay before attempt `n + 1`: base * 2^(n-1) capped, with equal jitter (half fixed, half random).
 milliseconds backoff_delay(const Backoff& b, std::int64_t n) {

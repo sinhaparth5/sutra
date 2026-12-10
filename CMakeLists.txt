@@ -14,6 +14,7 @@ option(SUTRA_SANITIZE "Build with ASan + UBSan" OFF)
 find_package(Boost CONFIG REQUIRED COMPONENTS beast asio)
 find_package(ZLIB REQUIRED)
 find_package(OpenSSL REQUIRED)
+find_package(CURL CONFIG REQUIRED)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
 find_package(zstd CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
@@ -46,7 +47,7 @@ target_include_directories(sutra_core PUBLIC engine/include)
 target_compile_definitions(sutra_core PUBLIC
   SUTRA_VERSION="${PROJECT_VERSION}" SUTRA_GIT_SHA="${SUTRA_GIT_SHA}")
 target_link_libraries(sutra_core PUBLIC Boost::beast Boost::asio ZLIB::ZLIB unofficial::sqlite3::sqlite3
-  nlohmann_json::nlohmann_json PRIVATE zstd::libzstd sutra_warnings)
+  nlohmann_json::nlohmann_json PRIVATE zstd::libzstd CURL::libcurl OpenSSL::Crypto sutra_warnings)
 
 add_executable(sutra engine/src/main.cpp)
 target_link_libraries(sutra PRIVATE sutra_core sutra_warnings)

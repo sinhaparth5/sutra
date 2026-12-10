@@ -116,3 +116,8 @@ TEST_CASE("encode_items truncates oversize item lists with a marker") {
   CHECK(parsed.back() == json{{"_truncated", true}, {"totalItems", 200}});
   CHECK(parsed[0] == items[0]);  // kept items are a prefix, unchanged
 }
+
+TEST_CASE("encode_items replaces invalid UTF-8 instead of throwing") {
+  const json items = json::array({{{"body", std::string{"ok \xff"}}}});
+  CHECK(json::parse(encode_items(items, 1u << 20))[0]["body"] == "ok \xEF\xBF\xBD");
+}

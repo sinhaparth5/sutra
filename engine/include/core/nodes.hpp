@@ -1,5 +1,8 @@
 #pragma once
 
+#include <stop_token>
+#include <string>
+
 #include <nlohmann/json.hpp>
 
 #include "core/item.hpp"
@@ -19,6 +22,11 @@ Outputs set_fields(NodeContext& ctx);  // set / rename / remove dot-path fields
 // input2Field (missing or null never matches), each pair merged with input 2 winning; "left"
 // also keeps unmatched input 1 items. waitForAll: input 1 unchanged. A skipped input is empty.
 Outputs merge(NodeContext& ctx);
+// One request per input item (once total with parameters.batch). Retries connect errors, 429 and
+// 5xx up to maxTries (default 1) with full-jitter backoff, honouring Retry-After; POST/PATCH only
+// with retryNonIdempotent. Returns promptly once `stop` fires. Parameters: docs/workflow-format.md.
+Outputs http_request(NodeContext& ctx, std::stop_token stop);
+void set_http_ca_file(std::string path);  // overrides the system CA bundle; call before any run
 
 // One already-resolved condition {left, operator, right, type}. A value that cannot be coerced
 // to `type` (missing field, null, "abc" as number) makes every operator false, except

@@ -8,7 +8,10 @@
     "boost-beast",
     "catch2",
     "croncpp",
-    "curl",
+    {
+      "name": "curl",
+      "features": ["http2", "openssl"]
+    },
     "nlohmann-json",
     "openssl",
     "quickjs-ng",

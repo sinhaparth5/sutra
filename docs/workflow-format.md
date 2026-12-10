@@ -86,6 +86,26 @@ A port that emits zero items marks its edges **skipped** (see design doc §3, *E
 | `joinByKey` | One item per pair where input 0's `input1Field` equals input 1's `input2Field` (dot paths), merged with input 1 winning on clashing keys. A missing or null key never matches. `join: "left"` also keeps unmatched input 0 items. | `inner` (default): empty. `left`: input 0 unchanged. |
 | `waitForAll` | Input 0 unchanged. | Input 0, or nothing if it was skipped. |
 
+### `httpRequest` parameters
+
+| Parameter | Default | Notes |
+|---|---|---|
+| `method` | `GET` | `GET HEAD POST PUT PATCH DELETE OPTIONS`. |
+| `url` | required | `http` or `https` only, also for redirects. |
+| `query`, `headers` | `{}` | Objects; query values are URL-encoded and appended. |
+| `bodyType` | `none` | `json` (sends `body`), `form-urlencoded` / `multipart` (fields of `body`), `raw` (`body` as text, with `contentType`). |
+| `auth` | `{"type": "none"}` | `basic` (`user`, `password`) or `bearer` (`token`). `credential` arrives with the vault. |
+| `timeoutMs` | `0` | Whole request; `0` = none. |
+| `followRedirects` | `true` | Up to 10 hops. |
+| `responseFormat` | `json` | `json`, `text`, or `binary` (base64 in `data`). A non-object body is wrapped as `{"data": …}`. |
+| `fullResponse` | `false` | Output `{statusCode, headers, body}` instead. |
+| `batch` | `false` | `true`: one request in total, with the first item's values. Default: one per item. |
+| `maxResponseBytes` | 50 MB | Larger responses fail the node. |
+| `maxTries` | `1` | Retries connect errors, 429 and 5xx with exponential backoff and full jitter (`retryBaseMs`, default 1000, capped at 30 s). 429/503 honour `Retry-After` (capped at 60 s). |
+| `retryNonIdempotent` | `false` | Allow retrying `POST` and `PATCH`. |
+
+A status of 400 or above fails the node, after retries.
+
 ## Rules
 
 - **Strict:** unknown fields, wrong types and duplicate node ids or names are rejected. Each error names its JSON path, e.g. `nodes[3].name: duplicate node name "Merge" (also nodes[0])`.

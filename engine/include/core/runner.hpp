@@ -51,6 +51,9 @@ struct NodeRunner {
   virtual NodeResult run(NodeContext& ctx, std::stop_token stop) = 0;
 };
 
+// Sleeps for `d`; true if `stop` fired first.
+bool interrupted(std::stop_token stop, std::chrono::milliseconds d);
+
 struct Backoff {
   std::chrono::milliseconds base{1000};
   std::chrono::milliseconds cap{30000};

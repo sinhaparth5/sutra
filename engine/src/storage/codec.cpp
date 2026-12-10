@@ -55,14 +55,18 @@ std::string decompress(std::span<const unsigned char> blob, std::size_t max_out)
 }
 
 std::string encode_items(const nlohmann::json& items, std::size_t max_bytes) {
-  std::string all = items.dump();
+  // Invalid UTF-8 (e.g. a non-UTF-8 HTTP body) becomes U+FFFD instead of throwing.
+  const auto dump = [](const nlohmann::json& j) {
+    return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+  };
+  std::string all = dump(items);
   if (all.size() <= max_bytes || !items.is_array()) return all;
 
   const std::string marker =
-      nlohmann::json{{"_truncated", true}, {"totalItems", items.size()}}.dump();
+      dump(nlohmann::json{{"_truncated", true}, {"totalItems", items.size()}});
   std::string out = "[";
   for (const auto& item : items) {
-    std::string s = item.dump();
+    std::string s = dump(item);
     // room for this item, a comma, the marker and the closing bracket
     if (out.size() + s.size() + 1 + marker.size() + 1 > max_bytes) break;
     out += s;

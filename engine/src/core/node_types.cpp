@@ -2,6 +2,8 @@
 
 #include "core/nodes.hpp"
 
+#include <type_traits>
+
 namespace sutra {
 
 void NodeRegistry::add(NodeSpec spec) {
@@ -34,10 +36,15 @@ namespace {
 
 using json = nlohmann::json;
 
-template <Outputs (*F)(NodeContext&)>
+template <auto F>
 std::unique_ptr<NodeRunner> native() {
   struct R : NodeRunner {
-    NodeResult run(NodeContext& ctx, std::stop_token) override { return F(ctx); }
+    NodeResult run(NodeContext& ctx, std::stop_token stop) override {
+      if constexpr (std::is_invocable_v<decltype(F), NodeContext&, std::stop_token>)
+        return F(ctx, stop);
+      else
+        return F(ctx);
+    }
   };
   return std::make_unique<R>();
 }
@@ -103,6 +110,31 @@ std::map<std::string_view, Native> natives() {
          {"input2Field", path},
          {"join", {{"enum", {"inner", "left"}}}}},
         native<merge>}},
+      {"httpRequest",
+       {{{"method", {{"enum", {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}}}},
+         {"url", {{"type", "string"}, {"minLength", 1}}},
+         {"query", {{"type", "object"}}},
+         {"headers", {{"type", "object"}}},
+         {"bodyType", {{"enum", {"none", "json", "form-urlencoded", "multipart", "raw"}}}},
+         {"body", json::object()},
+         {"contentType", {{"type", "string"}}},
+         {"auth",
+          {{"type", "object"},
+           {"properties",
+            {{"type", {{"enum", {"none", "basic", "bearer", "credential"}}}},
+             {"user", {{"type", "string"}}},
+             {"password", {{"type", "string"}}},
+             {"token", {{"type", "string"}}}}}}},
+         {"timeoutMs", {{"type", "integer"}, {"minimum", 0}}},
+         {"followRedirects", {{"type", "boolean"}}},
+         {"responseFormat", {{"enum", {"json", "text", "binary"}}}},
+         {"fullResponse", {{"type", "boolean"}}},
+         {"batch", {{"type", "boolean"}}},
+         {"maxResponseBytes", {{"type", "integer"}, {"minimum", 0}}},
+         {"maxTries", {{"type", "integer"}, {"minimum", 1}}},
+         {"retryBaseMs", {{"type", "integer"}, {"minimum", 0}}},
+         {"retryNonIdempotent", {{"type", "boolean"}}}},
+        native<http_request>}},
   };
 }
 
@@ -130,7 +162,7 @@ const NodeRegistry& builtin_registry() {
     const auto impl = natives();
     NodeRegistry r;
     for (const auto& t : types) {
-      // ponytail: nodes without a runner yet list only required keys; #25-#26 fill them in.
+      // ponytail: nodes without a runner yet list only required keys; #26 fills them in.
       nlohmann::json schema = {{"type", "object"}};
       const auto it = impl.find(t.type);
       if (it != impl.end() && !it->second.properties.empty())
