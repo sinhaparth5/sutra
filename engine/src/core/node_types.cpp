@@ -135,6 +135,10 @@ std::map<std::string_view, Native> natives() {
          {"retryBaseMs", {{"type", "integer"}, {"minimum", 0}}},
          {"retryNonIdempotent", {{"type", "boolean"}}}},
         native<http_request>}},
+      {"code",
+       {{{"code", {{"type", "string"}, {"editor", "javascript"}}},
+         {"mode", {{"enum", {"runOnceForAllItems", "runOnceForEachItem"}}}}},
+        native<code_node>}},
       {"executeCommand",
        {{{"command", {{"type", "string"}, {"minLength", 1}}},
          {"args", {{"type", "array"}}},
@@ -172,7 +176,7 @@ const NodeRegistry& builtin_registry() {
     const auto impl = natives();
     NodeRegistry r;
     for (const auto& t : types) {
-      // ponytail: nodes without a runner yet (triggers, code, respondToWebhook) list only required
+      // ponytail: nodes without a runner yet (triggers, respondToWebhook) list only required
       // keys; their issues fill them in.
       nlohmann::json schema = {{"type", "object"}};
       const auto it = impl.find(t.type);

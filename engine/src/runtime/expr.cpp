@@ -183,18 +183,24 @@ js::Scope& Resolver::scope() {
   return s;
 }
 
+void Resolver::bind(const Item& item, std::size_t item_index) {
+  auto& s = scope();
+  for (auto r : {s.set("__item", {{"item", item_json(item)}, {"index", item_index}}),
+                 s.eval("__bind()").transform([](auto&&) {})})
+    if (!r)
+      throw std::runtime_error("binding item " + std::to_string(item_index) + ": " +
+                               describe(r.error()));
+  item_ = &item;
+  index_ = item_index;
+  bound_ = true;
+}
+
 json Resolver::eval(const std::string& code, const std::string& path) {
   const auto fail = [&](const js::JsError& e) {
     return std::runtime_error(path + ": " + describe(e) + " in {{" + code + "}}");
   };
-  auto& s = scope();
-  if (!bound_) {
-    for (auto r : {s.set("__item", {{"item", item_json(*item_)}, {"index", index_}}),
-                   s.eval("__bind()").transform([](auto&&) {})})
-      if (!r) throw fail(r.error());
-    bound_ = true;
-  }
-  auto r = s.eval(wrap(code));
+  if (!bound_) bind(*item_, index_);
+  auto r = scope().eval(wrap(code));
   if (!r) throw fail(r.error());
   return std::move(*r);
 }

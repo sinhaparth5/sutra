@@ -47,10 +47,14 @@ class Resolver {
   // expression fails.
   nlohmann::json resolve(const nlohmann::json& params, const Item& item, std::size_t item_index);
 
+  // For nodes that run their own JavaScript (Code): the sandbox holding the bindings above, made
+  // on first call, and rebinding $json, $binary, $itemIndex and $input.item to `item`.
+  js::Scope& scope();
+  void bind(const Item& item, std::size_t item_index);
+
  private:
   nlohmann::json walk(const nlohmann::json& v, const std::string& path);
   nlohmann::json eval(const std::string& code, const std::string& path);
-  js::Scope& scope();
 
   const NodeContext& ctx_;
   std::stop_token stop_;

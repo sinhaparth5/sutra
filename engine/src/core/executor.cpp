@@ -211,13 +211,14 @@ struct Run {
       if (!stopped) emit("NODE_RUNNING", node.id);
     }
 
+    std::string logs;
     // Parameters go in raw: nodes resolve {{ }} per item (expr::Resolver).
     NodeContext ctx{node,
                     std::move(n.inputs),
                     node.parameters,
                     req.info,
                     [this](std::string_view name) { return upstream(name); },
-                    {},
+                    [&logs](std::string_view line) { (logs += line) += '\n'; },
                     {}};
     const bool test_mode = req.info.mode == "manual" || req.info.mode == "test";
     const auto pinned = test_mode ? req.pinned.find(node.id) : req.pinned.end();
@@ -251,6 +252,7 @@ struct Run {
     std::lock_guard lock{mu};
     --in_flight;
     n.done = true;
+    n.run.logs = std::move(logs);
     n.run.started = t0;
     n.run.finished = t1;
     if (res) {
@@ -264,8 +266,10 @@ struct Run {
     persist_node(i, started_at,
                  std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count(),
                  std::move(in), std::move(out));
-    emit(res ? "NODE_COMPLETED" : "NODE_FAILED", node.id,
-         {{"status", n.run.status}, {"items", item_count(n.run.outputs)}, {"error", n.run.error}});
+    auto data = nlohmann::json{
+        {"status", n.run.status}, {"items", item_count(n.run.outputs)}, {"error", n.run.error}};
+    if (!n.run.logs.empty()) data["logs"] = n.run.logs;
+    emit(res ? "NODE_COMPLETED" : "NODE_FAILED", node.id, std::move(data));
     if (res && status == "SUCCESS") propagate(i, n.run.outputs);
     if (in_flight == 0) idle.notify_all();
   }

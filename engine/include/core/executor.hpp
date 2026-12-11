@@ -53,6 +53,10 @@ struct NodeRun {
   std::string status;  // SUCCESS | FAILED | SKIPPED | CANCELED
   Outputs outputs;
   std::string error;
+  // ctx.log lines (Code node console.*), newline-terminated.
+  // ponytail: in memory and in NODE_COMPLETED/NODE_FAILED events only; add a node_runs column
+  // when the UI output pane needs it after a restart.
+  std::string logs;
   std::chrono::steady_clock::time_point started, finished;
 };
 

@@ -1,5 +1,6 @@
 #include "core/validate.hpp"
 
+#include "core/nodes.hpp"
 #include "runtime/expr.hpp"
 
 #include <algorithm>
@@ -53,7 +54,17 @@ std::vector<Diagnostic> validate(const Workflow& wf, const NodeTypeLookup& types
         if (!node.parameters.contains(p))
           err(path + ".parameters." + std::string{p}, "required parameter is missing");
     }
-    check_expressions(node.parameters, path + ".parameters", out);
+    if (node.type == "code" && node.parameters.contains("code")) {
+      // A Code body is JavaScript, not a {{ }} template.
+      auto params = node.parameters;
+      if (const auto& code = params["code"]; code.is_string())
+        if (auto e = check_code(code.get_ref<const std::string&>()))
+          err(path + ".parameters.code", std::move(*e));
+      params.erase("code");
+      check_expressions(params, path + ".parameters", out);
+    } else {
+      check_expressions(node.parameters, path + ".parameters", out);
+    }
   }
 
   // Edges: endpoints, ports, and the adjacency used below.

@@ -1,7 +1,9 @@
 #pragma once
 
+#include <optional>
 #include <stop_token>
 #include <string>
+#include <string_view>
 
 #include <nlohmann/json.hpp>
 
@@ -31,6 +33,13 @@ void set_http_ca_file(std::string path);  // overrides the system CA bundle; cal
 // stdout/stderr captured up to maxOutputBytes each. On `stop`: SIGTERM to the group, SIGKILL
 // after 2 s; always reaped. Throws when SUTRA_DISABLE_EXECUTE_COMMAND=1.
 Outputs execute_command(NodeContext& ctx, std::stop_token stop);
+// User JavaScript (parameters.code, a function body) with the expression bindings plus console.*
+// (lines to ctx.log, 1 MB in total). runOnceForAllItems (default): `items` in, items out.
+// runOnceForEachItem: once per input item with $json bound. Either returns [{json: {...}}],
+// [{...}] or one object. Sandbox timeout: the node's timeoutMs (default 5 s, at most 60 s).
+Outputs code_node(NodeContext& ctx, std::stop_token stop);
+// Syntax error of a Code node body ("SyntaxError: ... (line 2)"), if any.
+std::optional<std::string> check_code(std::string_view code);
 
 // One already-resolved condition {left, operator, right, type}. A value that cannot be coerced
 // to `type` (missing field, null, "abc" as number) makes every operator false, except

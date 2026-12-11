@@ -141,6 +141,17 @@ One run per input item, each output item `{stdout, stderr, exitCode, signal, dur
 
 The node's `timeoutMs` setting, or cancelling the execution, sends `SIGTERM` to the process and everything it started, then `SIGKILL` 2 s later.
 
+### `code` parameters
+
+`code` is the body of a JavaScript function, run in the expression sandbox (strict mode, the same `$` bindings, 32 MiB). The sandbox timeout is the node's `timeoutMs` (default 5 s, at most 60 s). `{{ }}` in `code` is plain JavaScript, not an expression; validation reports its syntax errors instead.
+
+| Parameter | Default | Notes |
+|---|---|---|
+| `code` | required | Function body; must `return` the output. |
+| `mode` | `runOnceForAllItems` | `runOnceForAllItems`: runs once with `items` (a mutable array of `{json, binary}`). `runOnceForEachItem`: runs per input item with `$json` bound (frozen: return `{...$json, x: 1}`); outputs are paired to their item. |
+
+Return `[{json: {...}}, ...]`, `[{...}, ...]` (wrapped as `{json}`) or one object; anything else fails the node. `console.log/info/debug/warn/error` lines are kept on the node run (1 MB in total, then dropped).
+
 ## Rules
 
 - **Strict:** unknown fields, wrong types and duplicate node ids or names are rejected. Each error names its JSON path, e.g. `nodes[3].name: duplicate node name "Merge" (also nodes[0])`.
