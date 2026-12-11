@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <memory>
 #include <unordered_map>
+#include <vector>
 
 namespace sutra::js {
 namespace {
@@ -50,7 +51,7 @@ struct Context {
     if (JS_AddIntrinsicBaseObjects(ctx) || JS_AddIntrinsicDate(ctx) || JS_AddIntrinsicEval(ctx) ||
         JS_AddIntrinsicRegExp(ctx) || JS_AddIntrinsicJSON(ctx) || JS_AddIntrinsicMapSet(ctx) ||
         JS_AddIntrinsicTypedArrays(ctx) || JS_AddIntrinsicPromise(ctx) ||
-        JS_AddIntrinsicBigInt(ctx)) {
+        JS_AddIntrinsicProxy(ctx) || JS_AddIntrinsicBigInt(ctx)) {
       JS_FreeContext(ctx);
       throw std::bad_alloc{};
     }
@@ -110,13 +111,21 @@ std::expected<json, JsError> to_json(JSContext* ctx, JSValueConst v) {
   return json::parse(to_string(ctx, text.v));
 }
 
+JSValue to_js(JSContext* ctx, const json& v) {
+  const std::string text = v.dump();
+  return JS_ParseJSON(ctx, text.data(), text.size(), "<json>");
+}
+
+JSValue call_native(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv, int magic);
+
 }  // namespace
 
 struct Scope::Impl {
   Context c;
   std::unordered_map<std::string, JSValue> compiled;  // code -> function, owned
+  std::vector<Native> natives;                        // indexed by the JS function's magic
   bool oom = false;
-  explicit Impl(JSRuntime* rt) : c{rt} {}
+  explicit Impl(JSRuntime* rt) : c{rt} { JS_SetContextOpaque(c.ctx, this); }
   ~Impl() {
     for (auto& [_, fn] : compiled) JS_FreeValue(c.ctx, fn);
   }
@@ -127,6 +136,21 @@ struct Scope::Impl {
     return std::unexpected(std::move(e));
   }
 };
+
+namespace {
+
+JSValue call_native(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv, int magic) {
+  auto* impl = static_cast<Scope::Impl*>(JS_GetContextOpaque(ctx));
+  auto arg = to_json(ctx, argc > 0 ? argv[0] : JS_UNDEFINED);
+  if (!arg) return JS_ThrowTypeError(ctx, "argument is not JSON");
+  try {
+    return to_js(ctx, impl->natives[static_cast<std::size_t>(magic)](*arg));
+  } catch (const std::exception& e) {
+    return JS_ThrowPlainError(ctx, "%s", e.what());
+  }
+}
+
+}  // namespace
 
 Scope::Scope(const Limits& limits, std::stop_token stop) {
   if (!tl_runtime) tl_runtime = std::make_unique<Runtime>();
@@ -149,11 +173,21 @@ Scope::~Scope() {
 
 std::expected<void, JsError> Scope::set(const std::string& name, const json& value) {
   JSContext* ctx = p_->c.ctx;
-  const std::string text = value.dump();
-  JSValue v = JS_ParseJSON(ctx, text.data(), text.size(), "<json>");
+  JSValue v = to_js(ctx, value);
   if (JS_IsException(v)) return p_->fail<void>();
   Value global{ctx, JS_GetGlobalObject(ctx)};
   if (JS_SetPropertyStr(ctx, global.v, name.c_str(), v) < 0) return p_->fail<void>();  // takes v
+  return {};
+}
+
+std::expected<void, JsError> Scope::function(const std::string& name, Native fn) {
+  JSContext* ctx = p_->c.ctx;
+  p_->natives.push_back(std::move(fn));
+  JSValue f = JS_NewCFunctionMagic(ctx, call_native, name.c_str(), 1, JS_CFUNC_generic_magic,
+                                   static_cast<int>(p_->natives.size() - 1));
+  if (JS_IsException(f)) return p_->fail<void>();
+  Value global{ctx, JS_GetGlobalObject(ctx)};
+  if (JS_SetPropertyStr(ctx, global.v, name.c_str(), f) < 0) return p_->fail<void>();  // takes f
   return {};
 }
 

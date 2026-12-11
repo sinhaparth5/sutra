@@ -209,9 +209,9 @@ Outputs manual_trigger(NodeContext&) { return {{"main", {Item{}}}}; }
 Outputs if_node(NodeContext& ctx) {
   Outputs out{{"true", {}}, {"false", {}}};
   const auto& in = main_input(ctx);
-  expr::Resolver r;
+  expr::Resolver r{ctx};
   for (std::size_t i = 0; i < in.size(); ++i) {
-    const bool hit = group_holds(r.resolve(ctx.parameters, in[i].json, i));
+    const bool hit = group_holds(r.resolve(ctx.parameters, in[i], i));
     out[hit ? "true" : "false"].push_back(derive(in[i], i));
   }
   return out;
@@ -223,9 +223,9 @@ Outputs switch_node(NodeContext& ctx) {
     throw std::runtime_error("mode must be \"rules\" or \"expression\"");
   Outputs out;
   const auto& in = main_input(ctx);
-  expr::Resolver r;
+  expr::Resolver r{ctx};
   for (std::size_t i = 0; i < in.size(); ++i) {
-    const json p = r.resolve(ctx.parameters, in[i].json, i);
+    const json p = r.resolve(ctx.parameters, in[i], i);
     std::optional<std::size_t> hit;
     if (mode == "rules") {
       const auto rules = p.value("rules", json::array());
@@ -247,9 +247,9 @@ Outputs switch_node(NodeContext& ctx) {
 Outputs set_fields(NodeContext& ctx) {
   Outputs out{{"main", {}}};
   const auto& in = main_input(ctx);
-  expr::Resolver r;
+  expr::Resolver r{ctx};
   for (std::size_t i = 0; i < in.size(); ++i) {
-    const json p = r.resolve(ctx.parameters, in[i].json, i);
+    const json p = r.resolve(ctx.parameters, in[i], i);
     const json& src = in[i].json;
     json j = p.value("keepOnlySet", false) ? json::object() : src;
     for (const auto& r : p.value("rename", json::array())) {

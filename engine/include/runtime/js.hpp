@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstddef>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <stop_token>
 #include <string>
@@ -42,13 +43,18 @@ class Scope {
 
   // Sets global variable `name` to `value`.
   std::expected<void, JsError> set(const std::string& name, const nlohmann::json& value);
+  // Sets global function `name`: its first argument goes in as JSON, the return value comes back
+  // as JSON, and a thrown std::exception becomes a JS Error with what() as its message.
+  using Native = std::function<nlohmann::json(const nlohmann::json& arg)>;
+  std::expected<void, JsError> function(const std::string& name, Native fn);
   // Compiles `code` as a global script without running it (cached by source text).
   std::expected<void, JsError> compile(std::string_view code);
   // Runs `code` (compiled once per scope) and returns its completion value.
   std::expected<nlohmann::json, JsError> eval(std::string_view code);
 
+  struct Impl;  // opaque; public so the native-call trampoline can reach it
+
  private:
-  struct Impl;
   std::unique_ptr<Impl> p_;
 };
 

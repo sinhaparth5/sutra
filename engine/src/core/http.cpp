@@ -331,9 +331,9 @@ Outputs http_request(NodeContext& ctx, std::stop_token stop) {
   Outputs out{{"main", {}}};
   const Items none;
   const Items& in = ctx.inputs.empty() ? none : ctx.inputs[0];
-  expr::Resolver r{{}, stop};
+  expr::Resolver r{ctx, stop};
   const auto run = [&](const Item& item, std::size_t i) {
-    const json p = r.resolve(ctx.parameters, item.json, i);
+    const json p = r.resolve(ctx.parameters, item, i);
     Item o;
     o.json = result(p, call(p, stop));
     o.paired = PairedItem{.item = static_cast<int>(i), .input = 0};

@@ -29,7 +29,8 @@ using NodeResult = std::expected<Outputs, NodeError>;
 struct ExecutionInfo {
   std::string id;
   std::string workflow_id;
-  std::string mode;  // manual | cron | webhook | test | cli
+  std::string mode;           // manual | cron | webhook | test | cli
+  std::string workflow_name;  // the executor fills it from the workflow when empty
 };
 
 struct NodeContext {

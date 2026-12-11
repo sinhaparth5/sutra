@@ -308,12 +308,13 @@ int run(std::span<char*> args) {
       }
     }};
 
-    const auto result = executor.run(wf,
-                                     {.info = {.id = "", .workflow_id = "", .mode = "cli"},
-                                      .start = trigger->id,
-                                      .trigger_items = std::move(items),
-                                      .pinned = {}},
-                                     cancel.get_token());
+    const auto result =
+        executor.run(wf,
+                     {.info = {.id = "", .workflow_id = "", .mode = "cli", .workflow_name = ""},
+                      .start = trigger->id,
+                      .trigger_items = std::move(items),
+                      .pinned = {}},
+                     cancel.get_token());
     watcher.request_stop();
     watcher.join();
 

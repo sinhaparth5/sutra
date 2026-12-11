@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/runner.hpp"
 #include "runtime/js.hpp"
 
 namespace sutra::expr {
@@ -28,25 +29,34 @@ std::optional<std::string> check(std::string_view s);
 
 // Resolves {{ }} in node parameters, one item at a time. A string that is exactly one {{ }}
 // keeps the result's JSON type; mixed text renders strings raw, null as "", the rest as JSON.
-// One sandbox per resolver (created on first use, compiled expressions cached), so make one per
-// node run, on the thread that runs it.
+// Expressions run in strict mode and see these read-only, deep-frozen bindings:
+//   $json, $binary, $itemIndex          the current item
+//   $input.all()/first()/last()/item    the items on input 0
+//   $node["Name"].json/binary/all()/first()/last()   a node that already ran in this execution
+//   $env      only the variables named in SUTRA_EXPR_ENV_ALLOWLIST (comma-separated)
+//   $now, $today   ISO-8601 UTC strings with .toMillis(), fixed for the node run
+//   $execution.id/mode, $workflow.id/name
+// $input and $node convert to JS on first access. One sandbox per resolver (created on first
+// use, compiled expressions cached), so make one per node run, on the thread that runs it;
+// `ctx` must outlive it.
 class Resolver {
  public:
-  explicit Resolver(js::Limits limits = {}, std::stop_token stop = {});
+  explicit Resolver(const NodeContext& ctx, std::stop_token stop = {}, js::Limits limits = {});
 
-  // Binds $json and $itemIndex. Throws std::runtime_error naming the parameter path and the
-  // expression source when an expression fails.
-  nlohmann::json resolve(const nlohmann::json& params, const nlohmann::json& item,
-                         std::size_t item_index);
+  // Throws std::runtime_error naming the parameter path and the expression source when an
+  // expression fails.
+  nlohmann::json resolve(const nlohmann::json& params, const Item& item, std::size_t item_index);
 
  private:
   nlohmann::json walk(const nlohmann::json& v, const std::string& path);
   nlohmann::json eval(const std::string& code, const std::string& path);
+  js::Scope& scope();
 
-  js::Limits limits_;
+  const NodeContext& ctx_;
   std::stop_token stop_;
+  js::Limits limits_;
   std::optional<js::Scope> scope_;
-  const nlohmann::json* item_ = nullptr;
+  const Item* item_ = nullptr;
   std::size_t index_ = 0;
   bool bound_ = false;
 };

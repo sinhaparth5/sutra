@@ -1,5 +1,7 @@
 #include "runtime/expr.hpp"
 
+#include <chrono>
+#include <cstdlib>
 #include <stdexcept>
 #include <variant>
 
@@ -10,7 +12,75 @@ using json = nlohmann::json;
 
 // Wrap so `{a:1}.a` parses as an expression, not a block; the newline keeps a trailing `//`
 // comment from eating the paren. Line numbers stay 1-based within the expression.
-std::string wrap(const std::string& code) { return "(" + code + "\n)"; }
+// Strict mode, so writing to a frozen binding throws.
+std::string wrap(const std::string& code) { return "\"use strict\";(" + code + "\n)"; }
+
+// Runs once per scope: turns __ctx/__node/__input into the frozen $ bindings, and leaves
+// __bind() to rebind the per-item ones from __item.
+constexpr const char* kPrelude = R"js("use strict";
+(() => {
+  const g = globalThis, ctx = g.__ctx, node = g.__node, input = g.__input;
+  delete g.__ctx; delete g.__node; delete g.__input;
+  const freeze = (o) => {
+    if (o !== null && (typeof o === "object" || typeof o === "function") && !Object.isFrozen(o)) {
+      Object.freeze(o);
+      for (const k of Object.keys(o)) freeze(o[k]);
+    }
+    return o;
+  };
+  const define = (k, v) =>
+    Object.defineProperty(g, k, { value: freeze(v), enumerable: true, configurable: true });
+  const items = (all, extra) => ({
+    ...extra, all: () => all(), first: () => all()[0], last: () => all()[all().length - 1],
+  });
+  const time = (ms) => Object.assign(new String(new Date(ms).toISOString()), { toMillis: () => ms });
+
+  let inputs;
+  const allInputs = () => (inputs ??= freeze(input()));
+  const nodes = new Map();
+  define("$node", new Proxy(Object.freeze({}), {
+    get(_, name) {
+      if (typeof name !== "string") return undefined;
+      if (!nodes.has(name)) {
+        const all = freeze(node(name));
+        nodes.set(name, freeze(items(() => all, { json: all[0]?.json, binary: all[0]?.binary })));
+      }
+      return nodes.get(name);
+    },
+  }));
+  define("$env", ctx.env);
+  define("$now", time(ctx.now));
+  define("$today", time(ctx.today));
+  define("$execution", ctx.execution);
+  define("$workflow", ctx.workflow);
+  Object.defineProperty(g, "__bind", { value: () => {
+    const { item, index } = g.__item;
+    delete g.__item;
+    define("$json", item.json);
+    define("$binary", item.binary);
+    define("$itemIndex", index);
+    define("$input", items(allInputs, { item }));
+  } });
+})();
+)js";
+
+json items_json(const Items& items) {
+  json out = json::array();
+  for (const auto& it : items) out.push_back(item_json(it));
+  return out;
+}
+
+json allowed_env() {
+  json env = json::object();
+  const char* list = std::getenv("SUTRA_EXPR_ENV_ALLOWLIST");
+  for (std::string_view rest = list ? list : ""; !rest.empty();) {
+    const auto comma = rest.find(',');
+    const std::string name{rest.substr(0, comma)};
+    rest = comma == std::string_view::npos ? "" : rest.substr(comma + 1);
+    if (const char* v = name.empty() ? nullptr : std::getenv(name.c_str())) env[name] = v;
+  }
+  return env;
+}
 
 std::string describe(const js::JsError& e) {
   if (std::holds_alternative<js::JsTimeout>(e)) return "expression timed out";
@@ -71,28 +141,60 @@ std::optional<std::string> check(std::string_view s) {
   return std::nullopt;
 }
 
-Resolver::Resolver(js::Limits limits, std::stop_token stop)
-    : limits_(limits), stop_(std::move(stop)) {}
+Resolver::Resolver(const NodeContext& ctx, std::stop_token stop, js::Limits limits)
+    : ctx_(ctx), stop_(std::move(stop)), limits_(limits) {}
 
-json Resolver::resolve(const json& params, const json& item, std::size_t item_index) {
+json Resolver::resolve(const json& params, const Item& item, std::size_t item_index) {
   item_ = &item;
   index_ = item_index;
   bound_ = false;
   return walk(params, "parameters");
 }
 
+js::Scope& Resolver::scope() {
+  if (scope_) return *scope_;
+  using namespace std::chrono;
+  const auto now = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+  const auto& e = ctx_.execution;
+  const json c = {{"env", allowed_env()},
+                  {"now", now},
+                  {"today", now - now % 86'400'000},
+                  {"execution", {{"id", e.id}, {"mode", e.mode}}},
+                  {"workflow", {{"id", e.workflow_id}, {"name", e.workflow_name}}}};
+  auto& s = scope_.emplace(limits_, stop_);
+  const auto upstream = [this](const json& name) -> json {
+    const auto n = name.is_string() ? name.get<std::string>() : name.dump();
+    const Outputs* out = ctx_.upstream ? ctx_.upstream(n) : nullptr;
+    if (!out) throw std::runtime_error("$node[\"" + n + "\"]: no node by that name has run yet");
+    // ponytail: every port's items, concatenated in port-name order; .json is the first item, not
+    // the paired one. Trace pairedItem when a workflow needs per-item lookups across hops.
+    json all = json::array();
+    for (const auto& [_, items] : *out)
+      for (const auto& it : items) all.push_back(item_json(it));
+    return all;
+  };
+  const auto input = [this](const json&) {
+    return ctx_.inputs.empty() ? json::array() : items_json(ctx_.inputs[0]);
+  };
+  for (auto r : {s.set("__ctx", c), s.function("__node", upstream), s.function("__input", input)})
+    if (!r) throw std::runtime_error("expression setup: " + describe(r.error()));
+  if (auto r = s.eval(kPrelude); !r)
+    throw std::runtime_error("expression setup: " + describe(r.error()));
+  return s;
+}
+
 json Resolver::eval(const std::string& code, const std::string& path) {
   const auto fail = [&](const js::JsError& e) {
     return std::runtime_error(path + ": " + describe(e) + " in {{" + code + "}}");
   };
-  if (!scope_) scope_.emplace(limits_, stop_);
+  auto& s = scope();
   if (!bound_) {
-    // ponytail: $json/$itemIndex only; #31 adds $node, $input, $env, $now, $execution.
-    for (auto r : {scope_->set("$json", *item_), scope_->set("$itemIndex", index_)})
+    for (auto r : {s.set("__item", {{"item", item_json(*item_)}, {"index", index_}}),
+                   s.eval("__bind()").transform([](auto&&) {})})
       if (!r) throw fail(r.error());
     bound_ = true;
   }
-  auto r = scope_->eval(wrap(code));
+  auto r = s.eval(wrap(code));
   if (!r) throw fail(r.error());
   return std::move(*r);
 }

@@ -1,8 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <cstdlib>
 #include <stdexcept>
 
+#include "core/executor.hpp"
 #include "core/node_types.hpp"
 #include "core/nodes.hpp"
 #include "core/runner.hpp"
@@ -15,9 +17,24 @@ using Catch::Matchers::Equals;
 
 namespace {
 
+Item item_of(json j) { return Item{.json = std::move(j), .binary = {}, .paired = {}}; }
+
+NodeContext context(const Node& node, std::vector<Items> inputs = {}, ExecutionInfo info = {},
+                    std::function<const Outputs*(std::string_view)> upstream = {}) {
+  return {.node = node,
+          .inputs = std::move(inputs),
+          .parameters = {},
+          .execution = std::move(info),
+          .upstream = std::move(upstream),
+          .log = {},
+          .emit = {}};
+}
+
 json resolve(const json& params, const json& item = json::object(), std::size_t index = 0) {
-  expr::Resolver r;
-  return r.resolve(params, item, index);
+  const Node node;
+  const auto ctx = context(node);
+  expr::Resolver r{ctx};
+  return r.resolve(params, item_of(item), index);
 }
 
 }  // namespace
@@ -73,10 +90,12 @@ TEST_CASE("expr walks objects and arrays", "[expr]") {
 }
 
 TEST_CASE("expr resolver binds each item and reuses its sandbox", "[expr]") {
-  expr::Resolver r;
-  CHECK(r.resolve("{{ $json.v + $itemIndex }}", {{"v", 1}}, 0) == 1);
-  CHECK(r.resolve("{{ $json.v + $itemIndex }}", {{"v", 10}}, 1) == 11);
-  CHECK(r.resolve("{{ $json.v + $itemIndex }}", json::object(), 2).is_null());  // NaN -> null
+  const Node node;
+  const auto ctx = context(node);
+  expr::Resolver r{ctx};
+  CHECK(r.resolve("{{ $json.v + $itemIndex }}", item_of({{"v", 1}}), 0) == 1);
+  CHECK(r.resolve("{{ $json.v + $itemIndex }}", item_of({{"v", 10}}), 1) == 11);
+  CHECK(r.resolve("{{ $json.v + $itemIndex }}", item_of(json::object()), 2).is_null());  // NaN
 }
 
 TEST_CASE("expr errors name the parameter path and source", "[expr]") {
@@ -112,4 +131,87 @@ TEST_CASE("expression error becomes a node error, not a crash", "[expr]") {
   REQUIRE(!res);
   CHECK_THAT(res.error().message, ContainsSubstring("parameters.fields[0].value: ReferenceError") &&
                                       ContainsSubstring("in {{ nope() }}"));
+}
+
+TEST_CASE("expr context bindings", "[expr]") {
+  const Node node;
+  Items in{item_of({{"n", 1}}), item_of({{"n", 2}})};
+  in[0].binary = BinaryRef{.key = "k", .mime_type = "text/plain", .file_name = "a.txt", .size = 3};
+  const Outputs fetch{{"main", {item_of({{"id", 42}})}}};
+  const auto ctx = context(
+      node, {in}, {.id = "e1", .workflow_id = "w1", .mode = "test", .workflow_name = "Flow"},
+      [&](std::string_view n) { return n == "Fetch" ? &fetch : nullptr; });
+  expr::Resolver r{ctx};
+  const auto at = [&](const std::string& e, std::size_t i = 0) {
+    return r.resolve("{{ " + e + " }}", in[i], i);
+  };
+
+  CHECK(at("$json.n", 1) == 2);
+  CHECK(at("$itemIndex", 1) == 1);
+  CHECK(at("$binary.fileName") == "a.txt");
+  CHECK(at("$binary", 1).is_null());
+  CHECK(at("$input.all().length") == 2);
+  CHECK(at("[$input.first().json.n, $input.last().json.n, $input.item.json.n]", 1) ==
+        json{1, 2, 2});
+  CHECK(at("$node['Fetch'].json.id") == 42);
+  CHECK(at("$node.Fetch.all().length") == 1);
+  CHECK_THROWS_WITH(at("$node['Nope'].json"),
+                    ContainsSubstring(R"($node["Nope"]: no node by that name has run yet)"));
+  CHECK(at("[$execution.id, $execution.mode, $workflow.id, $workflow.name]") ==
+        json{"e1", "test", "w1", "Flow"});
+  CHECK(at("$now.toMillis() === Date.parse($now) && $now.endsWith('Z')") == true);
+  CHECK(at("$today.endsWith('T00:00:00.000Z') && $today.toMillis() <= $now.toMillis()") == true);
+
+  for (const auto* write : {"$json.n = 5", "$json = 1", "$node.Fetch.json.id = 1", "$env.X = 1",
+                            "$input.item.json.n = 1", "$now.toMillis = 1"})
+    CHECK_THROWS_WITH(at(write), ContainsSubstring("TypeError"));
+}
+
+TEST_CASE("expr $env is allowlist only", "[expr]") {
+  const Node node;
+  const auto ctx = context(node);
+  ::setenv("SUTRA_TEST_FOO", "bar", 1);
+  ::unsetenv("SUTRA_EXPR_ENV_ALLOWLIST");
+  const auto env = [&] {
+    expr::Resolver r{ctx};
+    return r.resolve("{{ [$env.SUTRA_TEST_FOO, typeof $env.HOME] }}", item_of({}), 0);
+  };
+  CHECK(env() == json{nullptr, "undefined"});
+  ::setenv("SUTRA_EXPR_ENV_ALLOWLIST", "SUTRA_TEST_FOO,,UNSET_ONE", 1);
+  CHECK(env() == json{"bar", "undefined"});
+  ::unsetenv("SUTRA_EXPR_ENV_ALLOWLIST");
+  ::unsetenv("SUTRA_TEST_FOO");
+}
+
+TEST_CASE("expr $node reaches across 3 hops in a real execution", "[expr]") {
+  Workflow wf;
+  wf.name = "hops";
+  const auto add = [&](std::string name, std::string type, json params = json::object()) {
+    Node n;
+    n.id = n.name = std::move(name);
+    n.type = std::move(type);
+    n.parameters = std::move(params);
+    wf.nodes.push_back(std::move(n));
+  };
+  const auto field = [](std::string name, json value) {
+    return json{{"fields", {{{"name", std::move(name)}, {"value", std::move(value)}}}}};
+  };
+  add("Start", "manualTrigger");
+  add("Fetch User", "setFields", field("id", 42));
+  add("A", "setFields", field("a", 1));
+  add("B", "setFields", field("b", 2));
+  add("Use", "setFields", field("user", R"({{ $node["Fetch User"].json.id + $workflow.name }})"));
+  for (auto [s, t] :
+       {std::pair{"Start", "Fetch User"}, {"Fetch User", "A"}, {"A", "B"}, {"B", "Use"}})
+    wf.edges.push_back({.source = s, .source_port = "main", .target = t, .target_port = 0});
+
+  WorkerPool pool{2};
+  Executor ex{pool, builtin_registry()};
+  ExecutionRequest req;
+  req.start = "Start";
+  req.info.mode = "test";
+  const auto res = ex.run(wf, req);
+  INFO(res.error);
+  REQUIRE(res.status == "SUCCESS");
+  CHECK(res.nodes.at("Use").outputs.at("main").at(0).json.at("user") == "42hops");
 }

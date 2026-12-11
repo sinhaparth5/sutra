@@ -243,10 +243,10 @@ Outputs execute_command(NodeContext& ctx, std::stop_token stop) {
   Outputs out{{"main", {}}};
   if (ctx.inputs.empty()) return out;
   const auto& in = ctx.inputs[0];
-  expr::Resolver r{{}, stop};
+  expr::Resolver r{ctx, stop};
   for (std::size_t i = 0; i < in.size() && !stop.stop_requested(); ++i) {
     Item o;
-    o.json = run(r.resolve(ctx.parameters, in[i].json, i), stop);
+    o.json = run(r.resolve(ctx.parameters, in[i], i), stop);
     o.paired = PairedItem{.item = static_cast<int>(i), .input = 0};
     out["main"].push_back(std::move(o));
   }

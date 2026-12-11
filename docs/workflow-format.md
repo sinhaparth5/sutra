@@ -58,7 +58,16 @@ Full examples: [`engine/tests/fixtures/`](../engine/tests/fixtures/).
 
 ### Expressions
 
-Any string inside `parameters` may contain `{{ … }}` JavaScript, evaluated per input item in a QuickJS sandbox (no I/O, 32 MiB, 5 s per node run). Bindings: `$json` (the item), `$itemIndex`.
+Any string inside `parameters` may contain `{{ … }}` JavaScript, evaluated per input item in a QuickJS sandbox (no I/O, 32 MiB, 5 s per node run), in strict mode. Bindings are read-only and deep-frozen, so writing to them throws a `TypeError`:
+
+| Binding | Value |
+| --- | --- |
+| `$json`, `$binary`, `$itemIndex` | the current item's JSON, binary metadata (`key`, `mimeType`, `fileName`, `size`) and index |
+| `$input.all()` / `.first()` / `.last()` / `.item` | items on input 0 (`{json, binary}`) |
+| `$node["Name"].json` / `.binary` / `.all()` / `.first()` / `.last()` | a node that already ran in this execution; `.json` is its first item (all output ports, in port-name order). Naming a node that has not run fails the expression. |
+| `$env` | only variables listed in `SUTRA_EXPR_ENV_ALLOWLIST=FOO,BAR` (empty by default) |
+| `$now`, `$today` | ISO-8601 UTC strings (now / midnight) with `.toMillis()`, fixed for the node run |
+| `$execution.id`, `$execution.mode`, `$workflow.id`, `$workflow.name` | |
 
 - A string that is exactly one `{{ }}` keeps the result's type: `"{{ 1 + 1 }}"` → `2`, `"{{ $json }}"` → the item object, `"{{ null }}"` → `null`.
 - Mixed text renders a template: `"n={{ 1 + 1 }}"` → `"n=2"`; strings as-is, `null`/`undefined` as `""`, everything else as JSON.

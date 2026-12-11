@@ -54,17 +54,6 @@ std::string now_iso() {
       "{:%FT%TZ}", std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now()));
 }
 
-nlohmann::json item_json(const Item& it) {
-  nlohmann::json j = {{"json", it.json}};
-  if (it.binary)
-    j["binary"] = {{"key", it.binary->key},
-                   {"mimeType", it.binary->mime_type},
-                   {"fileName", it.binary->file_name},
-                   {"size", it.binary->size}};
-  if (it.paired) j["pairedItem"] = {{"item", it.paired->item}, {"input", it.paired->input}};
-  return j;
-}
-
 // node_runs blobs: flat item arrays, each item tagged with its input index / output port.
 std::vector<unsigned char> inputs_blob(const std::vector<Items>& inputs) {
   auto all = nlohmann::json::array();
@@ -288,6 +277,7 @@ ExecutionResult Executor::run(const Workflow& wf, ExecutionRequest req, std::sto
   if (!wf.node(req.start))
     throw std::invalid_argument{"start node \"" + req.start + "\" is not in the workflow"};
   if (req.info.id.empty()) req.info.id = uuid_v7();
+  if (req.info.workflow_name.empty()) req.info.workflow_name = wf.name;
 
   Run r{.wf = wf,
         .req = std::move(req),
