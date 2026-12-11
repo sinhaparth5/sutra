@@ -99,19 +99,6 @@ TEST_CASE("conditions: operators and coercion") {
   CHECK_THROWS(condition_holds({{"left", 1}, {"operator", "eq"}, {"type", "money"}}));
 }
 
-TEST_CASE("resolve_params: {{ $json.path }} per item") {
-  const Item item{.json = {{"a", {{"b", 7}}}, {"list", {1, 2}}}, .binary = {}, .paired = {}};
-  const json p = {{"x", "{{ $json.a.b }}"},
-                  {"y", "{{$json.missing}}"},
-                  {"z", {"{{ $json.list.1 }}", "lit {{ $json.a }}"}},
-                  {"all", "{{ $json }}"}};
-  const json r = resolve_params(p, item);
-  CHECK(r["x"] == 7);
-  CHECK(r["y"].is_null());
-  CHECK(r["z"] == json{2, "lit {{ $json.a }}"});
-  CHECK(r["all"] == item.json);
-}
-
 TEST_CASE("if: routes per item, and/or combine") {
   const json cond = {
       {"left", "{{ $json.total }}"}, {"operator", "gt"}, {"right", 100}, {"type", "number"}};

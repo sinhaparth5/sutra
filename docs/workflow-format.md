@@ -56,6 +56,14 @@ Full examples: [`engine/tests/fixtures/`](../engine/tests/fixtures/).
 | `timeoutMs` | integer ≥ 0 | `0` | Per-attempt timeout; `0` means none. |
 | `onError` | `"stop"` \| `"continue"` \| `"errorPort"` | `"stop"` | `stop` fails the execution; `continue` passes the input on; `errorPort` sends failed items out of the `error` port. |
 
+### Expressions
+
+Any string inside `parameters` may contain `{{ … }}` JavaScript, evaluated per input item in a QuickJS sandbox (no I/O, 32 MiB, 5 s per node run). Bindings: `$json` (the item), `$itemIndex`.
+
+- A string that is exactly one `{{ }}` keeps the result's type: `"{{ 1 + 1 }}"` → `2`, `"{{ $json }}"` → the item object, `"{{ null }}"` → `null`.
+- Mixed text renders a template: `"n={{ 1 + 1 }}"` → `"n=2"`; strings as-is, `null`/`undefined` as `""`, everything else as JSON.
+- An error fails the node with the parameter path and source, e.g. `parameters.url: TypeError: … in {{ $json.a.b }}`.
+
 ## Edge
 
 | Field | Type | Default | Notes |

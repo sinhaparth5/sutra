@@ -1,5 +1,7 @@
 #include "core/nodes.hpp"
 
+#include "runtime/expr.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -202,29 +204,14 @@ bool condition_holds(const json& c) {
   throw std::runtime_error("unknown condition type \"" + type + "\"");
 }
 
-json resolve_params(const json& params, const Item& item) {
-  if (params.is_string()) {
-    const auto s = trim(params.get_ref<const std::string&>());
-    if (!s.starts_with("{{") || !s.ends_with("}}") || s.size() < 4) return params;
-    const auto expr = trim(s.substr(2, s.size() - 4));
-    if (expr == "$json") return item.json;
-    if (!expr.starts_with("$json.")) return params;
-    const auto ptr = pointer(expr.substr(6));
-    return item.json.contains(ptr) ? item.json.at(ptr) : json{};
-  }
-  if (!params.is_structured()) return params;
-  json out = params;
-  for (auto& v : out) v = resolve_params(v, item);
-  return out;
-}
-
 Outputs manual_trigger(NodeContext&) { return {{"main", {Item{}}}}; }
 
 Outputs if_node(NodeContext& ctx) {
   Outputs out{{"true", {}}, {"false", {}}};
   const auto& in = main_input(ctx);
+  expr::Resolver r;
   for (std::size_t i = 0; i < in.size(); ++i) {
-    const bool hit = group_holds(resolve_params(ctx.parameters, in[i]));
+    const bool hit = group_holds(r.resolve(ctx.parameters, in[i].json, i));
     out[hit ? "true" : "false"].push_back(derive(in[i], i));
   }
   return out;
@@ -236,8 +223,9 @@ Outputs switch_node(NodeContext& ctx) {
     throw std::runtime_error("mode must be \"rules\" or \"expression\"");
   Outputs out;
   const auto& in = main_input(ctx);
+  expr::Resolver r;
   for (std::size_t i = 0; i < in.size(); ++i) {
-    const json p = resolve_params(ctx.parameters, in[i]);
+    const json p = r.resolve(ctx.parameters, in[i].json, i);
     std::optional<std::size_t> hit;
     if (mode == "rules") {
       const auto rules = p.value("rules", json::array());
@@ -259,8 +247,9 @@ Outputs switch_node(NodeContext& ctx) {
 Outputs set_fields(NodeContext& ctx) {
   Outputs out{{"main", {}}};
   const auto& in = main_input(ctx);
+  expr::Resolver r;
   for (std::size_t i = 0; i < in.size(); ++i) {
-    const json p = resolve_params(ctx.parameters, in[i]);
+    const json p = r.resolve(ctx.parameters, in[i].json, i);
     const json& src = in[i].json;
     json j = p.value("keepOnlySet", false) ? json::object() : src;
     for (const auto& r : p.value("rename", json::array())) {

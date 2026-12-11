@@ -1,5 +1,7 @@
 #include "core/validate.hpp"
 
+#include "runtime/expr.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <deque>
@@ -15,29 +17,11 @@ bool is_case_port(std::string_view p) {
          std::ranges::all_of(p.substr(5), [](unsigned char c) { return std::isdigit(c); });
 }
 
-// ponytail: delimiter balance only; a `}}` inside a JS object literal in an expression is a false
-// positive. Phase 2 replaces this with a real QuickJS parse.
-const char* expression_error(std::string_view s) {
-  bool open = false;
-  for (std::size_t i = 0; i + 1 < s.size(); ++i) {
-    if (s[i] == '{' && s[i + 1] == '{') {
-      if (open) return "nested '{{' inside an expression";
-      open = true;
-      ++i;
-    } else if (s[i] == '}' && s[i + 1] == '}') {
-      if (!open) return "'}}' without a matching '{{'";
-      open = false;
-      ++i;
-    }
-  }
-  return open ? "unclosed '{{'" : nullptr;
-}
-
 void check_expressions(const nlohmann::json& j, const std::string& path,
                        std::vector<Diagnostic>& out) {
   if (j.is_string()) {
-    if (const char* err = expression_error(j.get_ref<const std::string&>()))
-      out.push_back({Severity::Error, path, err});
+    if (auto err = expr::check(j.get_ref<const std::string&>()))
+      out.push_back({Severity::Error, path, std::move(*err)});
   } else if (j.is_object()) {
     for (const auto& [k, v] : j.items()) check_expressions(v, path + "." + k, out);
   } else if (j.is_array()) {

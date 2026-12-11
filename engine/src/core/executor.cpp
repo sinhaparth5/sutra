@@ -222,7 +222,7 @@ struct Run {
       if (!stopped) emit("NODE_RUNNING", node.id);
     }
 
-    // ponytail: parameters go in unresolved until the {{ }} resolver lands (#30).
+    // Parameters go in raw: nodes resolve {{ }} per item (expr::Resolver).
     NodeContext ctx{node,
                     std::move(n.inputs),
                     node.parameters,

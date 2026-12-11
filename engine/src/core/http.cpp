@@ -15,6 +15,7 @@
 #include <string_view>
 
 #include "core/nodes.hpp"
+#include "runtime/expr.hpp"
 
 namespace sutra {
 namespace {
@@ -330,8 +331,9 @@ Outputs http_request(NodeContext& ctx, std::stop_token stop) {
   Outputs out{{"main", {}}};
   const Items none;
   const Items& in = ctx.inputs.empty() ? none : ctx.inputs[0];
+  expr::Resolver r{{}, stop};
   const auto run = [&](const Item& item, std::size_t i) {
-    const json p = resolve_params(ctx.parameters, item);
+    const json p = r.resolve(ctx.parameters, item.json, i);
     Item o;
     o.json = result(p, call(p, stop));
     o.paired = PairedItem{.item = static_cast<int>(i), .input = 0};

@@ -37,8 +37,4 @@ Outputs execute_command(NodeContext& ctx, std::stop_token stop);
 // isEmpty/notExists, which are true for it.
 bool condition_holds(const nlohmann::json& condition);
 
-// ponytail: Phase 1 resolver: a string that is exactly "{{ $json }}" or "{{ $json.a.b }}" becomes
-// that item value (null when missing); everything else is literal. QuickJS replaces it (#30).
-nlohmann::json resolve_params(const nlohmann::json& params, const Item& item);
-
 }  // namespace sutra

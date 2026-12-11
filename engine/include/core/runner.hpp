@@ -35,7 +35,7 @@ struct ExecutionInfo {
 struct NodeContext {
   const Node& node;
   std::vector<Items> inputs;  // by input index
-  nlohmann::json parameters;  // resolved: {{ }} already evaluated
+  nlohmann::json parameters;  // raw: runners resolve {{ }} per item with expr::Resolver
   ExecutionInfo execution;
   // Each callback may be empty.
   std::function<const Outputs*(std::string_view name)> upstream;  // $node["name"]; null = not run

@@ -19,7 +19,7 @@ struct Diagnostic {
 using NodeTypeLookup = std::function<const NodeType*(std::string_view)>;
 
 // Graph checks: unknown node types, missing required parameters, edges to unknown nodes/ports,
-// edges into triggers, cycles (naming the nodes on them), no trigger, unbalanced {{ }}, and
+// edges into triggers, cycles (naming the nodes on them), no trigger, {{ }} that do not parse, and
 // (warning) nodes unreachable from any trigger. Valid = no Error diagnostics.
 std::vector<Diagnostic> validate(const Workflow& wf,
                                  const NodeTypeLookup& types = builtin_node_type);

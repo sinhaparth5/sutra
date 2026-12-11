@@ -96,9 +96,9 @@ TEST_CASE("no trigger, unreachable nodes and expression delimiters") {
                                    "ok": "{{ 1 }} and {{ 2 }}", "nested": "{{ {{ x }} }}"})") +
             "]");
   CHECK(at(ds, "nodes[1].parameters.fields[0].value").message == "unclosed '{{'");
-  CHECK(at(ds, "nodes[1].parameters.fields[1].value").message == "'}}' without a matching '{{'");
-  CHECK(at(ds, "nodes[1].parameters.nested").message == "nested '{{' inside an expression");
-  CHECK(std::ranges::none_of(ds, [](auto& d) { return d.path == "nodes[1].parameters.ok"; }));
+  CHECK(at(ds, "nodes[1].parameters.nested").message.starts_with("SyntaxError"));
+  for (const auto* ok : {"nodes[1].parameters.ok", "nodes[1].parameters.fields[1].value"})
+    CHECK(std::ranges::none_of(ds, [&](auto& d) { return d.path == ok; }));
   const auto w = at(ds, "nodes[1]");
   CHECK(w.severity == Severity::Warning);
   CHECK(w.message == "\"s\" is not reachable from any trigger");
