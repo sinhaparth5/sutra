@@ -5,6 +5,14 @@ import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { findNav } from '@/lib/nav'
+import { useTelemetry, type Connection } from '@/lib/telemetry'
+import { cn } from '@/lib/utils'
+
+const pill: Record<Connection, { dot: string; label: string }> = {
+  connecting: { dot: 'bg-muted-foreground animate-pulse', label: 'Connecting to engine' },
+  live: { dot: 'bg-success', label: 'Live' },
+  offline: { dot: 'bg-destructive animate-pulse', label: 'Disconnected, reconnecting' },
+}
 
 function useClock() {
   const [now, setNow] = useState(() => new Date())
@@ -26,6 +34,7 @@ const fmt = new Intl.DateTimeFormat('en-US', {
 export function TopBar() {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const current = findNav(pathname)
+  const conn = pill[useTelemetry()]
   const parts = fmt.formatToParts(useClock())
   const part = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
   const clock = `${part('weekday')}, ${part('month')} ${part('day')} · ${part('hour')}:${part('minute')} ${part('dayPeriod')}`
@@ -46,9 +55,13 @@ export function TopBar() {
       </nav>
 
       <div className="ml-auto flex items-center gap-2">
-        {/* Dot turns green once the telemetry WebSocket exists (Phase 4). */}
-        <span className="hidden items-center gap-2 rounded-full border bg-muted px-2.5 py-1 font-mono text-[11px] uppercase tracking-wide sm:inline-flex">
-          <span className="size-1.5 rounded-full bg-muted-foreground" />
+        <span
+          role="status"
+          title={conn.label}
+          className="hidden items-center gap-2 rounded-full border bg-muted px-2.5 py-1 font-mono text-[11px] uppercase tracking-wide sm:inline-flex"
+        >
+          <span className={cn('size-1.5 rounded-full', conn.dot)} />
+          <span className="sr-only">{conn.label}</span>
           {clock}
         </span>
         <Button variant="outline" size="icon" aria-label="Notifications">

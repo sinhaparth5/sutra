@@ -1,0 +1,86 @@
+import type { components, operations } from './api.gen'
+
+export type Schemas = components['schemas']
+export type Workflow = Schemas['Workflow']
+export type WorkflowSummary = Schemas['WorkflowSummary']
+export type Definition = Schemas['Definition']
+export type Execution = Schemas['Execution']
+export type ExecutionStatus = Schemas['ExecutionStatus']
+export type NodeType = Schemas['NodeType']
+
+type Ok<Op extends keyof operations> = operations[Op]['responses'] extends {
+  200: { content: { 'application/json': infer T } }
+}
+  ? T
+  : never
+type Query<Op extends keyof operations> = NonNullable<operations[Op]['parameters']['query']>
+
+export type WorkflowPage = Ok<'listWorkflows'>
+export type ExecutionPage = Ok<'listExecutions'>
+export type ExecutionDetail = Ok<'getExecution'>
+export type ExecutionFilter = Omit<Query<'listExecutions'>, 'cursor'>
+export type Schedules = Ok<'listSchedules'>
+export type ErrorCode = Schemas['Error']['error']['code'] | 'network'
+
+/** Every failed call throws this: the server's error body, or `network` when there was none. */
+export class ApiError extends Error {
+  readonly status: number
+  readonly code: ErrorCode
+  readonly details: unknown
+  constructor(status: number, code: ErrorCode, message: string, details?: unknown) {
+    super(message)
+    this.status = status
+    this.code = code
+    this.details = details
+  }
+}
+
+// ponytail: the token lives in localStorage until a settings screen sets it.
+export const apiToken = () => localStorage.getItem('sutra.token') ?? ''
+
+function url(path: string, query?: Record<string, string | number | undefined>) {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined) q.set(k, String(v))
+  const s = q.toString()
+  return `/api/v1${path}${s ? `?${s}` : ''}`
+}
+
+async function request<T>(
+  method: string,
+  path: string,
+  opts: { query?: Record<string, string | number | undefined>; body?: unknown } = {},
+): Promise<T> {
+  const token = apiToken()
+  let res: Response
+  try {
+    res = await fetch(url(path, opts.query), {
+      method,
+      headers: {
+        ...(opts.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    })
+  } catch (e) {
+    throw new ApiError(0, 'network', e instanceof Error ? e.message : 'network error')
+  }
+  if (res.status === 204) return undefined as T
+  const body: unknown = await res.json().catch(() => undefined)
+  if (res.ok) return body as T
+  const err = (body as Partial<Schemas['Error']> | undefined)?.error
+  throw new ApiError(res.status, err?.code ?? 'internal', err?.message ?? res.statusText, err?.details)
+}
+
+const enc = encodeURIComponent
+
+export const api = {
+  nodeTypes: () => request<Ok<'listNodeTypes'>>('GET', '/node-types'),
+  workflows: (query: Query<'listWorkflows'> = {}) => request<WorkflowPage>('GET', '/workflows', { query }),
+  workflow: (id: string) => request<Workflow>('GET', `/workflows/${enc(id)}`),
+  saveWorkflow: (id: string, version: number, definition: Definition) =>
+    request<Workflow>('PUT', `/workflows/${enc(id)}`, { body: { version, definition } }),
+  executions: (query: Query<'listExecutions'> = {}) =>
+    request<ExecutionPage>('GET', '/executions', { query }),
+  execution: (id: string) => request<ExecutionDetail>('GET', `/executions/${enc(id)}`),
+  schedules: (query: Query<'listSchedules'> = {}) => request<Schedules>('GET', '/schedules', { query }),
+}
