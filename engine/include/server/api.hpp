@@ -46,6 +46,9 @@ class Api {
   ApiResponse handle(std::string_view method, std::string_view target, std::string_view body,
                      std::string_view authorization = "");
 
+  // Whether `authorization` (an Authorization header value) passes; always true with no token.
+  bool authorized(std::string_view authorization) const;
+
   // /webhook/<workflow id>/<path> and /webhook-test/...: runs the matching webhookTrigger with
   // {headers, params, query, body}. `done` gets exactly one reply: maybe before this returns,
   // maybe later from a runner thread (responseMode lastNode / responseNode). headers: lower-case

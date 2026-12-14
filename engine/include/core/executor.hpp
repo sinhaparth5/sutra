@@ -69,10 +69,13 @@ struct ExecutionResult {
 };
 
 // EXECUTION_STARTED, NODE_RUNNING, NODE_COMPLETED, NODE_FAILED, EXECUTION_FINISHED.
+// NODE_COMPLETED / NODE_FAILED data: status, items (total), itemCount {port: n}, durationMs, error,
+// logs (when any).
 struct Event {
   std::string type;
   std::string execution_id;
-  std::string node_id;  // "" for execution events
+  std::string workflow_id;  // "" for CLI runs
+  std::string node_id;      // "" for execution events
   nlohmann::json data;
 };
 // Called serially (under the execution's lock) from worker threads: keep it quick.

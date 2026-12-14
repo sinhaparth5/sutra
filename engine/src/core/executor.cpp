@@ -120,7 +120,9 @@ struct Run {
   std::string status = "SUCCESS", error{};
 
   void emit(std::string type, std::string node_id, nlohmann::json data = nlohmann::json::object()) {
-    if (events) events({std::move(type), req.info.id, std::move(node_id), std::move(data)});
+    if (events)
+      events({std::move(type), req.info.id, req.info.workflow_id, std::move(node_id),
+              std::move(data)});
   }
 
   // Fails the execution (first failure wins) and stops whatever is in flight.
@@ -162,7 +164,12 @@ struct Run {
     n.run.status = std::move(st);
     n.run.started = n.run.finished = Clock::now();
     persist_node(i, now_iso(), 0, inputs_blob({}), outputs_blob({}));
-    emit("NODE_COMPLETED", n.node->id, {{"status", n.run.status}});
+    emit("NODE_COMPLETED", n.node->id,
+         {{"status", n.run.status},
+          {"items", 0},
+          {"itemCount", nlohmann::json::object()},
+          {"durationMs", 0},
+          {"error", ""}});
   }
 
   // Caller holds mu.
@@ -265,11 +272,15 @@ struct Run {
       n.run.error = res.error().message;
       if (!res.error().cancelled) fail("FAILED", node.name + ": " + n.run.error);
     }
-    persist_node(i, started_at,
-                 std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count(),
-                 std::move(in), std::move(out));
-    auto data = nlohmann::json{
-        {"status", n.run.status}, {"items", item_count(n.run.outputs)}, {"error", n.run.error}};
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
+    persist_node(i, started_at, ms, std::move(in), std::move(out));
+    auto per_port = nlohmann::json::object();
+    for (const auto& [port, items] : n.run.outputs) per_port[port] = items.size();
+    auto data = nlohmann::json{{"status", n.run.status},
+                               {"items", item_count(n.run.outputs)},
+                               {"itemCount", std::move(per_port)},
+                               {"durationMs", ms},
+                               {"error", n.run.error}};
     if (!n.run.logs.empty()) data["logs"] = n.run.logs;
     emit(res ? "NODE_COMPLETED" : "NODE_FAILED", node.id, std::move(data));
     if (res && status == "SUCCESS") propagate(i, n.run.outputs);

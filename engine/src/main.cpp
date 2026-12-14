@@ -28,6 +28,7 @@
 #include "core/validate.hpp"
 #include "server/api.hpp"
 #include "server/http_server.hpp"
+#include "server/telemetry.hpp"
 #include "storage/db.hpp"
 #include "storage/writer.hpp"
 
@@ -125,7 +126,9 @@ int serve(std::span<char*> args) {
     sutra::storage::Database db{data_dir};
     sutra::storage::Writer writer{db.writer()};
     sutra::WorkerPool pool;
-    sutra::Executor executor{pool, sutra::builtin_registry(), &writer};
+    sutra::server::Telemetry telemetry;
+    sutra::Executor executor{pool, sutra::builtin_registry(), &writer,
+                             [&](const sutra::Event& e) { telemetry.publish(e); }};
     sutra::ExecutionQueue queue{executor, &writer, {}};
     const char* token = std::getenv("SUTRA_API_TOKEN");
     std::optional<sutra::server::Api> api{std::in_place, db, writer, queue, token ? token : ""};
@@ -161,6 +164,7 @@ int serve(std::span<char*> args) {
     }};
     opts.api = &*api;
     opts.queue = &queue;
+    opts.telemetry = &telemetry;
     const int code = sutra::server::run_server(opts);  // HTTP stopped
     pruner = {};                                       // request_stop + join
     api.reset();                                       // scheduler and webhook routes gone

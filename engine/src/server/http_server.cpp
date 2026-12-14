@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <cctype>
 #include <csignal>
+#include <deque>
 #include <format>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <thread>
 #include <vector>
@@ -16,6 +18,7 @@
 #include "core/queue.hpp"
 #include "server/api.hpp"
 #include "server/assets.hpp"
+#include "server/telemetry.hpp"
 
 namespace sutra::server {
 namespace {
@@ -23,6 +26,7 @@ namespace {
 namespace asio = boost::asio;
 namespace beast = boost::beast;
 namespace http = beast::http;
+namespace websocket = beast::websocket;
 using tcp = asio::ip::tcp;
 using Request = http::request<http::string_body>;
 using Response = http::response<http::string_body>;
@@ -121,6 +125,119 @@ Response handle(const Request& req, const ServerOptions& opts) {
   return serve_asset(req, *a);
 }
 
+// /api/v1/ws: telemetry frames out, subscribe/unsubscribe messages in. Frames wait in a bounded
+// queue; when it is full they are dropped and a RESYNC frame follows once it drains, so a slow
+// client never blocks the executor threads that publish.
+class WsSession : public std::enable_shared_from_this<WsSession> {
+ public:
+  static constexpr std::size_t kMaxQueued = 256;
+  static constexpr auto kHeartbeat = std::chrono::seconds{20};
+
+  WsSession(beast::tcp_stream stream, Telemetry& hub) : ws_(std::move(stream)), hub_(hub) {}
+
+  void start(Request req) {
+    beast::get_lowest_layer(ws_).expires_never();
+    websocket::stream_base::timeout t{};
+    t.handshake_timeout = std::chrono::seconds{30};
+    t.idle_timeout = 2 * kHeartbeat;  // a ping after 20 s of silence; closed if no pong by 40 s
+    t.keep_alive_pings = true;
+    ws_.set_option(t);
+    ws_.async_accept(req, [self = shared_from_this()](beast::error_code ec) {
+      if (ec) return;
+      self->sub_->send = [w = self->weak_from_this()](Telemetry::Frame f) {
+        if (auto s = w.lock()) s->push(std::move(f));
+      };
+      self->hub_.add(self->sub_);
+      self->heartbeat();
+      self->read();
+    });
+  }
+
+ private:
+  // Any thread.
+  void push(Telemetry::Frame f) {
+    std::lock_guard lock{mu_};
+    if (queue_.size() >= kMaxQueued) {
+      resync_ = true;
+      return;
+    }
+    queue_.push_back(std::move(f));
+    if (writing_) return;
+    writing_ = true;
+    asio::post(ws_.get_executor(), [self = shared_from_this()] { self->write_next(); });
+  }
+
+  void write_next() {
+    Telemetry::Frame f;
+    {
+      std::lock_guard lock{mu_};
+      if (!queue_.empty()) {
+        f = std::move(queue_.front());
+        queue_.pop_front();
+      } else if (resync_) {
+        resync_ = false;
+        f = Telemetry::frame("RESYNC");
+      } else {
+        writing_ = false;
+        return;
+      }
+    }
+    ws_.text(true);
+    ws_.async_write(
+        asio::buffer(*f), [self = shared_from_this(), f](beast::error_code ec, std::size_t) {
+          if (!ec)
+            self->write_next();  // on error writing_ stays set: the read side ends the session
+        });
+  }
+
+  void heartbeat() {  // at once, then every 20 s: the UI's clock follows serverTime
+    push(Telemetry::frame("HEARTBEAT"));
+    timer_.expires_after(kHeartbeat);
+    timer_.async_wait([self = shared_from_this()](beast::error_code ec) {
+      if (!ec) self->heartbeat();
+    });
+  }
+
+  void read() {
+    ws_.async_read(buf_, [self = shared_from_this()](beast::error_code ec, std::size_t) {
+      if (ec) {
+        self->timer_.cancel();  // lets the session go
+        return;
+      }
+      const auto err = self->sub_->apply(beast::buffers_to_string(self->buf_.data()));
+      self->buf_.clear();
+      self->push(err.empty() ? Telemetry::frame("ACK")
+                             : Telemetry::frame("ERROR", {{"message", err}}));
+      self->read();
+    });
+  }
+
+  websocket::stream<beast::tcp_stream> ws_;
+  Telemetry& hub_;
+  std::shared_ptr<Telemetry::Subscriber> sub_ = std::make_shared<Telemetry::Subscriber>();
+  asio::steady_timer timer_{ws_.get_executor()};
+  beast::flat_buffer buf_;
+  std::mutex mu_;
+  std::deque<Telemetry::Frame> queue_;
+  bool writing_ = false, resync_ = false;
+};
+
+// Browsers cannot set headers on a WebSocket: ?token= stands in for the bearer header.
+std::string ws_authorization(const Request& req) {
+  std::string auth{req[http::field::authorization]};
+  std::string_view t = req.target();
+  if (!auth.empty() || t.find('?') == t.npos) return auth;
+  t.remove_prefix(t.find('?') + 1);
+  while (!t.empty()) {
+    const auto amp = t.find('&');
+    const auto kv = t.substr(0, amp);
+    if (kv.starts_with("token=")) return "Bearer " + std::string{kv.substr(6)};
+    if (amp == t.npos) break;
+    t.remove_prefix(amp + 1);
+  }
+  return auth;
+}
+
 class Session : public std::enable_shared_from_this<Session> {
  public:
   Session(tcp::socket socket, const ServerOptions& opts)
@@ -150,6 +267,18 @@ class Session : public std::enable_shared_from_this<Session> {
     req_ = parser_->release();
     std::string_view path = req_.target();
     if (opts_.api && is_webhook(path.substr(0, path.find('?')))) return on_webhook();
+    if (opts_.api && opts_.telemetry && path.substr(0, path.find('?')) == "/api/v1/ws" &&
+        websocket::is_upgrade(req_)) {
+      if (!opts_.api->authorized(ws_authorization(req_))) {
+        auto res = text(
+            req_, http::status::unauthorized, "application/json",
+            R"({"error":{"code":"unauthorized","message":"missing or wrong bearer token","details":null}})");
+        res.set(http::field::www_authenticate, "Bearer");
+        return send(std::make_shared<Response>(std::move(res)));
+      }
+      return std::make_shared<WsSession>(std::move(stream_), *opts_.telemetry)
+          ->start(std::move(req_));
+    }
     send(std::make_shared<Response>(handle(req_, opts_)));
   }
 
@@ -252,7 +381,14 @@ int run_server(const ServerOptions& opts) {
     return 1;
   }
   accept(acceptor, ioc, opts);
+  const auto port = acceptor.local_endpoint().port();
 
+  std::stop_callback on_stop{opts.stop, [&] {
+                               asio::post(ioc, [&] {
+                                 acceptor.close();
+                                 ioc.stop();
+                               });
+                             }};
   asio::signal_set signals{ioc, SIGINT, SIGTERM};
   signals.async_wait([&](beast::error_code, int) {
     log::info("shutting down");
@@ -261,9 +397,10 @@ int run_server(const ServerOptions& opts) {
   });
 
   log::info(
-      "listening on http://{}:{} (cold start {:.1f} ms)", opts.host, opts.port,
+      "listening on http://{}:{} (cold start {:.1f} ms)", opts.host, port,
       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - opts.started)
           .count());
+  if (opts.on_listening) opts.on_listening(port);
   std::vector<std::jthread> pool;
   for (unsigned i = 1; i < threads; ++i) pool.emplace_back([&] { ioc.run(); });
   ioc.run();

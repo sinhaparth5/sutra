@@ -238,13 +238,17 @@ void Api::fire_cron(const std::string& workflow_id, const std::string& trigger_i
   }
 }
 
+bool Api::authorized(std::string_view authorization) const {
+  return token_.empty() || same(authorization, "Bearer " + token_);
+}
+
 ApiResponse Api::handle(std::string_view method, std::string_view target, std::string_view body,
                         std::string_view authorization) {
   const auto q = target.find('?');
   const auto path = target.substr(0, q);
   const auto query = q == target.npos ? std::string_view{} : target.substr(q + 1);
   try {
-    if (!token_.empty() && !same(authorization, "Bearer " + token_))
+    if (!authorized(authorization))
       throw HttpError{401, "unauthorized", "missing or wrong bearer token"};
     if (!path.starts_with(kPrefix)) throw not_found("route");
     return route(method, path.substr(kPrefix.size()), query, body);
