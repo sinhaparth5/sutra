@@ -182,6 +182,10 @@ ALTER TABLE executions ADD COLUMN retry_of TEXT;
 ALTER TABLE executions ADD COLUMN start_node TEXT;
 ALTER TABLE executions ADD COLUMN trigger_zst BLOB;
 )sql",
+    // v3: retention (#40) prunes by started_at.
+    R"sql(
+CREATE INDEX executions_started ON executions(started_at);
+)sql",
 };
 }  // namespace
 
@@ -215,7 +219,17 @@ void migrate(Connection& c, std::span<const std::string_view> migrations) {
   }
 }
 
-void migrate(Connection& c) { migrate(c, kMigrations); }
+void migrate(Connection& c) {
+  // Pruning frees pages with PRAGMA incremental_vacuum. Switching auto_vacuum on an existing file
+  // takes a VACUUM, which cannot run inside a migration's transaction: done once, here.
+  const bool incremental = [&] {
+    auto s = c.query("PRAGMA auto_vacuum");
+    s.step();
+    return s.int64(0) == 2;
+  }();  // the statement must be reset before VACUUM
+  if (!incremental) c.exec("PRAGMA auto_vacuum = INCREMENTAL; VACUUM");
+  migrate(c, kMigrations);
+}
 
 // --- Database -------------------------------------------------------------------------------
 

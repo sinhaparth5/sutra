@@ -359,11 +359,19 @@ ExecutionResult Executor::run(const Workflow& wf, ExecutionRequest req, std::sto
     if (!r.nodes[i].done) r.close(i, "CANCELED");
     result.nodes.emplace(r.nodes[i].node->id, std::move(r.nodes[i].run));
   }
-  r.persist([id = info.id, st = r.status, err = r.error, at = now_iso()](storage::Connection& c) {
-    c.query("UPDATE executions SET status = ?, finished_at = ?, error = ? WHERE id = ?")
-        .bind(st, at, err, id)
-        .run();
-  });
+  // saveSuccessfulExecutions drops unattended runs; manual and test runs are always kept.
+  const bool drop = (info.mode == "cron" || info.mode == "webhook") &&
+                    (wf.save_executions == "none" ||
+                     (wf.save_executions == "errorsOnly" && r.status == "SUCCESS"));
+  r.persist(
+      [id = info.id, st = r.status, err = r.error, at = now_iso(), drop](storage::Connection& c) {
+        if (drop)
+          c.query("DELETE FROM executions WHERE id = ?").bind(id).run();  // node_runs cascade
+        else
+          c.query("UPDATE executions SET status = ?, finished_at = ?, error = ? WHERE id = ?")
+              .bind(st, at, err, id)
+              .run();
+      });
   // Persisting may have failed the execution just now.
   result.status = r.status;
   result.error = r.error;

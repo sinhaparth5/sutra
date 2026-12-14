@@ -290,6 +290,11 @@ export interface components {
       maxConcurrency?: number
       /** @description re-run executions interrupted by a crash on the next boot */
       retryOnCrash?: boolean
+      /**
+       * @description which cron/webhook executions are kept; default all
+       * @enum {unknown}
+       */
+      saveSuccessfulExecutions?: 'all' | 'errorsOnly' | 'none'
     }
     Node: {
       id: string

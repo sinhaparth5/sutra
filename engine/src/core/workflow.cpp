@@ -173,6 +173,10 @@ Workflow parse_workflow(std::string_view text) {
   wf.max_concurrency = o.num("maxConcurrency", 0);
   if (wf.max_concurrency < 0) throw WorkflowError{"maxConcurrency", "must be >= 0"};
   wf.retry_on_crash = o.flag("retryOnCrash", false);
+  wf.save_executions = o.str("saveSuccessfulExecutions", "all");
+  if (wf.save_executions != "all" && wf.save_executions != "errorsOnly" &&
+      wf.save_executions != "none")
+    throw WorkflowError{"saveSuccessfulExecutions", "expected one of all, errorsOnly, none"};
 
   o.done();
   return wf;
@@ -206,6 +210,7 @@ std::string serialize_workflow(const Workflow& wf) {
               {"edges", std::move(edges)}};
   if (wf.max_concurrency) out["maxConcurrency"] = wf.max_concurrency;
   if (wf.retry_on_crash) out["retryOnCrash"] = true;
+  if (wf.save_executions != "all") out["saveSuccessfulExecutions"] = wf.save_executions;
   return out.dump(2) + "\n";
 }
 

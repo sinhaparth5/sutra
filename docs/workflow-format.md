@@ -41,6 +41,7 @@ Full examples: [`engine/tests/fixtures/`](../engine/tests/fixtures/).
 | `edges` | array of [Edge](#edge) | yes | |
 | `maxConcurrency` | integer ≥ 0 | no | Runs of this workflow the daemon executes at once; more wait in the queue. `0` (default) = unlimited. Omitted when `0`. |
 | `retryOnCrash` | boolean | no | When `sutra serve` restarts after dying mid-run, re-run this workflow's interrupted executions as new ones (same mode, start node and trigger items, `retryOf` set). Executions are always marked `INTERRUPTED` either way. Omitted when `false`. |
+| `saveSuccessfulExecutions` | `"all"` \| `"errorsOnly"` \| `"none"` | no | Which `cron` and `webhook` executions are kept once finished: `all` (default), `errorsOnly` (successful ones are deleted with their node data), `none` (every one is deleted). Manual and test runs are always kept. Everything kept is still pruned by `SUTRA_EXECUTIONS_MAX_AGE_DAYS` (default 14) and `SUTRA_EXECUTIONS_MAX_COUNT` (default 10000), checked hourly. Omitted when `all`. |
 
 ## Node
 

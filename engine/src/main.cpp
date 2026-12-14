@@ -5,10 +5,13 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <condition_variable>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -54,6 +57,8 @@ void usage(std::FILE* out) {
                "  --host <addr>   bind address (default 127.0.0.1)\n"
                "  --port <n>      port (default 8080)\n"
                "  --data <dir>    data directory (default ./sutra-data)\n"
+               "  env SUTRA_EXECUTIONS_MAX_AGE_DAYS (14), SUTRA_EXECUTIONS_MAX_COUNT (10000):\n"
+               "      finished executions past either limit are deleted hourly\n"
                "\nrun <file> [options]\n"
                "  --data <dir>       data directory (default ./sutra-data)\n"
                "  --no-persist       do not record the execution\n"
@@ -105,6 +110,33 @@ int serve(std::span<char*> args) {
     if (const auto n = api.recover())
       std::fprintf(stderr, "sutra: %zu execution(s) interrupted by the last shutdown\n", n);
     api.load_triggers();
+
+    // Retention: at boot, then hourly.
+    const auto env_num = [](const char* name, std::int64_t def) {
+      const char* v = std::getenv(name);
+      std::int64_t n = 0;
+      const std::string_view sv = v ? v : "";
+      const auto [end, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), n);
+      return ec == std::errc{} && end == sv.data() + sv.size() && n > 0 ? n : def;
+    };
+    const std::chrono::days max_age{env_num("SUTRA_EXECUTIONS_MAX_AGE_DAYS", 14)};
+    const auto max_count = env_num("SUTRA_EXECUTIONS_MAX_COUNT", 10000);
+    std::jthread pruner{[&](std::stop_token stop) {
+      std::mutex mu;
+      std::condition_variable_any cv;
+      std::unique_lock lock{mu};
+      do {
+        try {
+          const auto now =
+              std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
+          if (const auto n = api.prune(now, max_age, max_count))
+            std::fprintf(stderr, "sutra: pruned %zu execution(s)\n", n);
+        } catch (const std::exception& e) {
+          std::fprintf(stderr, "sutra: pruning failed: %s\n", e.what());
+        }
+      } while (!cv.wait_for(lock, stop, std::chrono::hours{1}, [] { return false; }) &&
+               !stop.stop_requested());
+    }};
     opts.api = &api;
     opts.queue = &queue;
     return sutra::server::run_server(opts);

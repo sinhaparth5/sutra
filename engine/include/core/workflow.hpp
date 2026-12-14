@@ -49,6 +49,9 @@ struct Workflow {
   std::vector<Edge> edges;
   std::int64_t max_concurrency = 0;  // runs of this workflow at once in the daemon; 0 = unlimited
   bool retry_on_crash = false;       // re-run executions the process died during (Api::recover)
+  // saveSuccessfulExecutions, for cron and webhook runs: "all" keeps them, "errorsOnly" deletes
+  // SUCCESS executions when they finish, "none" deletes every finished one.
+  std::string save_executions = "all";
 
   // ponytail: linear scans; workflows are tens of nodes. Index them if profiles say so.
   const Node* node(std::string_view id) const;

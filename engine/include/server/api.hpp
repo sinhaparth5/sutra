@@ -1,5 +1,7 @@
 #pragma once
 
+#include <chrono>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <span>
@@ -60,6 +62,11 @@ class Api {
   // executions (same mode, start node and trigger items) with retryOf set. Returns how many were
   // interrupted.
   std::size_t recover();
+
+  // Retention: deletes finished executions (and their node_runs) started before now - max_age, or
+  // older than the newest max_count, in writer ops of <= 500 rows that each end with
+  // PRAGMA incremental_vacuum. serve calls it hourly. Returns how many were deleted.
+  std::size_t prune(SysMs now, std::chrono::days max_age, std::int64_t max_count);
 
   // Every route as "METHOD /path" with OpenAPI-style {params}; the spec check test compares it
   // with docs/api/openapi.yaml.

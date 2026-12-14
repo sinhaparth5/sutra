@@ -152,4 +152,29 @@ std::size_t Api::recover() {
   return found.size();
 }
 
+std::size_t Api::prune(SysMs now, std::chrono::days max_age, std::int64_t max_count) {
+  constexpr std::size_t kBatch = 500;  // ~10 ms per op under ASan; 1000 hit 26 ms
+  const auto cutoff = iso(now - max_age);
+  std::size_t total = 0;
+  for (;;) {
+    // One bounded op at a time, so other writes queue behind at most one batch.
+    const auto n = writer_
+                       .submit([&](storage::Connection& c) {
+                         auto s = c.query(
+                             "DELETE FROM executions WHERE id IN (SELECT id FROM executions "
+                             "WHERE status NOT IN ('QUEUED', 'RUNNING') AND started_at < max(?1, "
+                             "coalesce((SELECT started_at FROM executions ORDER BY started_at "
+                             "DESC LIMIT 1 OFFSET ?2 - 1), '')) LIMIT ?3) RETURNING id");
+                         s.bind(cutoff, max_count, kBatch);
+                         std::size_t rows = 0;
+                         while (s.step()) ++rows;
+                         c.exec("PRAGMA incremental_vacuum");
+                         return rows;
+                       })
+                       .get();
+    total += n;
+    if (n < kBatch) return total;
+  }
+}
+
 }  // namespace sutra::server

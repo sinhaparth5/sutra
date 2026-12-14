@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <filesystem>
@@ -87,6 +88,14 @@ json workflow(std::string name, json second = {{"id", "c"},
 }
 
 std::string code(const json& j) { return j["error"]["code"]; }
+
+#if defined(__SANITIZE_THREAD__)
+constexpr bool kTsan = true;
+#elif defined(__has_feature)
+constexpr bool kTsan = __has_feature(thread_sanitizer);
+#else
+constexpr bool kTsan = false;
+#endif
 
 }  // namespace
 
@@ -685,4 +694,100 @@ TEST_CASE("api: boot recovery interrupts orphans and retries with retryOnCrash",
   // wb has no retryOnCrash: nothing new.
   CHECK(s.call("GET", "/api/v1/executions?workflowId=" + wb).second["items"].size() == 1);
   CHECK(s.api.recover() == 0);  // nothing left over
+}
+
+TEST_CASE("api: prune deletes by age and count, in small writer ops", "[api][retention]") {
+  using namespace std::chrono;
+  Server s;
+  const sutra::SysMs now = sys_days{2026y / 6 / 30} + 12h;
+  // e<i> started i hours before now; e0000 (newest) is still RUNNING, e5999 (oldest) QUEUED.
+  constexpr int kRows = 6000;
+  const auto blob = sutra::storage::compress(std::string(2000, 'x'));
+  s.writer
+      .submit([&](sutra::storage::Connection& c) {
+        for (int i = 0; i < kRows; ++i) {
+          const auto id = std::format("e{:04}", i);
+          const char* st = i == 0 ? "RUNNING" : i == kRows - 1 ? "QUEUED" : "SUCCESS";
+          c.query("INSERT INTO executions(id, mode, status, started_at) VALUES (?, 'cron', ?, ?)")
+              .bind(id, st, std::format("{:%FT%TZ}", now - hours{i}))
+              .run();
+          c.query(
+               "INSERT INTO node_runs(execution_id, node_id, status, output_zst) VALUES (?, "
+               "'c', 'SUCCESS', ?)")
+              .bind(id, blob)
+              .run();
+        }
+        return 0;
+      })
+      .get();
+  const auto count = [&](const char* sql) {
+    auto r = s.db.read();
+    auto q = r->query(sql);
+    q.step();
+    return q.int64(0);
+  };
+
+  // Writer latency while a prune runs: a no-op submitted every millisecond.
+  std::atomic<bool> pruning = true;
+  std::vector<microseconds> lat;
+  std::thread probe{[&] {
+    while (pruning) {
+      const auto t = steady_clock::now();
+      s.writer.submit([](sutra::storage::Connection&) { return 0; }).get();
+      lat.push_back(duration_cast<microseconds>(steady_clock::now() - t));
+      std::this_thread::sleep_for(1ms);
+    }
+  }};
+  // 14 days = 336 h: e0337..e5998 go (5662 rows, 12 ops); the QUEUED e5999 stays.
+  const auto pruned = s.api.prune(now, days{14}, 10000);
+  pruning = false;
+  probe.join();
+  CHECK(pruned == kRows - 338);
+  CHECK(count("SELECT count(*) FROM executions") == 338);
+  CHECK(count("SELECT count(*) FROM executions WHERE status = 'SUCCESS' AND id > 'e0336'") == 0);
+  CHECK(count("SELECT count(*) FROM executions WHERE id = 'e0336'") == 1);
+  CHECK(count("SELECT count(*) FROM executions WHERE id = 'e5999'") == 1);
+  CHECK(count("SELECT count(*) FROM node_runs") == 338);  // cascaded
+  // p95, not max: a commit that trips the WAL auto-checkpoint pays an fsync under any write load.
+  REQUIRE(lat.size() >= 5);
+  std::ranges::sort(lat);
+  if (!kTsan) CHECK(lat[lat.size() * 95 / 100] < 20ms);  // TSan slows SQLite ~10x
+
+  // Count: keep the newest 100 (e0000..e0099) plus the QUEUED one.
+  CHECK(s.api.prune(now, days{14}, 100) == 237);
+  CHECK(count("SELECT count(*) FROM executions") == 101);
+  CHECK(count("SELECT count(*) FROM executions WHERE id = 'e0099'") == 1);
+  CHECK(count("SELECT count(*) FROM executions WHERE id = 'e0100'") == 0);
+  CHECK(s.api.prune(now, days{14}, 100) == 0);
+  CHECK(count("PRAGMA freelist_count") == 0);  // incremental_vacuum gave the pages back
+}
+
+TEST_CASE("api: saveSuccessfulExecutions drops unattended runs", "[api][retention]") {
+  Server s;
+  const auto run = [&](const char* save, const char* mode, const char* code) {
+    auto def = workflow(
+        "w", {{"id", "c"}, {"name", "Code"}, {"type", "code"}, {"parameters", {{"code", code}}}});
+    def["saveSuccessfulExecutions"] = save;
+    auto wf = sutra::parse_workflow(def.dump());
+    sutra::ExecutionRequest req{
+        .info = {.id = "", .workflow_id = "", .mode = mode, .workflow_name = ""},
+        .start = "t",
+        .trigger_items = sutra::Items{sutra::Item{}},
+        .pinned = {},
+        .respond = {}};
+    const auto r = s.executor.run(wf, req, {});
+    s.writer.submit([](sutra::storage::Connection&) { return 0; }).get();  // flush
+    return s.call("GET", "/api/v1/executions/" + r.id).first;
+  };
+  const auto ok = "return [{n: 1}]", bad = "throw new Error('x')";
+  CHECK(run("all", "cron", ok) == 200);
+  CHECK(run("errorsOnly", "cron", ok) == 404);
+  CHECK(run("errorsOnly", "webhook", bad) == 200);
+  CHECK(run("none", "webhook", bad) == 404);
+  CHECK(run("none", "manual", ok) == 200);  // manual runs are always kept
+  CHECK(sutra::serialize_workflow(sutra::parse_workflow(workflow("w").dump()))
+            .find("saveSuccessful") == std::string::npos);
+  auto bogus = workflow("w");
+  bogus["saveSuccessfulExecutions"] = "some";
+  CHECK_THROWS_AS(sutra::parse_workflow(bogus.dump()), sutra::WorkflowError);
 }

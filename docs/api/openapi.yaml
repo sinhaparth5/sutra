@@ -386,6 +386,7 @@ components:
         edges: { type: array, items: { $ref: "#/components/schemas/Edge" } }
         maxConcurrency: { type: integer, minimum: 0, description: "0 = unlimited" }
         retryOnCrash: { type: boolean, description: re-run executions interrupted by a crash on the next boot }
+        saveSuccessfulExecutions: { enum: [all, errorsOnly, none], description: "which cron/webhook executions are kept; default all" }
 
     Node:
       type: object
