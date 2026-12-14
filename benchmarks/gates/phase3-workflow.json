@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "Phase 3 gate: webhook load",
+  "nodes": [
+    {"id": "hook", "name": "Webhook", "type": "webhookTrigger",
+     "parameters": {"method": "POST", "path": "gate", "responseMode": "responseNode"}},
+    {"id": "code", "name": "Transform", "type": "code",
+     "parameters": {"code": "return items.map(i => ({json: {user: i.json.body.user.toUpperCase(), total: i.json.body.items.reduce((s, x) => s + x.qty * x.price, 0)}}))"}},
+    {"id": "set", "name": "Set fields", "type": "setFields",
+     "parameters": {"fields": [{"name": "ok", "type": "boolean", "value": true}, {"name": "source", "value": "gate"}]}},
+    {"id": "reply", "name": "Reply", "type": "respondToWebhook",
+     "parameters": {"status": 200, "respondWith": "firstItem"}}
+  ],
+  "edges": [
+    {"source": "hook", "target": "code"},
+    {"source": "code", "target": "set"},
+    {"source": "set", "target": "reply"}
+  ]
+}

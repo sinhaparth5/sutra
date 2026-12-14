@@ -707,7 +707,8 @@ TEST_CASE("api: boot recovery interrupts orphans and retries with retryOnCrash",
   // wa: a new execution, same mode and trigger items, pointing back at e1.
   json retry;
   for (int i = 0; i < 200 && retry.is_null(); ++i) {
-    for (const auto& e : s.call("GET", "/api/v1/executions?workflowId=" + wa).second["items"])
+    const auto page = s.call("GET", "/api/v1/executions?workflowId=" + wa).second;  // named:
+    for (const auto& e : page["items"])  // gcc 14 ends a range-for temporary before the body
       if (e["retryOf"] == "e1") retry = e;
     if (retry.is_null()) std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
