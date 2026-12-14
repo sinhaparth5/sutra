@@ -176,6 +176,12 @@ CREATE TABLE pinned_data(
   PRIMARY KEY(workflow_id, node_id)
 );
 )sql",
+    // v2: crash recovery (#39) re-enqueues from the stored start node and trigger items.
+    R"sql(
+ALTER TABLE executions ADD COLUMN retry_of TEXT;
+ALTER TABLE executions ADD COLUMN start_node TEXT;
+ALTER TABLE executions ADD COLUMN trigger_zst BLOB;
+)sql",
 };
 }  // namespace
 

@@ -102,6 +102,8 @@ int serve(std::span<char*> args) {
     sutra::ExecutionQueue queue{executor, &writer, {}};
     const char* token = std::getenv("SUTRA_API_TOKEN");
     sutra::server::Api api{db, writer, queue, token ? token : ""};
+    if (const auto n = api.recover())
+      std::fprintf(stderr, "sutra: %zu execution(s) interrupted by the last shutdown\n", n);
     api.load_triggers();
     opts.api = &api;
     opts.queue = &queue;

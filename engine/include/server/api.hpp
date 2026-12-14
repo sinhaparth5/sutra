@@ -2,8 +2,10 @@
 
 #include <functional>
 #include <map>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -53,7 +55,46 @@ class Api {
   // run) and webhookTriggers of every active workflow.
   void load_triggers();
 
+  // Boot, before load_triggers and before serving: executions left QUEUED or RUNNING by a dead
+  // process become INTERRUPTED; those of a workflow with retryOnCrash are queued again as new
+  // executions (same mode, start node and trigger items) with retryOf set. Returns how many were
+  // interrupted.
+  std::size_t recover();
+
+  // Every route as "METHOD /path" with OpenAPI-style {params}; the spec check test compares it
+  // with docs/api/openapi.yaml.
+  static std::vector<std::string> route_list();
+
  private:
+  struct Req {
+    std::vector<std::string> seg;  // path segments under /api/v1, url-decoded
+    std::string_view query, body;
+  };
+  struct Route {
+    std::string_view method, path;
+    ApiResponse (Api::*fn)(const Req&);
+  };
+  static std::span<const Route> routes();
+
+  // Handlers: api_workflows.cpp, api_executions.cpp, api_webhooks.cpp.
+  ApiResponse cancel_execution(const Req& rq);
+  ApiResponse check_workflow(const Req& rq);
+  ApiResponse create_workflow(const Req& rq);
+  ApiResponse delete_execution(const Req& rq);
+  ApiResponse delete_workflow(const Req& rq);
+  ApiResponse get_node_types(const Req& rq);
+  ApiResponse list_executions(const Req& rq);
+  ApiResponse list_schedules(const Req& rq);
+  ApiResponse list_workflows(const Req& rq);
+  ApiResponse listen_webhook_test(const Req& rq);
+  ApiResponse read_execution(const Req& rq);
+  ApiResponse read_node_run(const Req& rq);
+  ApiResponse read_workflow(const Req& rq);
+  ApiResponse run_workflow(const Req& rq);
+  ApiResponse toggle_workflow(const Req& rq);  // activate and deactivate
+  ApiResponse update_workflow(const Req& rq);
+  nlohmann::json get_workflow(const std::string& id);  // 404 if missing
+
   ApiResponse route(std::string_view method, std::string_view path, std::string_view query,
                     std::string_view body);
   std::string start(const std::string& workflow_id, Workflow wf);  // returns the execution id

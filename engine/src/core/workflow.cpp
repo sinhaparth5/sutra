@@ -172,6 +172,7 @@ Workflow parse_workflow(std::string_view text) {
 
   wf.max_concurrency = o.num("maxConcurrency", 0);
   if (wf.max_concurrency < 0) throw WorkflowError{"maxConcurrency", "must be >= 0"};
+  wf.retry_on_crash = o.flag("retryOnCrash", false);
 
   o.done();
   return wf;
@@ -204,6 +205,7 @@ std::string serialize_workflow(const Workflow& wf) {
               {"nodes", std::move(nodes)},
               {"edges", std::move(edges)}};
   if (wf.max_concurrency) out["maxConcurrency"] = wf.max_concurrency;
+  if (wf.retry_on_crash) out["retryOnCrash"] = true;
   return out.dump(2) + "\n";
 }
 

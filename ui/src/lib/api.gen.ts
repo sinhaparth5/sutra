@@ -288,6 +288,8 @@ export interface components {
       edges: components['schemas']['Edge'][]
       /** @description 0 = unlimited */
       maxConcurrency?: number
+      /** @description re-run executions interrupted by a crash on the next boot */
+      retryOnCrash?: boolean
     }
     Node: {
       id: string
@@ -357,6 +359,8 @@ export interface components {
     ExecutionStatus: 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'CANCELED' | 'INTERRUPTED'
     Execution: {
       id: string
+      /** @description the execution a crash interrupted */
+      retryOf: string | null
       /** @description null for `sutra run` executions */
       workflowId: string | null
       /** @enum {unknown} */

@@ -1,0 +1,83 @@
+#pragma once
+// Helpers shared by the api_*.cpp files; not part of the public API.
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "core/workflow.hpp"
+#include "scheduler/scheduler.hpp"
+#include "scheduler/webhooks.hpp"
+#include "server/api.hpp"
+#include "storage/db.hpp"
+#include "storage/writer.hpp"
+
+namespace sutra::server::detail {
+
+using json = nlohmann::json;
+
+struct HttpError : std::runtime_error {
+  HttpError(unsigned status, std::string code, const std::string& message, json details = nullptr)
+      : std::runtime_error(message),
+        status(status),
+        code(std::move(code)),
+        details(std::move(details)) {}
+  unsigned status;
+  std::string code;
+  json details;
+};
+
+inline HttpError not_found(std::string_view what) {
+  return {404, "not_found", std::string{what} + " not found"};
+}
+
+inline ApiResponse reply(const json& j, unsigned status = 200) { return {status, j.dump()}; }
+
+std::string now_iso();
+std::string iso(SysMs t);
+std::optional<SysMs> parse_iso(const std::string& s);
+// The workflow's enabled scheduleTriggers, parsed; a bad one is a 400 naming its parameters.
+std::vector<std::pair<std::string, Schedule>> schedules_of(const Workflow& wf);
+// The workflow's enabled webhookTriggers, parsed: a bad one is a 400, two that would answer the
+// same request a 409.
+std::vector<std::pair<std::string, Webhook>> webhooks_of(const Workflow& wf);
+bool same(std::string_view a, std::string_view b);  // constant time for equal lengths
+std::string url_decode(std::string_view s);
+std::string param(std::string_view query, std::string_view name);
+std::int64_t limit_param(std::string_view query);
+json parse_body(std::string_view body);
+Workflow parse_definition(const json& body);
+void require_valid(const Workflow& wf);
+json text_or_null(const storage::Stmt& s, int col);  // NULL and "" (no error) both read as null
+json items_blob(std::span<const unsigned char> blob);
+
+inline constexpr std::string_view kWorkflowSelect =
+    "SELECT id, name, active, version, created_at, updated_at, definition_json FROM workflows ";
+json workflow_row(const storage::Stmt& s, bool definition);
+
+inline constexpr std::string_view kExecutionSelect =
+    "SELECT id, workflow_id, mode, status, started_at, finished_at, error, retry_of FROM "
+    "executions ";
+json execution_row(const storage::Stmt& s);
+
+// Runs a write on the writer thread and waits for its commit. f returns 0, or an HTTP status that
+// is turned into an error after the transaction (so a 404 does not roll back the whole batch).
+void write(storage::Writer& w, std::string_view what, auto f) {
+  switch (w.submit(std::move(f)).get()) {
+    case 0:
+      return;
+    case 404:
+      throw not_found(what);
+    default:
+      throw HttpError{409, "version_conflict", std::string{what}};
+  }
+}
+
+}  // namespace sutra::server::detail

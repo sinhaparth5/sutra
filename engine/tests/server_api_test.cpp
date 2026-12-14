@@ -1,10 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <future>
 #include <random>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -17,6 +21,7 @@
 #include "core/node_types.hpp"
 #include "core/queue.hpp"
 #include "server/api.hpp"
+#include "storage/codec.hpp"
 #include "storage/db.hpp"
 #include "storage/writer.hpp"
 
@@ -594,4 +599,90 @@ TEST_CASE("api: respondToWebhook answers mid-execution, first one wins", "[api][
                            {{"content-type", "application/json"}});
   CHECK(mst == 200);
   CHECK(mbody["body"] == json{{"n", 5}});
+}
+
+// Every route the Api serves is in docs/api/openapi.yaml and vice versa.
+TEST_CASE("api: routes match the OpenAPI spec", "[api]") {
+  std::ifstream in{fs::path{SUTRA_FIXTURES_DIR} / "../../../docs/api/openapi.yaml"};
+  REQUIRE(in);
+  std::set<std::string> spec;
+  std::string line, path;
+  bool in_paths = false;
+  while (std::getline(in, line)) {
+    if (!line.empty() && line[0] != ' ') in_paths = line == "paths:";
+    if (!in_paths) continue;
+    if (line.starts_with("  /") && line.ends_with(":")) path = line.substr(2, line.size() - 3);
+    for (const std::string m : {"get", "post", "put", "patch", "delete"})
+      if (line == "    " + m + ":") {
+        std::string up = m;
+        std::ranges::transform(up, up.begin(), [](unsigned char c) { return std::toupper(c); });
+        spec.insert(up + " " + path);
+      }
+  }
+  const auto list = sutra::server::Api::route_list();
+  const std::set<std::string> code{list.begin(), list.end()};
+  CHECK(list.size() == code.size());  // no route twice
+  CHECK(code == spec);
+}
+
+// What kill -9 leaves behind: rows still QUEUED / RUNNING. recover() runs at the next boot.
+TEST_CASE("api: boot recovery interrupts orphans and retries with retryOnCrash", "[api]") {
+  Server s;
+  const auto create = [&](json def) -> std::string {
+    return s.call("POST", "/api/v1/workflows", {{"definition", def}}).second["id"];
+  };
+  auto def =
+      workflow("retry", {{"id", "c"},
+                         {"name", "Code"},
+                         {"type", "code"},
+                         {"parameters", {{"code", "return [{got: $input.first().json.x}]"}}}});
+  def["retryOnCrash"] = true;
+  const auto wa = create(def);
+  const auto wb = create(workflow("plain"));
+  CHECK(s.call("GET", "/api/v1/workflows/" + wa).second["definition"]["retryOnCrash"] == true);
+
+  const auto trigger = sutra::storage::compress(R"([{"x":7}])");
+  s.writer
+      .submit([&](sutra::storage::Connection& c) {
+        const auto add = [&](const char* id, const std::string& wid, const char* mode,
+                             const char* status) {
+          c.query(
+               "INSERT INTO executions(id, workflow_id, mode, status, started_at, start_node, "
+               "trigger_zst) VALUES (?, ?, ?, ?, '2026-01-01T00:00:00.000Z', 't', ?)")
+              .bind(id, wid, mode, status, trigger)
+              .run();
+        };
+        add("e1", wa, "webhook", "RUNNING");
+        add("e2", wb, "cron", "QUEUED");
+        add("e3", wa, "manual", "SUCCESS");
+        return 0;
+      })
+      .get();
+
+  CHECK(s.api.recover() == 2);
+  for (const auto* id : {"e1", "e2"}) {
+    const auto e = s.call("GET", std::string{"/api/v1/executions/"} + id).second;
+    CHECK(e["status"] == "INTERRUPTED");
+    CHECK(e["error"].get<std::string>().starts_with(
+        "process exited during execution (recovered at "));
+    CHECK(e["finishedAt"].is_string());
+  }
+  CHECK(s.call("GET", "/api/v1/executions/e3").second["status"] == "SUCCESS");
+
+  // wa: a new execution, same mode and trigger items, pointing back at e1.
+  json retry;
+  for (int i = 0; i < 200 && retry.is_null(); ++i) {
+    for (const auto& e : s.call("GET", "/api/v1/executions?workflowId=" + wa).second["items"])
+      if (e["retryOf"] == "e1") retry = e;
+    if (retry.is_null()) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  REQUIRE(retry.is_object());
+  CHECK(retry["mode"] == "webhook");
+  const std::string rid = retry["id"];
+  CHECK(s.wait_for(rid, "SUCCESS")["status"] == "SUCCESS");
+  CHECK(s.call("GET", "/api/v1/executions/" + rid + "/nodes/c").second["output"][0]["json"] ==
+        json{{"got", 7}});
+  // wb has no retryOnCrash: nothing new.
+  CHECK(s.call("GET", "/api/v1/executions?workflowId=" + wb).second["items"].size() == 1);
+  CHECK(s.api.recover() == 0);  // nothing left over
 }

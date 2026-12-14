@@ -385,6 +385,7 @@ components:
         nodes: { type: array, items: { $ref: "#/components/schemas/Node" } }
         edges: { type: array, items: { $ref: "#/components/schemas/Edge" } }
         maxConcurrency: { type: integer, minimum: 0, description: "0 = unlimited" }
+        retryOnCrash: { type: boolean, description: re-run executions interrupted by a crash on the next boot }
 
     Node:
       type: object
@@ -455,9 +456,10 @@ components:
 
     Execution:
       type: object
-      required: [id, workflowId, mode, status, startedAt, finishedAt, error]
+      required: [id, workflowId, mode, status, startedAt, finishedAt, error, retryOf]
       properties:
         id: { type: string }
+        retryOf: { type: [string, "null"], description: the execution a crash interrupted, for a retryOnCrash re-run }
         workflowId: { type: [string, "null"], description: null for `sutra run` executions }
         mode: { enum: [manual, cron, webhook, test, cli] }
         status: { $ref: "#/components/schemas/ExecutionStatus" }

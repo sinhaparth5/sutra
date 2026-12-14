@@ -1,0 +1,155 @@
+// Executions: list, detail, node runs, cancel, delete.
+#include "server/api.hpp"
+
+#include <cstdio>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "api_internal.hpp"
+#include "storage/codec.hpp"
+
+namespace sutra::server {
+
+using namespace detail;
+
+ApiResponse Api::list_executions(const Req& rq) {
+  const auto limit = limit_param(rq.query);
+  auto r = db_.read();
+  // UUIDv7 ids sort by start time, so the last id seen is the cursor.
+  // ponytail: the ''-OR filters defeat the (workflow_id, started_at) index; split the rq.query if
+  // execution history gets large.
+  auto s = r->query(std::string{kExecutionSelect} +
+                    "WHERE (?1 = '' OR workflow_id = ?1) AND (?2 = '' OR status = ?2) "
+                    "AND (?3 = '' OR id < ?3) ORDER BY id DESC LIMIT ?4");
+  s.bind(param(rq.query, "workflowId"), param(rq.query, "status"), param(rq.query, "cursor"),
+         limit + 1);
+  json items = json::array(), next = nullptr;
+  while (s.step()) {
+    if (std::ssize(items) == limit) {
+      next = items.back()["id"];
+      break;
+    }
+    items.push_back(execution_row(s));
+  }
+  return reply({{"items", items}, {"nextCursor", next}});
+}
+
+ApiResponse Api::read_execution(const Req& rq) {
+  auto r = db_.read();
+  json e;
+  {
+    auto s = r->query(std::string{kExecutionSelect} + "WHERE id = ?");
+    s.bind(rq.seg[1]);
+    if (!s.step()) throw not_found("execution");
+    e = execution_row(s);
+  }
+  e["nodes"] = json::array();
+  auto s = r->query(
+      "SELECT node_id, status, started_at, duration_ms, item_count, error "
+      "FROM node_runs WHERE execution_id = ? ORDER BY id");
+  s.bind(rq.seg[1]);
+  while (s.step())
+    e["nodes"].push_back({{"nodeId", s.text(0)},
+                          {"status", s.text(1)},
+                          {"startedAt", s.text(2)},
+                          {"durationMs", s.int64(3)},
+                          {"itemCount", s.int64(4)},
+                          {"error", text_or_null(s, 5)}});
+  return reply(e);
+}
+
+ApiResponse Api::read_node_run(const Req& rq) {
+  auto r = db_.read();
+  auto s = r->query(
+      "SELECT status, started_at, duration_ms, item_count, error, input_zst, "
+      "output_zst FROM node_runs WHERE execution_id = ? AND node_id = ?");
+  s.bind(rq.seg[1], rq.seg[3]);
+  if (!s.step()) throw not_found("node run");
+  return reply({{"nodeId", rq.seg[3]},
+                {"status", s.text(0)},
+                {"startedAt", s.text(1)},
+                {"durationMs", s.int64(2)},
+                {"itemCount", s.int64(3)},
+                {"error", text_or_null(s, 4)},
+                {"input", items_blob(s.blob(5))},
+                {"output", items_blob(s.blob(6))}});
+}
+
+ApiResponse Api::cancel_execution(const Req& rq) {
+  if (queue_.cancel(rq.seg[1])) return reply({{"id", rq.seg[1]}, {"status", "canceling"}}, 202);
+  if (!db_.read()->query("SELECT 1 FROM executions WHERE id = ?").bind(rq.seg[1]).step())
+    throw not_found("execution");
+  throw HttpError{409, "not_running", "execution is not running"};
+}
+
+ApiResponse Api::delete_execution(const Req& rq) {
+  if (queue_.active(rq.seg[1]))
+    throw HttpError{409, "running", "cancel the execution before deleting it"};
+  write(writer_, "execution", [&](storage::Connection& c) {
+    auto s = c.query("SELECT 1 FROM executions WHERE id = ?");
+    s.bind(rq.seg[1]);
+    if (!s.step()) return 404u;
+    c.query("DELETE FROM executions WHERE id = ?").bind(rq.seg[1]).run();
+    return 0u;
+  });
+  return {204, ""};
+}
+
+std::size_t Api::recover() {
+  struct Orphan {
+    std::string id, workflow_id, mode, start, trigger, definition;
+  };
+  std::vector<Orphan> found;
+  {
+    auto r = db_.read();
+    auto s = r->query(
+        "SELECT e.id, coalesce(e.workflow_id, ''), e.mode, coalesce(e.start_node, ''), "
+        "e.trigger_zst, coalesce(w.definition_json, '') FROM executions e LEFT JOIN workflows w "
+        "ON w.id = e.workflow_id WHERE e.status IN ('QUEUED', 'RUNNING')");
+    while (s.step())
+      found.push_back({.id = std::string{s.text(0)},
+                       .workflow_id = std::string{s.text(1)},
+                       .mode = std::string{s.text(2)},
+                       .start = std::string{s.text(3)},
+                       .trigger = s.blob(4).empty() ? "" : storage::decompress(s.blob(4)),
+                       .definition = std::string{s.text(5)}});
+  }
+  if (found.empty()) return 0;
+  // node_runs rows are written when a node finishes, so there are none left open to close.
+  const auto at = now_iso();
+  write(writer_, "execution", [&](storage::Connection& c) {
+    c.query(
+         "UPDATE executions SET status = 'INTERRUPTED', finished_at = ?, error = ? "
+         "WHERE status IN ('QUEUED', 'RUNNING')")
+        .bind(at, "process exited during execution (recovered at " + at + ")")
+        .run();
+    return 0u;
+  });
+  for (const auto& o : found) {
+    if (o.definition.empty() || o.start.empty()) continue;
+    try {
+      // ponytail: re-runs the definition saved now, not the one that was running.
+      auto wf = parse_workflow(o.definition);
+      if (!wf.retry_on_crash || !wf.node(o.start)) continue;
+      Items items;
+      for (auto& j : json::parse(o.trigger.empty() ? "[{}]" : o.trigger))
+        items.push_back({.json = std::move(j), .binary = {}, .paired = {}});
+      ExecutionRequest req{
+          .info = {.id = "", .workflow_id = o.workflow_id, .mode = o.mode, .workflow_name = ""},
+          .start = o.start,
+          .trigger_items = std::move(items),
+          .pinned = {},
+          .respond = {}};
+      if (!queue_.submit(std::move(wf), req)) throw std::runtime_error("execution queue is full");
+      writer_.post([id = req.info.id, of = o.id](storage::Connection& c) {
+        c.query("UPDATE executions SET retry_of = ? WHERE id = ?").bind(of, id).run();
+      });
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "sutra: execution %s not retried: %s\n", o.id.c_str(), e.what());
+    }
+  }
+  return found.size();
+}
+
+}  // namespace sutra::server

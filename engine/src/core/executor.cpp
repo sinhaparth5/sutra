@@ -413,6 +413,13 @@ void ExecutionQueue::finish_queued(std::string id, std::string status, std::stri
 
 bool ExecutionQueue::submit(Workflow wf, ExecutionRequest& req, Done done) {
   if (req.info.id.empty()) req.info.id = uuid_v7();
+  // For crash recovery (Api::recover). ponytail: item json only; binary refs are not kept.
+  std::vector<unsigned char> trigger;
+  if (writer_ && req.trigger_items) {
+    auto all = nlohmann::json::array();
+    for (const auto& it : *req.trigger_items) all.push_back(it.json);
+    trigger = storage::compress(all.dump());
+  }
   {
     std::lock_guard lock{mu_};
     if (queued_.size() >= capacity_) return false;
@@ -420,14 +427,15 @@ bool ExecutionQueue::submit(Workflow wf, ExecutionRequest& req, Done done) {
     // upsert; it blocks at most the writer's enqueue timeout.
     if (writer_)
       writer_->post([id = req.info.id, wid = req.info.workflow_id, mode = req.info.mode,
+                     start = req.start, trigger = std::move(trigger),
                      at = now_iso()](storage::Connection& c) {
         auto q = c.query(
-            "INSERT INTO executions(id, workflow_id, mode, status, started_at) VALUES (?, ?, ?, "
-            "'QUEUED', ?)");
+            "INSERT INTO executions(id, workflow_id, mode, status, started_at, start_node, "
+            "trigger_zst) VALUES (?, ?, ?, 'QUEUED', ?, ?, ?)");
         if (wid.empty())
-          q.bind(id, nullptr, mode, at).run();
+          q.bind(id, nullptr, mode, at, start, trigger).run();
         else
-          q.bind(id, wid, mode, at).run();
+          q.bind(id, wid, mode, at, start, trigger).run();
       });
     queued_.push_back({std::move(wf), req, std::move(done)});
   }
