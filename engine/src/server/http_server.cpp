@@ -6,13 +6,13 @@
 #include <algorithm>
 #include <cctype>
 #include <csignal>
-#include <cstdio>
 #include <format>
 #include <memory>
 #include <optional>
 #include <thread>
 #include <vector>
 
+#include "core/log.hpp"
 #include "core/queue.hpp"
 #include "server/api.hpp"
 #include "server/assets.hpp"
@@ -248,20 +248,22 @@ int run_server(const ServerOptions& opts) {
     acceptor.bind(ep);
     acceptor.listen();
   } catch (const std::exception& e) {
-    std::fprintf(stderr, "sutra: cannot listen on %s:%u: %s\n", opts.host.c_str(), opts.port,
-                 e.what());
+    log::error("cannot listen on {}:{}: {}", opts.host, opts.port, e.what());
     return 1;
   }
   accept(acceptor, ioc, opts);
 
   asio::signal_set signals{ioc, SIGINT, SIGTERM};
   signals.async_wait([&](beast::error_code, int) {
-    std::fprintf(stderr, "\nsutra: shutting down\n");
+    log::info("shutting down");
     acceptor.close();
     ioc.stop();
   });
 
-  std::fprintf(stderr, "sutra: listening on http://%s:%u\n", opts.host.c_str(), opts.port);
+  log::info(
+      "listening on http://{}:{} (cold start {:.1f} ms)", opts.host, opts.port,
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - opts.started)
+          .count());
   std::vector<std::jthread> pool;
   for (unsigned i = 1; i < threads; ++i) pool.emplace_back([&] { ioc.run(); });
   ioc.run();

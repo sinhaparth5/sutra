@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
-#include <cstdio>
 #include <format>
 #include <map>
 #include <memory>
@@ -202,7 +201,7 @@ void Api::load_triggers() {
       set_webhooks(id, wf, webhooks_of(wf));
       scheduler_.set(id, schedules_of(wf), parse_iso(std::string{s.text(2)}));
     } catch (const std::exception& e) {
-      std::fprintf(stderr, "sutra: workflow %s not scheduled: %s\n", id.c_str(), e.what());
+      log::warn("workflow {} not scheduled: {}", id, e.what());
     }
   }
 }
@@ -233,9 +232,9 @@ void Api::fire_cron(const std::string& workflow_id, const std::string& trigger_i
         .pinned = {},
         .respond = {}};
     if (!queue_.submit(std::move(wf), req))
-      std::fprintf(stderr, "sutra: cron %s MISSED: execution queue is full\n", workflow_id.c_str());
+      log::warn("cron {} MISSED: execution queue is full", workflow_id);
   } catch (const std::exception& e) {
-    std::fprintf(stderr, "sutra: cron %s MISSED: %s\n", workflow_id.c_str(), e.what());
+    log::warn("cron {} MISSED: {}", workflow_id, e.what());
   }
 }
 
@@ -255,8 +254,7 @@ ApiResponse Api::handle(std::string_view method, std::string_view target, std::s
   } catch (const storage::Backpressure& e) {
     return reply({{"error", {{"code", "busy"}, {"message", e.what()}, {"details", nullptr}}}}, 503);
   } catch (const std::exception& e) {
-    std::fprintf(stderr, "sutra: api %.*s %.*s: %s\n", static_cast<int>(method.size()),
-                 method.data(), static_cast<int>(path.size()), path.data(), e.what());
+    log::error("api {} {}: {}", method, path, e.what());
     return reply({{"error", {{"code", "internal"}, {"message", e.what()}, {"details", nullptr}}}},
                  500);
   }

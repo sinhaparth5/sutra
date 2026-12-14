@@ -5,7 +5,6 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
-#include <cstdio>
 #include <format>
 #include <memory>
 #include <vector>
@@ -196,8 +195,7 @@ void Api::webhook(std::string_view method, std::string_view target, const json& 
   } catch (const storage::Backpressure& e) {
     done(webhook_error(503, "busy", e.what()));
   } catch (const std::exception& e) {
-    std::fprintf(stderr, "sutra: webhook %.*s: %s\n", static_cast<int>(target.size()),
-                 target.data(), e.what());
+    log::error("webhook {}: {}", target, e.what());
     done(webhook_error(500, "internal", e.what()));
   }
 }

@@ -22,6 +22,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/executor.hpp"
+#include "core/log.hpp"
 #include "core/nodes.hpp"
 #include "core/queue.hpp"
 #include "core/validate.hpp"
@@ -57,6 +58,10 @@ void usage(std::FILE* out) {
                "  --host <addr>   bind address (default 127.0.0.1)\n"
                "  --port <n>      port (default 8080)\n"
                "  --data <dir>    data directory (default ./sutra-data)\n"
+               "  --shutdown-timeout <s>  on SIGINT/SIGTERM, wait this long for running\n"
+               "                  executions before canceling them (default 30)\n"
+               "  --log-format <f>  pretty (default) | json\n"
+               "  --log-level <l>   debug | info (default) | warn | error\n"
                "  env SUTRA_EXECUTIONS_MAX_AGE_DAYS (14), SUTRA_EXECUTIONS_MAX_COUNT (10000):\n"
                "      finished executions past either limit are deleted hourly\n"
                "\nrun <file> [options]\n"
@@ -75,7 +80,8 @@ void usage(std::FILE* out) {
 
 int serve(std::span<char*> args) {
   sutra::server::ServerOptions opts;
-  std::string data_dir = "./sutra-data";
+  std::string data_dir = "./sutra-data", log_format = "pretty", log_level = "info";
+  int grace_s = 30;
   for (std::size_t i = 0; i < args.size(); ++i) {
     const std::string_view flag = args[i];
     if (i + 1 >= args.size()) {
@@ -87,6 +93,16 @@ int serve(std::span<char*> args) {
       opts.host = value;
     } else if (flag == "--data") {
       data_dir = value;
+    } else if (flag == "--log-format") {
+      log_format = value;
+    } else if (flag == "--log-level") {
+      log_level = value;
+    } else if (flag == "--shutdown-timeout") {
+      const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), grace_s);
+      if (ec != std::errc{} || end != value.data() + value.size() || grace_s < 0) {
+        std::fprintf(stderr, "sutra: invalid shutdown timeout '%s'\n", args[i]);
+        return kExitUsage;
+      }
     } else if (flag == "--port") {
       const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), opts.port);
       if (ec != std::errc{} || end != value.data() + value.size() || opts.port == 0) {
@@ -98,18 +114,24 @@ int serve(std::span<char*> args) {
       return kExitUsage;
     }
   }
+  if (!sutra::log::configure(log_format, log_level)) {
+    std::fprintf(stderr, "sutra: invalid --log-format or --log-level\n");
+    return kExitUsage;
+  }
+  // Startup: data dir + migrations, writer, node registry + executor, queue, recovery, triggers,
+  // retention, HTTP. Shutdown runs back up that list; destructors finish it (writer drains and
+  // checkpoints the WAL last).
   try {
-    // ponytail: API + scheduler; #41 adds the webhook router, crash recovery and shutdown order.
     sutra::storage::Database db{data_dir};
     sutra::storage::Writer writer{db.writer()};
     sutra::WorkerPool pool;
     sutra::Executor executor{pool, sutra::builtin_registry(), &writer};
     sutra::ExecutionQueue queue{executor, &writer, {}};
     const char* token = std::getenv("SUTRA_API_TOKEN");
-    sutra::server::Api api{db, writer, queue, token ? token : ""};
-    if (const auto n = api.recover())
-      std::fprintf(stderr, "sutra: %zu execution(s) interrupted by the last shutdown\n", n);
-    api.load_triggers();
+    std::optional<sutra::server::Api> api{std::in_place, db, writer, queue, token ? token : ""};
+    if (const auto n = api->recover())
+      sutra::log::warn("{} execution(s) interrupted by the last shutdown", n);
+    api->load_triggers();
 
     // Retention: at boot, then hourly.
     const auto env_num = [](const char* name, std::int64_t def) {
@@ -129,17 +151,22 @@ int serve(std::span<char*> args) {
         try {
           const auto now =
               std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
-          if (const auto n = api.prune(now, max_age, max_count))
-            std::fprintf(stderr, "sutra: pruned %zu execution(s)\n", n);
+          if (const auto n = api->prune(now, max_age, max_count))
+            sutra::log::info("pruned {} execution(s)", n);
         } catch (const std::exception& e) {
-          std::fprintf(stderr, "sutra: pruning failed: %s\n", e.what());
+          sutra::log::error("pruning failed: {}", e.what());
         }
       } while (!cv.wait_for(lock, stop, std::chrono::hours{1}, [] { return false; }) &&
                !stop.stop_requested());
     }};
-    opts.api = &api;
+    opts.api = &*api;
     opts.queue = &queue;
-    return sutra::server::run_server(opts);
+    const int code = sutra::server::run_server(opts);  // HTTP stopped
+    pruner = {};                                       // request_stop + join
+    api.reset();                                       // scheduler and webhook routes gone
+    if (const auto n = queue.drain(std::chrono::seconds{grace_s}))
+      sutra::log::warn("canceling {} execution(s) still running after {} s", n, grace_s);
+    return code;  // ~queue cancels them, ~writer drains and checkpoints
   } catch (const std::exception& e) {
     std::fprintf(stderr, "sutra: %s\n", e.what());
     return 1;

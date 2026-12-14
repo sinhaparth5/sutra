@@ -2,11 +2,11 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdio>
 #include <format>
 #include <stdexcept>
 #include <unordered_map>
 
+#include "core/log.hpp"
 #include "core/queue.hpp"
 #include "core/uuid.hpp"
 #include "storage/codec.hpp"
@@ -430,7 +430,7 @@ bool ExecutionQueue::submit(Workflow wf, ExecutionRequest& req, Done done) {
   }
   {
     std::lock_guard lock{mu_};
-    if (queued_.size() >= capacity_) return false;
+    if (draining_ || queued_.size() >= capacity_) return false;
     // Under the lock so the QUEUED insert is queued on the writer before any runner's RUNNING
     // upsert; it blocks at most the writer's enqueue timeout.
     if (writer_)
@@ -449,6 +449,15 @@ bool ExecutionQueue::submit(Workflow wf, ExecutionRequest& req, Done done) {
   }
   cv_.notify_one();
   return true;
+}
+
+std::size_t ExecutionQueue::drain(std::chrono::milliseconds grace) {
+  std::unique_lock lock{mu_};
+  draining_ = true;
+  for (auto& j : queued_) j.drop(*this, "INTERRUPTED", "shutdown");
+  queued_.clear();
+  cv_.wait_for(lock, grace, [&] { return running_.empty(); });  // runners notify as they finish
+  return running_.size();
 }
 
 bool ExecutionQueue::cancel(std::string_view id) {
@@ -513,7 +522,7 @@ void ExecutionQueue::loop(std::stop_token stop) {
     try {
       res = executor_.run(job.wf, std::move(job.req), cancel);
     } catch (const std::exception& e) {
-      std::fprintf(stderr, "sutra: execution %s: %s\n", id.c_str(), e.what());
+      log::error("execution {}: {}", id, e.what());
       finish_queued(id, "FAILED", e.what());  // threw before the RUNNING upsert
       res.error = e.what();
     }

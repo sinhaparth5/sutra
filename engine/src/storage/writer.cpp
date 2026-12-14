@@ -1,6 +1,6 @@
 #include "storage/writer.hpp"
 
-#include <cstdio>
+#include "core/log.hpp"
 
 namespace sutra::storage {
 namespace {
@@ -19,9 +19,9 @@ void finish(auto& op, std::exception_ptr e) {
     try {
       std::rethrow_exception(e);
     } catch (const std::exception& ex) {
-      std::fprintf(stderr, "sutra: write failed: %s\n", ex.what());
+      log::error("write failed: {}", ex.what());
     } catch (...) {
-      std::fprintf(stderr, "sutra: write failed\n");
+      log::error("write failed");
     }
   }
 }
@@ -84,7 +84,7 @@ void Writer::loop() {
   try {
     conn_.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   } catch (const Error& e) {
-    std::fprintf(stderr, "sutra: wal checkpoint failed: %s\n", e.what());
+    log::error("wal checkpoint failed: {}", e.what());
   }
 }
 

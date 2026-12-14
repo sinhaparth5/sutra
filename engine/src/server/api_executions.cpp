@@ -1,7 +1,6 @@
 // Executions: list, detail, node runs, cancel, delete.
 #include "server/api.hpp"
 
-#include <cstdio>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -146,7 +145,7 @@ std::size_t Api::recover() {
         c.query("UPDATE executions SET retry_of = ? WHERE id = ?").bind(of, id).run();
       });
     } catch (const std::exception& e) {
-      std::fprintf(stderr, "sutra: execution %s not retried: %s\n", o.id.c_str(), e.what());
+      log::warn("execution {} not retried: {}", o.id, e.what());
     }
   }
   return found.size();

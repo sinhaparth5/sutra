@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
@@ -44,6 +45,10 @@ class ExecutionQueue {
   bool submit(Workflow wf, ExecutionRequest& req, Done done = {});
   // Queued: dropped and marked CANCELED. Running: stop requested. False if neither.
   bool cancel(std::string_view id);
+  // Shutdown: later submits return false, queued jobs become INTERRUPTED (boot recovery retries
+  // them), and running ones get up to `grace` to finish. Returns how many are still running; the
+  // destructor cancels those.
+  std::size_t drain(std::chrono::milliseconds grace);
   bool active(std::string_view id) const;  // queued or running
   bool workflow_active(std::string_view workflow_id) const;
 
@@ -71,6 +76,7 @@ class ExecutionQueue {
   Executor& executor_;
   storage::Writer* writer_;
   std::size_t capacity_;
+  bool draining_ = false;  // under mu_
 
   mutable std::mutex mu_;
   std::condition_variable_any cv_;

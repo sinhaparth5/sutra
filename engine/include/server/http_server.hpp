@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -19,9 +20,11 @@ struct ServerOptions {
   Api* api = nullptr;                     // serves /api/v1; null = 404
   const ExecutionQueue* queue = nullptr;  // /readyz reports its depth; red when full
   std::size_t body_limit = 16u << 20;     // larger requests get 413
+  std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();  // logged
 };
 
-// Blocks until SIGINT/SIGTERM. Returns the process exit code.
+// Blocks until SIGINT/SIGTERM, then stops accepting and drops open connections. Returns the
+// process exit code.
 int run_server(const ServerOptions& opts);
 
 }  // namespace sutra::server

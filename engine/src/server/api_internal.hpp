@@ -12,6 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/log.hpp"
 #include "core/workflow.hpp"
 #include "scheduler/scheduler.hpp"
 #include "scheduler/webhooks.hpp"

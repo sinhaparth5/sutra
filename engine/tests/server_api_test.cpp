@@ -338,6 +338,32 @@ TEST_CASE("api: maxConcurrency holds runs in the queue", "[api][queue]") {
         "invalid_workflow");
 }
 
+TEST_CASE("queue: drain lets running executions finish within the grace", "[api][queue]") {
+  Server s{"", {.capacity = 8, .runners = 2}};
+  auto quick = sleeper("quick");
+  quick["nodes"][1]["parameters"]["args"] = {"0.3"};
+  const auto id = [&](const json& wf) -> std::string {
+    return s.call("POST", "/api/v1/workflows", {{"definition", wf}}).second["id"];
+  };
+  const auto run = [&](const std::string& wid) -> std::string {
+    return s.call("POST", "/api/v1/workflows/" + wid + "/run").second["executionId"];
+  };
+  const auto q = id(quick), slow = id(sleeper("slow"));
+  const auto a = run(q), b = run(slow);
+  s.wait_for(a, "RUNNING");
+  s.wait_for(b, "RUNNING");
+  const auto c = run(q);  // both runners busy: stays queued
+
+  const auto t0 = std::chrono::steady_clock::now();
+  CHECK(s.queue.drain(std::chrono::seconds{2}) == 1);  // a finished, b outlived the grace
+  CHECK(std::chrono::steady_clock::now() - t0 >= std::chrono::seconds{2});
+  CHECK(s.call("POST", "/api/v1/workflows/" + q + "/run").first == 429);  // closed to new runs
+  CHECK(s.finished(a)["status"] == "SUCCESS");
+  CHECK(s.finished(c)["status"] == "INTERRUPTED");
+  CHECK(s.queue.cancel(b));  // what ~ExecutionQueue does to the rest
+  CHECK(s.finished(b)["status"] == "CANCELED");
+}
+
 TEST_CASE("api: activating a scheduleTrigger workflow runs it on its cron", "[api][scheduler]") {
   Server s;
   const auto tick = [](std::string cron) {
