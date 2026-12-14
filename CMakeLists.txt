@@ -71,7 +71,7 @@ target_compile_definitions(sutra_tests PRIVATE SUTRA_FIXTURES_DIR="${CMAKE_SOURC
   SUTRA_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/examples" SUTRA_BIN="$<TARGET_FILE:sutra>")
 add_dependencies(sutra_tests sutra)  # the gate tests run the binary
 include(Catch)
-catch_discover_tests(sutra_tests)
+catch_discover_tests(sutra_tests ADD_TAGS_AS_LABELS)  # ctest -L gate-phase2
 
 # Storage boundary: SQLite is only called from engine/src/storage/.
 add_test(NAME no_raw_sqlite_outside_storage

@@ -91,7 +91,12 @@ JsError take_exception(JSContext* ctx) {
   Value exc{ctx, JS_GetException(ctx)};
   if (JS_IsUncatchableError(exc.v)) return JsTimeout{};  // our interrupt handler fired
   JsException e{.message = to_string(ctx, exc.v), .stack = {}, .line = 0};
-  if (e.message == "InternalError: out of memory" || near_limit(JS_GetRuntime(ctx)))
+  // A thrown null is how quickjs reports OOM when the error object itself cannot be allocated; by
+  // then the frame's locals may be freed and the heap no longer looks full.
+  // ponytail: a user's own `throw null` also reads as OOM; a counting JSMallocFunctions allocator
+  // with its own limit flag would tell them apart.
+  if (e.message == "InternalError: out of memory" || JS_IsNull(exc.v) ||
+      near_limit(JS_GetRuntime(ctx)))
     return JsOutOfMemory{};
   if (JS_IsError(exc.v)) {
     Value stack{ctx, JS_GetPropertyStr(ctx, exc.v, "stack")};
