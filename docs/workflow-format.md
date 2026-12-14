@@ -70,6 +70,31 @@ Fires the workflow while it is active. Give `cron` or `interval`:
 
 Across DST, a time skipped by the gap (02:30 on spring-forward) fires at the end of the gap; a time repeated by the overlap fires once, the first time, and the repeated hour does not fire again. The trigger emits one item `{"timestamp": "<fire time, UTC ISO-8601>"}`. When the execution queue is full the run is skipped and logged as `MISSED`.
 
+### `webhookTrigger` parameters
+
+Answers HTTP requests at `/webhook/<workflow id>/<path>` while the workflow is active, and at `/webhook-test/<workflow id>/<path>` for 120 s after `POST /api/v1/workflows/{id}/webhook-test` (mode `test`, saved definition, active or not).
+
+| Parameter | Type | Default | Notes |
+|---|---|---|---|
+| `path` | string | — (required) | Slug segments; `:name` captures one segment into `params`, e.g. `"users/:id"`. A static segment beats a `:param`. |
+| `method` | string or list | `"POST"` | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`. |
+| `responseMode` | `"immediately"` \| `"lastNode"` \| `"responseNode"` | `"immediately"` | `immediately`: 200 `{"executionId"}`. `lastNode`: the first item's json of the node that finished last. `responseNode`: what the first `respondToWebhook` to run says. Waiting replies time out with 504 after 5 min; a failed execution is 500 `execution_failed` with its `executionId`. |
+| `rawBody` | boolean | `false` | Keep the body as a string instead of parsing JSON / form bodies. |
+| `headerAuth` | `{name, value}` | — | The request header `name` must equal `value`, else 401. |
+| `hmac` | `{header, secret}` | — | The header must hold the hex HMAC-SHA256 of the raw body (`sha256=` prefix allowed), else 401. |
+
+The trigger emits one item `{headers, params, query, body}`: header names lower-case, `body` parsed when the `Content-Type` is JSON or `application/x-www-form-urlencoded`, otherwise a string (non-UTF-8 bytes become U+FFFD). No matching route is 404; a full execution queue is 503 with `Retry-After`. Two webhookTriggers in one workflow with the same path shape and an overlapping method make activation fail with 409.
+
+### `respondToWebhook` parameters
+
+| Parameter | Type | Default | Notes |
+|---|---|---|---|
+| `status` | integer | `200` | 100–599. |
+| `headers` | object | `{}` | Response headers; may set `Content-Type`. |
+| `body` | any | the first input item's json | A string is sent as `text/plain`, anything else as JSON. |
+
+Resolved against the first input item; the node passes its input through. The reply is sent when the execution finishes.
+
 ### Expressions
 
 Any string inside `parameters` may contain `{{ … }}` JavaScript, evaluated per input item in a QuickJS sandbox (no I/O, 32 MiB, 5 s per node run), in strict mode. Bindings are read-only and deep-frozen, so writing to them throws a `TypeError`:

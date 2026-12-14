@@ -3,6 +3,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <stop_token>
@@ -34,8 +35,13 @@ class ExecutionQueue {
   ExecutionQueue(const ExecutionQueue&) = delete;
   ExecutionQueue& operator=(const ExecutionQueue&) = delete;
 
+  // Called once with the result when the execution ends, from a runner thread (or the caller of
+  // cancel() / the destructor for a job that never ran: status CANCELED / INTERRUPTED).
+  using Done = std::move_only_function<void(const ExecutionResult&)>;
+
   // Mints req.info.id when empty. Throws storage::Backpressure if the writer is saturated.
-  bool submit(Workflow wf, ExecutionRequest& req);
+  // On false (queue full) `done` is dropped without a call.
+  bool submit(Workflow wf, ExecutionRequest& req, Done done = {});
   // Queued: dropped and marked CANCELED. Running: stop requested. False if neither.
   bool cancel(std::string_view id);
   bool active(std::string_view id) const;  // queued or running
@@ -50,6 +56,9 @@ class ExecutionQueue {
   struct Job {
     Workflow wf;
     ExecutionRequest req;
+    Done done;
+    // Marks a job that never ran and tells its waiter.
+    void drop(ExecutionQueue& q, const std::string& status, const std::string& error);
   };
   struct Run {
     std::string workflow_id;

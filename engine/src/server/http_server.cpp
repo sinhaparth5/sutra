@@ -4,6 +4,7 @@
 #include <boost/beast.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <csignal>
 #include <cstdio>
 #include <format>
@@ -28,6 +29,13 @@ using Response = http::response<http::string_body>;
 
 // Hashed build output dir; matches build.assetsDir in ui/vite.config.ts.
 constexpr std::string_view kStaticPrefix = "/_sutra/";
+// How long a webhook waits for its execution (responseMode lastNode / responseNode) before 504.
+// ponytail: fixed; make it a webhookTrigger parameter if workflows legitimately run longer.
+constexpr auto kWebhookWait = std::chrono::minutes{5};
+
+bool is_webhook(std::string_view path) {
+  return path.starts_with("/webhook/") || path.starts_with("/webhook-test/");
+}
 
 Response text(const Request& req, http::status status, std::string_view type, std::string body) {
   Response res{status, req.version()};
@@ -100,8 +108,10 @@ Response handle(const Request& req, const ServerOptions& opts) {
     if (!ready) res.set(http::field::retry_after, "1");
     return res;
   }
-  if (path.starts_with("/webhook"))
-    return text(req, http::status::not_found, "text/plain", "not found");
+  if (path.starts_with("/webhook"))  // no API, or not a /webhook/<id>/<path> shape
+    return text(
+        req, http::status::not_found, "application/json",
+        R"({"error":{"code":"not_found","message":"no webhook at this method and path","details":null}})");
 
   if (path == "/") path = "/index.html";
   const Asset* a = find_asset(path);
@@ -137,8 +147,58 @@ class Session : public std::enable_shared_from_this<Session> {
     }
     if (ec) return close();
     req_ = parser_->release();
-    auto res = std::make_shared<Response>(handle(req_, opts_));
+    std::string_view path = req_.target();
+    if (opts_.api && is_webhook(path.substr(0, path.find('?')))) return on_webhook();
+    send(std::make_shared<Response>(handle(req_, opts_)));
+  }
+
+  // The Api replies once, possibly from a runner thread: hop back onto this session's strand. A
+  // pending timer keeps the session alive meanwhile, so the reply callback only holds a weak_ptr
+  // and a session torn down with the io_context is never touched.
+  // ponytail: a reply racing the io_context's destruction can still post into it; #41 drains the
+  // queue before stopping the server.
+  void on_webhook() {
+    nlohmann::json headers = nlohmann::json::object();
+    for (const auto& f : req_) {  // ponytail: a repeated header keeps its last value
+      std::string name{f.name_string()};
+      std::ranges::transform(name, name.begin(), [](unsigned char c) { return std::tolower(c); });
+      headers[name] = std::string{f.value()};
+    }
+    replied_ = false;
+    wait_.expires_after(kWebhookWait);
+    wait_.async_wait([self = shared_from_this()](beast::error_code ec) {
+      if (!ec)
+        self->reply_webhook(
+            {.status = 504,
+             .content_type = "application/json",
+             .headers = {},
+             .body =
+                 R"({"error":{"code":"timeout","message":"workflow still running","details":null}})"});
+    });
+    opts_.api->webhook(
+        req_.method_string(), req_.target(), headers, req_.body(),
+        [weak = weak_from_this()](WebhookReply r) {
+          if (auto self = weak.lock())
+            asio::post(self->stream_.get_executor(),
+                       [self, r = std::move(r)]() mutable { self->reply_webhook(std::move(r)); });
+        });
+  }
+
+  void reply_webhook(WebhookReply r) {
+    if (replied_) return;
+    replied_ = true;
+    wait_.cancel();
+    auto res = std::make_shared<Response>(
+        text(req_, static_cast<http::status>(r.status), r.content_type, std::move(r.body)));
+    for (const auto& [k, v] : r.headers) res->set(k, v);
+    if (r.status == 503) res->set(http::field::retry_after, "1");
+    if (r.status == 504) res->keep_alive(false);  // the late reply must not answer a later request
+    send(std::move(res));
+  }
+
+  void send(std::shared_ptr<Response> res) {
     res->prepare_payload();
+    stream_.expires_after(std::chrono::seconds(30));  // the read's deadline may be long gone
     if (req_.method() == http::verb::head) {
       const auto len = res->body().size();
       res->body().clear();
@@ -157,6 +217,8 @@ class Session : public std::enable_shared_from_this<Session> {
   }
 
   beast::tcp_stream stream_;
+  asio::steady_timer wait_{stream_.get_executor()};
+  bool replied_ = false;
   const ServerOptions& opts_;
   beast::flat_buffer buf_;
   std::optional<http::request_parser<http::string_body>> parser_;

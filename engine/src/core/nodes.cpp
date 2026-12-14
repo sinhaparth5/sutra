@@ -206,6 +206,23 @@ bool condition_holds(const json& c) {
 
 Outputs manual_trigger(NodeContext&) { return {{"main", {Item{}}}}; }
 
+Outputs respond_to_webhook(NodeContext& ctx) {
+  const auto& in = main_input(ctx);
+  const Item first = in.empty() ? Item{} : in[0];
+  expr::Resolver r{ctx};
+  const auto p = r.resolve(ctx.parameters, first, 0);
+  const auto status = p.value("status", json(200));
+  if (!status.is_number_integer() || status.get<int>() < 100 || status.get<int>() > 599)
+    throw std::runtime_error("status must be an integer HTTP status (100-599)");
+  const auto headers = p.value("headers", json::object());
+  if (!headers.is_object()) throw std::runtime_error("headers must be an object");
+  Item res;
+  res.json = {{"status", status},
+              {"headers", headers},
+              {"body", p.contains("body") ? p["body"] : first.json}};
+  return {{"main", in}, {"response", {std::move(res)}}};
+}
+
 Outputs if_node(NodeContext& ctx) {
   Outputs out{{"true", {}}, {"false", {}}};
   const auto& in = main_input(ctx);

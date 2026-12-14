@@ -383,11 +383,17 @@ ExecutionQueue::ExecutionQueue(Executor& executor, storage::Writer* writer, Opti
 ExecutionQueue::~ExecutionQueue() {
   {
     std::lock_guard lock{mu_};
-    for (const auto& j : queued_) finish_queued(j.req.info.id, "INTERRUPTED", "shutdown");
+    for (auto& j : queued_) j.drop(*this, "INTERRUPTED", "shutdown");
     queued_.clear();
     for (auto& [_, r] : running_) r.stop.request_stop();
   }
   runners_.clear();  // request_stop + join; running executions end CANCELED
+}
+
+void ExecutionQueue::Job::drop(ExecutionQueue& q, const std::string& status,
+                               const std::string& error) {
+  q.finish_queued(req.info.id, status, error);
+  if (done) done({.id = req.info.id, .status = status, .error = error, .nodes = {}});
 }
 
 void ExecutionQueue::finish_queued(std::string id, std::string status, std::string error) {
@@ -404,7 +410,7 @@ void ExecutionQueue::finish_queued(std::string id, std::string status, std::stri
   }
 }
 
-bool ExecutionQueue::submit(Workflow wf, ExecutionRequest& req) {
+bool ExecutionQueue::submit(Workflow wf, ExecutionRequest& req, Done done) {
   if (req.info.id.empty()) req.info.id = uuid_v7();
   {
     std::lock_guard lock{mu_};
@@ -422,7 +428,7 @@ bool ExecutionQueue::submit(Workflow wf, ExecutionRequest& req) {
         else
           q.bind(id, wid, mode, at).run();
       });
-    queued_.push_back({std::move(wf), req});
+    queued_.push_back({std::move(wf), req, std::move(done)});
   }
   cv_.notify_one();
   return true;
@@ -436,7 +442,7 @@ bool ExecutionQueue::cancel(std::string_view id) {
   }
   const auto it = std::ranges::find(queued_, id, [](const Job& j) { return j.req.info.id; });
   if (it == queued_.end()) return false;
-  finish_queued(it->req.info.id, "CANCELED", "canceled");
+  it->drop(*this, "CANCELED", "canceled");
   queued_.erase(it);
   return true;
 }
@@ -486,11 +492,13 @@ void ExecutionQueue::loop(std::stop_token stop) {
     }
     const auto id = job.req.info.id;
     const auto wid = job.req.info.workflow_id;
+    ExecutionResult res{.id = id, .status = "FAILED", .error = "", .nodes = {}};
     try {
-      executor_.run(job.wf, std::move(job.req), cancel);
+      res = executor_.run(job.wf, std::move(job.req), cancel);
     } catch (const std::exception& e) {
       std::fprintf(stderr, "sutra: execution %s: %s\n", id.c_str(), e.what());
       finish_queued(id, "FAILED", e.what());  // threw before the RUNNING upsert
+      res.error = e.what();
     }
     {
       std::lock_guard lock{mu_};
@@ -498,6 +506,7 @@ void ExecutionQueue::loop(std::stop_token stop) {
       if (--per_flow_[wid] == 0) per_flow_.erase(wid);
     }
     cv_.notify_all();  // a maxConcurrency slot may have opened
+    if (job.done) job.done(res);
   }
 }
 

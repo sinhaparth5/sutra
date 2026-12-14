@@ -1,10 +1,15 @@
 #pragma once
 
+#include <functional>
+#include <map>
 #include <string>
 #include <string_view>
 
+#include <nlohmann/json.hpp>
+
 #include "core/queue.hpp"
 #include "scheduler/scheduler.hpp"
+#include "scheduler/webhooks.hpp"
 #include "storage/db.hpp"
 #include "storage/writer.hpp"
 
@@ -14,6 +19,14 @@ struct ApiResponse {
   unsigned status = 200;
   std::string body;  // JSON; empty for 204
 };
+
+struct WebhookReply {
+  unsigned status = 200;
+  std::string content_type = "application/json";
+  std::map<std::string, std::string> headers;  // set after content_type, so they can override it
+  std::string body;
+};
+using WebhookDone = std::function<void(WebhookReply)>;
 
 // REST API v1 (docs/api/openapi.yaml), transport-free so tests call it directly. Reads lease a
 // connection from the pool; writes go through the writer queue.
@@ -29,9 +42,16 @@ class Api {
   ApiResponse handle(std::string_view method, std::string_view target, std::string_view body,
                      std::string_view authorization = "");
 
-  // Boot: registers the scheduleTriggers of every active workflow, honouring missedRuns since
-  // each workflow's last cron run.
-  void load_schedules();
+  // /webhook/<workflow id>/<path> and /webhook-test/...: runs the matching webhookTrigger with
+  // {headers, params, query, body}. `done` gets exactly one reply: maybe before this returns,
+  // maybe later from a runner thread (responseMode lastNode / responseNode). headers: lower-case
+  // names to values.
+  void webhook(std::string_view method, std::string_view target, const nlohmann::json& headers,
+               std::string_view body, WebhookDone done);
+
+  // Boot: registers the scheduleTriggers (honouring missedRuns since each workflow's last cron
+  // run) and webhookTriggers of every active workflow.
+  void load_triggers();
 
  private:
   ApiResponse route(std::string_view method, std::string_view path, std::string_view query,
@@ -39,10 +59,15 @@ class Api {
   std::string start(const std::string& workflow_id, Workflow wf);  // returns the execution id
   void fire_cron(const std::string& workflow_id, const std::string& trigger_id);
 
+  // Registers (or with an empty list removes) the workflow's live webhook routes.
+  void set_webhooks(const std::string& workflow_id, const Workflow& wf,
+                    std::vector<std::pair<std::string, Webhook>> hooks);
+
   storage::Database& db_;
   storage::Writer& writer_;
   ExecutionQueue& queue_;
   std::string token_;
+  WebhookRouter router_;
   Scheduler scheduler_;  // last: its thread calls fire_cron, so it stops first
 };
 

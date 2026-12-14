@@ -117,7 +117,11 @@ paths:
     parameters: [{ $ref: "#/components/parameters/id" }]
     post:
       summary: Activate (the definition must validate); registers its triggers
-      description: A scheduleTrigger with bad parameters is a 400 `invalid_workflow` whose `details.path` names them.
+      description: >-
+        A scheduleTrigger or webhookTrigger with bad parameters is a 400 `invalid_workflow` whose
+        `details.path` names them. Two webhookTriggers answering the same method and path are a
+        409 `webhook_conflict`. Active webhookTriggers answer at `/webhook/{id}/{path}` (outside
+        /api/v1; see docs/workflow-format.md).
       operationId: activateWorkflow
       responses:
         "200":
@@ -125,6 +129,39 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Workflow" } } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /workflows/{id}/webhook-test:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      summary: Listen for test events for 120 s
+      description: >-
+        Registers the saved definition's webhookTriggers under `/webhook-test/{id}/{path}`, active
+        or not, for 120 s (calling again restarts the window). Events run with mode `test`.
+        400 `no_webhook` when the workflow has no enabled webhookTrigger.
+      operationId: listenWebhookTest
+      responses:
+        "200":
+          description: Listening
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expiresAt, webhooks]
+                properties:
+                  expiresAt: { type: string, format: date-time }
+                  webhooks:
+                    type: array
+                    items:
+                      type: object
+                      required: [triggerId, methods, path]
+                      properties:
+                        triggerId: { type: string }
+                        methods: { type: array, items: { type: string } }
+                        path: { type: string, description: "e.g. /webhook-test/{id}/users/:id" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
 
   /workflows/{id}/deactivate:
     parameters: [{ $ref: "#/components/parameters/id" }]

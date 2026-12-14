@@ -85,6 +85,25 @@ std::map<std::string_view, Native> natives() {
          {"interval", {{"type", "integer"}, {"minimum", 1}}},
          {"missedRuns", {{"enum", {"skip", "runOnce"}}}}},
         native<manual_trigger>}},
+      // Fired by the webhook router with the request as its item; run directly, a manual trigger.
+      // method: one name or a list (checked by parse_webhook).
+      {"webhookTrigger",
+       {{{"method", json::object()},
+         {"path", {{"type", "string"}, {"minLength", 1}}},
+         {"responseMode", {{"enum", {"immediately", "lastNode", "responseNode"}}}},
+         {"rawBody", {{"type", "boolean"}}},
+         {"headerAuth",
+          {{"type", "object"},
+           {"required", json::array({"name", "value"})},
+           {"properties", {{"name", {{"type", "string"}}}, {"value", {{"type", "string"}}}}}}},
+         {"hmac",
+          {{"type", "object"},
+           {"required", json::array({"header", "secret"})},
+           {"properties", {{"header", {{"type", "string"}}}, {"secret", {{"type", "string"}}}}}}}},
+        native<manual_trigger>}},
+      {"respondToWebhook",
+       {{{"status", json::object()}, {"headers", json::object()}, {"body", json::object()}},
+        native<respond_to_webhook>}},
       {"if", {group["properties"], native<if_node>}},
       {"switch",
        {{{"mode", {{"enum", {"rules", "expression"}}}},
@@ -183,8 +202,7 @@ const NodeRegistry& builtin_registry() {
     const auto impl = natives();
     NodeRegistry r;
     for (const auto& t : types) {
-      // ponytail: nodes without a runner yet (triggers, respondToWebhook) list only required
-      // keys; their issues fill them in.
+      // Nodes without native properties list only their required keys.
       nlohmann::json schema = {{"type", "object"}};
       const auto it = impl.find(t.type);
       if (it != impl.end() && !it->second.properties.empty())

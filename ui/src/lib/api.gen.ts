@@ -90,9 +90,31 @@ export interface paths {
     put?: never
     /**
      * Activate (the definition must validate); registers its triggers
-     * @description A scheduleTrigger with bad parameters is a 400 `invalid_workflow` whose `details.path` names them.
+     * @description A scheduleTrigger or webhookTrigger with bad parameters is a 400 `invalid_workflow` whose `details.path` names them. Two webhookTriggers answering the same method and path are a 409 `webhook_conflict`. Active webhookTriggers answer at `/webhook/{id}/{path}` (outside /api/v1; see docs/workflow-format.md).
      */
     post: operations['activateWorkflow']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/workflows/{id}/webhook-test': {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Listen for test events for 120 s
+     * @description Registers the saved definition's webhookTriggers under `/webhook-test/{id}/{path}`, active or not, for 120 s (calling again restarts the window). Events run with mode `test`. 400 `no_webhook` when the workflow has no enabled webhookTrigger.
+     */
+    post: operations['listenWebhookTest']
     delete?: never
     options?: never
     head?: never
@@ -609,6 +631,41 @@ export interface operations {
       }
       400: components['responses']['BadRequest']
       404: components['responses']['NotFound']
+      409: components['responses']['Conflict']
+    }
+  }
+  listenWebhookTest: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Listening */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** Format: date-time */
+            expiresAt: string
+            webhooks: {
+              triggerId: string
+              methods: string[]
+              /** @description e.g. /webhook-test/{id}/users/:id */
+              path: string
+            }[]
+          }
+        }
+      }
+      400: components['responses']['BadRequest']
+      404: components['responses']['NotFound']
+      409: components['responses']['Conflict']
     }
   }
   deactivateWorkflow: {

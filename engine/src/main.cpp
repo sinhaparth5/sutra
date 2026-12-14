@@ -102,7 +102,7 @@ int serve(std::span<char*> args) {
     sutra::ExecutionQueue queue{executor, &writer, {}};
     const char* token = std::getenv("SUTRA_API_TOKEN");
     sutra::server::Api api{db, writer, queue, token ? token : ""};
-    api.load_schedules();
+    api.load_triggers();
     opts.api = &api;
     opts.queue = &queue;
     return sutra::server::run_server(opts);

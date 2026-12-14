@@ -1,15 +1,19 @@
 #include "server/api.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <format>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
 
+#include <openssl/evp.h>
+#include <openssl/hmac.h>
 #include <nlohmann/json.hpp>
 
 #include "core/nodes.hpp"
@@ -75,6 +79,34 @@ std::vector<std::pair<std::string, Schedule>> schedules_of(const Workflow& wf) {
   return out;
 }
 
+// The workflow's enabled webhookTriggers, parsed: a bad one is a 400, two that would answer the
+// same request a 409.
+std::vector<std::pair<std::string, Webhook>> webhooks_of(const Workflow& wf) {
+  std::vector<std::pair<std::string, Webhook>> out;
+  std::vector<std::size_t> index;
+  for (std::size_t i = 0; i < wf.nodes.size(); ++i) {
+    const auto& n = wf.nodes[i];
+    if (n.type != "webhookTrigger" || n.disabled) continue;
+    try {
+      out.emplace_back(n.id, parse_webhook(n.parameters));
+    } catch (const std::invalid_argument& e) {
+      throw HttpError{400,
+                      "invalid_workflow",
+                      "\"" + n.name + "\": " + e.what(),
+                      {{"path", std::format("nodes[{}].parameters", i)}}};
+    }
+    for (std::size_t j = 0; j + 1 < out.size(); ++j)
+      if (webhooks_clash(out[j].second, out.back().second))
+        throw HttpError{409,
+                        "webhook_conflict",
+                        "\"" + n.name + "\" and \"" + wf.nodes[index[j]].name +
+                            "\" answer the same method and path",
+                        {{"path", std::format("nodes[{}].parameters.path", i)}}};
+    index.push_back(i);
+  }
+  return out;
+}
+
 bool same(std::string_view a, std::string_view b) {  // constant time for equal lengths
   if (a.size() != b.size()) return false;
   unsigned char d = 0;
@@ -114,6 +146,87 @@ std::int64_t limit_param(std::string_view query) {
   if (!s.empty() && std::from_chars(s.data(), s.data() + s.size(), n).ptr != s.data() + s.size())
     throw HttpError{400, "bad_request", "limit must be an integer"};
   return std::clamp<std::int64_t>(n, 1, 200);
+}
+
+// "a=1&b=x%20y" -> {"a": "1", "b": "x y"}. ponytail: a repeated key keeps its last value.
+json form(std::string_view s) {
+  json out = json::object();
+  while (!s.empty()) {
+    const auto amp = s.find('&');
+    const auto kv = s.substr(0, amp);
+    const auto eq = kv.find('=');
+    if (!kv.empty())
+      out[url_decode(kv.substr(0, eq))] = eq == kv.npos ? "" : url_decode(kv.substr(eq + 1));
+    s = amp == s.npos ? "" : s.substr(amp + 1);
+  }
+  return out;
+}
+
+std::string hmac_sha256_hex(std::string_view key, std::string_view data) {
+  unsigned char md[EVP_MAX_MD_SIZE];
+  unsigned len = 0;
+  HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
+       reinterpret_cast<const unsigned char*>(data.data()), data.size(), md, &len);
+  std::string out;
+  for (unsigned i = 0; i < len; ++i) out += std::format("{:02x}", md[i]);
+  return out;
+}
+
+WebhookReply webhook_error(unsigned status, std::string_view code, std::string_view message,
+                           json details = nullptr) {
+  return {
+      .status = status,
+      .content_type = "application/json",
+      .headers = {},
+      .body = json{{"error", {{"code", code}, {"message", message}, {"details", details}}}}.dump()};
+}
+
+// The reply for responseMode lastNode (first item of the node that finished last) or
+// responseNode (the first respondToWebhook to finish). Execution errors stay in the execution
+// log: the caller only learns its id.
+WebhookReply result_reply(const ExecutionResult& r, const std::string& mode) {
+  if (r.status != "SUCCESS")
+    return webhook_error(500, "execution_failed", "workflow execution did not succeed",
+                         {{"executionId", r.id}, {"status", r.status}});
+  const bool respond = mode == "responseNode";
+  const NodeRun* pick = nullptr;
+  for (const auto& [_, n] : r.nodes) {
+    if (n.status != "SUCCESS") continue;
+    if (respond) {
+      const auto it = n.outputs.find("response");
+      if (it != n.outputs.end() && !it->second.empty() && (!pick || n.finished < pick->finished))
+        pick = &n;
+    } else if (!pick || n.finished > pick->finished) {
+      pick = &n;
+    }
+  }
+  if (!respond) {
+    json body = json::object();
+    if (pick)
+      for (const auto& [_, items] : pick->outputs)
+        if (!items.empty()) {
+          body = items.front().json;
+          break;
+        }
+    return {.status = 200, .content_type = "application/json", .headers = {}, .body = body.dump()};
+  }
+  if (!pick)
+    return webhook_error(500, "no_response", "no respondToWebhook node ran",
+                         {{"executionId", r.id}});
+  const auto& j = pick->outputs.at("response").front().json;
+  WebhookReply out{.status = j["status"].get<unsigned>(),
+                   .content_type = "application/json",
+                   .headers = {},
+                   .body = ""};
+  for (const auto& [k, v] : j["headers"].items())
+    out.headers[k] = v.is_string() ? v.get<std::string>() : v.dump();
+  if (j["body"].is_string()) {
+    out.content_type = "text/plain; charset=utf-8";
+    out.body = j["body"].get<std::string>();
+  } else {
+    out.body = j["body"].dump();
+  }
+  return out;
 }
 
 json parse_body(std::string_view body) {
@@ -191,7 +304,7 @@ Api::Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, 
       token_(std::move(token)),
       scheduler_([this](const std::string& w, const std::string& t) { fire_cron(w, t); }) {}
 
-void Api::load_schedules() {
+void Api::load_triggers() {
   auto r = db_.read();
   auto s = r->query(
       "SELECT w.id, w.definition_json, COALESCE((SELECT MAX(started_at) FROM executions e "
@@ -200,12 +313,23 @@ void Api::load_schedules() {
   while (s.step()) {
     const std::string id{s.text(0)};
     try {
-      scheduler_.set(id, schedules_of(parse_workflow(s.text(1))),
-                     parse_iso(std::string{s.text(2)}));
+      const auto wf = parse_workflow(s.text(1));
+      set_webhooks(id, wf, webhooks_of(wf));
+      scheduler_.set(id, schedules_of(wf), parse_iso(std::string{s.text(2)}));
     } catch (const std::exception& e) {
       std::fprintf(stderr, "sutra: workflow %s not scheduled: %s\n", id.c_str(), e.what());
     }
   }
+}
+
+void Api::set_webhooks(const std::string& workflow_id, const Workflow& wf,
+                       std::vector<std::pair<std::string, Webhook>> hooks) {
+  router_.set(false, workflow_id,
+              hooks.empty() ? nullptr
+                            : std::make_shared<const WebhookRouter::Flow>(
+                                  WebhookRouter::Flow{.wf = std::make_shared<const Workflow>(wf),
+                                                      .hooks = std::move(hooks),
+                                                      .expires = WebhookRouter::Time::max()}));
 }
 
 void Api::fire_cron(const std::string& workflow_id, const std::string& trigger_id) {
@@ -337,6 +461,7 @@ ApiResponse Api::route(std::string_view method, std::string_view path, std::stri
     const auto wf = parse_definition(b);
     const auto def = serialize_workflow(wf);
     const auto schedules = schedules_of(wf);
+    auto hooks = webhooks_of(wf);
     bool active = false;
     std::int64_t current = 0;
     write(writer_, "workflow was changed by someone else", [&](storage::Connection& c) {
@@ -353,7 +478,10 @@ ApiResponse Api::route(std::string_view method, std::string_view path, std::stri
           .run();
       return 0u;
     });
-    if (active) scheduler_.set(seg[1], schedules);
+    if (active) {
+      set_webhooks(seg[1], wf, std::move(hooks));
+      scheduler_.set(seg[1], schedules);
+    }
     return reply(get_workflow(seg[1]));
   }
 
@@ -368,18 +496,22 @@ ApiResponse Api::route(std::string_view method, std::string_view path, std::stri
       return 0u;
     });
     scheduler_.set(seg[1], {});
+    router_.set(false, seg[1], nullptr);
+    router_.set(true, seg[1], nullptr);
     return {204, ""};
   }
 
   if (is("POST", {"workflows", "*", "activate"}) || is("POST", {"workflows", "*", "deactivate"})) {
     const bool on = seg[2] == "activate";
     std::vector<std::pair<std::string, Schedule>> schedules;
+    std::vector<std::pair<std::string, Webhook>> hooks;
+    Workflow wf;
     if (on) {
-      const auto wf = parse_workflow(get_workflow(seg[1])["definition"].dump());
+      wf = parse_workflow(get_workflow(seg[1])["definition"].dump());
       require_valid(wf);
       schedules = schedules_of(wf);
+      hooks = webhooks_of(wf);
     }
-    // #37: (un)register the workflow's webhook triggers here.
     write(writer_, "workflow", [&](storage::Connection& c) {
       auto s = c.query("SELECT 1 FROM workflows WHERE id = ?");
       s.bind(seg[1]);
@@ -389,8 +521,32 @@ ApiResponse Api::route(std::string_view method, std::string_view path, std::stri
           .run();
       return 0u;
     });
+    set_webhooks(seg[1], wf, std::move(hooks));
     scheduler_.set(seg[1], std::move(schedules));
     return reply(get_workflow(seg[1]));
+  }
+
+  // --- test listener: the saved definition's webhookTriggers answer under /webhook-test for 120 s
+  if (is("POST", {"workflows", "*", "webhook-test"})) {
+    auto wf = parse_workflow(get_workflow(seg[1])["definition"].dump());
+    require_valid(wf);
+    auto hooks = webhooks_of(wf);
+    if (hooks.empty()) throw HttpError{400, "no_webhook", "workflow has no enabled webhookTrigger"};
+    constexpr auto kListen = std::chrono::seconds{120};
+    json urls = json::array();
+    for (const auto& [tid, h] : hooks) {
+      std::string path = "/webhook-test/" + seg[1];
+      for (const auto& p : h.path) path += "/" + p;
+      urls.push_back({{"triggerId", tid}, {"methods", h.methods}, {"path", path}});
+    }
+    router_.set(true, seg[1],
+                std::make_shared<const WebhookRouter::Flow>(
+                    WebhookRouter::Flow{.wf = std::make_shared<const Workflow>(std::move(wf)),
+                                        .hooks = std::move(hooks),
+                                        .expires = router_.now() + kListen}));
+    const auto until =
+        std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now() + kListen);
+    return reply({{"expiresAt", iso(until)}, {"webhooks", std::move(urls)}});
   }
 
   if (is("POST", {"workflows", "*", "run"})) {
@@ -528,6 +684,87 @@ ApiResponse Api::route(std::string_view method, std::string_view path, std::stri
   }
 
   throw not_found("route");
+}
+
+void Api::webhook(std::string_view method, std::string_view target, const json& headers,
+                  std::string_view body, WebhookDone done) {
+  try {
+    const auto q = target.find('?');
+    const auto path = target.substr(0, q);
+    std::vector<std::string> seg;
+    for (std::size_t i = 1; i <= path.size();) {
+      const auto j = std::min(path.find('/', i), path.size());
+      if (j > i) seg.push_back(url_decode(path.substr(i, j - i)));
+      i = j + 1;
+    }
+    const auto m =
+        seg.size() < 3 || (seg[0] != "webhook" && seg[0] != "webhook-test")
+            ? std::nullopt
+            : router_.find(seg[0] == "webhook-test", seg[1], method, {seg.begin() + 2, seg.end()});
+    if (!m) return done(webhook_error(404, "not_found", "no webhook at this method and path"));
+    const bool test = seg[0] == "webhook-test";
+    const auto& [trigger_id, hook] = m->flow->hooks[m->hook];
+
+    const auto header = [&](const std::string& name) {
+      std::string n = name;
+      std::ranges::transform(n, n.begin(), [](unsigned char c) { return std::tolower(c); });
+      return headers.contains(n) ? headers[n].get<std::string>() : "";
+    };
+    if (!hook.auth_header.empty() && !same(header(hook.auth_header), hook.auth_value))
+      return done(webhook_error(401, "unauthorized", "missing or wrong webhook secret"));
+    if (!hook.hmac_header.empty()) {
+      auto sig = header(hook.hmac_header);
+      if (sig.starts_with("sha256=")) sig.erase(0, 7);
+      std::ranges::transform(sig, sig.begin(), [](unsigned char c) { return std::tolower(c); });
+      if (!same(sig, hmac_sha256_hex(hook.hmac_secret, body)))
+        return done(webhook_error(401, "unauthorized", "bad webhook signature"));
+    }
+
+    json parsed = std::string{body};
+    const auto type = header("content-type");
+    if (!hook.raw_body && type.find("json") != type.npos && !body.empty()) {
+      parsed = json::parse(body, nullptr, false);
+      if (parsed.is_discarded())
+        return done(webhook_error(400, "invalid_json", "request body is not valid JSON"));
+    } else if (!hook.raw_body && type.starts_with("application/x-www-form-urlencoded")) {
+      parsed = form(body);
+    }
+    Item item;
+    item.json = {{"headers", headers},
+                 {"params", m->params},
+                 {"query", form(q == target.npos ? "" : target.substr(q + 1))},
+                 {"body", std::move(parsed)}};
+    // ponytail: non-UTF-8 bytes (binary bodies) become U+FFFD; store them as BinaryRef when the
+    // binary store lands.
+    item.json = json::parse(item.json.dump(-1, ' ', false, json::error_handler_t::replace));
+
+    ExecutionRequest req{.info = {.id = "",
+                                  .workflow_id = seg[1],
+                                  .mode = test ? "test" : "webhook",
+                                  .workflow_name = ""},
+                         .start = trigger_id,
+                         .trigger_items = Items{std::move(item)},
+                         .pinned = {}};
+    const bool wait = hook.response_mode != "immediately";
+    ExecutionQueue::Done on_end;
+    if (wait)
+      on_end = [done, mode = hook.response_mode](const ExecutionResult& r) {
+        done(result_reply(r, mode));
+      };
+    if (!queue_.submit(*m->flow->wf, req, std::move(on_end)))
+      return done(webhook_error(503, "queue_full", "execution queue is full, retry later"));
+    if (!wait)
+      done({.status = 200,
+            .content_type = "application/json",
+            .headers = {},
+            .body = json{{"executionId", req.info.id}}.dump()});
+  } catch (const storage::Backpressure& e) {
+    done(webhook_error(503, "busy", e.what()));
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "sutra: webhook %.*s: %s\n", static_cast<int>(target.size()),
+                 target.data(), e.what());
+    done(webhook_error(500, "internal", e.what()));
+  }
 }
 
 std::string Api::start(const std::string& workflow_id, Workflow wf) {

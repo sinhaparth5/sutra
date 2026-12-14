@@ -2,11 +2,16 @@
 
 #include <chrono>
 #include <filesystem>
+#include <format>
+#include <future>
 #include <random>
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
+#include <openssl/evp.h>
+#include <openssl/hmac.h>
 #include <nlohmann/json.hpp>
 
 #include "core/node_types.hpp"
@@ -364,4 +369,144 @@ TEST_CASE("api: activating a scheduleTrigger workflow runs it on its cron", "[ap
 
   CHECK(s.call("POST", "/api/v1/workflows/" + id + "/deactivate").first == 200);
   CHECK(s.call("GET", "/api/v1/schedules").second["items"].empty());
+}
+
+namespace {
+
+// Calls api.webhook and waits for its one reply.
+std::pair<unsigned, json> hook(Server& s, std::string_view method, std::string_view target,
+                               std::string_view body = "", json headers = json::object()) {
+  std::promise<sutra::server::WebhookReply> p;
+  auto f = p.get_future();
+  s.api.webhook(method, target, headers, body,
+                [&p](sutra::server::WebhookReply r) { p.set_value(std::move(r)); });
+  REQUIRE(f.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+  auto r = f.get();
+  const auto j = json::parse(r.body, nullptr, false);
+  return {r.status, j.is_discarded() ? json(r.body) : j};
+}
+
+json webhook_flow(json trigger, std::vector<json> more_nodes = {}, std::vector<json> edges = {}) {
+  json nodes = json::array({{{"id", "w"},
+                             {"name", "Hook"},
+                             {"type", "webhookTrigger"},
+                             {"parameters", std::move(trigger)}}});
+  for (auto& n : more_nodes) nodes.push_back(std::move(n));
+  return {{"version", 1}, {"name", "hook"}, {"nodes", nodes}, {"edges", edges}};
+}
+
+}  // namespace
+
+TEST_CASE("api: webhookTrigger routes, response modes and auth", "[api][webhook]") {
+  Server s;
+  const auto create = [&](const json& def) -> std::string {
+    return s.call("POST", "/api/v1/workflows", {{"definition", def}}).second["id"];
+  };
+
+  CHECK(hook(s, "POST", "/webhook/nope/x").first == 404);
+  CHECK(code(hook(s, "POST", "/webhook/nope/x").second) == "not_found");
+
+  // Two triggers answering the same request: 409 at activation, stays inactive.
+  const auto dup =
+      create(webhook_flow({{"path", "a/:id"}},
+                          {{{"id", "w2"},
+                            {"name", "Hook 2"},
+                            {"type", "webhookTrigger"},
+                            {"parameters", {{"path", "a/:other"}, {"method", {"get", "post"}}}}}}));
+  auto [dup_st, dup_body] = s.call("POST", "/api/v1/workflows/" + dup + "/activate");
+  CHECK(dup_st == 409);
+  CHECK(code(dup_body) == "webhook_conflict");
+  CHECK(s.call("GET", "/api/v1/workflows/" + dup).second["active"] == false);
+  CHECK(s.call("POST", "/api/v1/workflows/" +
+                           create(webhook_flow({{"path", "x"}, {"method", "BREW"}})) + "/activate")
+            .first == 400);
+
+  // immediately: 200 {executionId}; the item carries headers, params, query and parsed body.
+  const auto id = create(webhook_flow({{"path", "users/:uid"}, {"method", "POST"}}));
+  CHECK(hook(s, "POST", "/webhook/" + id + "/users/7").first == 404);  // not active yet
+  REQUIRE(s.call("POST", "/api/v1/workflows/" + id + "/activate").first == 200);
+  auto [st, body] = hook(s, "POST", "/webhook/" + id + "/users/7?x=1&y=a%20b", R"({"n": 2})",
+                         {{"content-type", "application/json"}});
+  REQUIRE(st == 200);
+  const auto e = s.finished(body["executionId"]);
+  CHECK(e["status"] == "SUCCESS");
+  CHECK(e["mode"] == "webhook");
+  auto [nst, run] =
+      s.call("GET", "/api/v1/executions/" + body["executionId"].get<std::string>() + "/nodes/w");
+  REQUIRE(nst == 200);
+  const auto item = run["output"][0]["json"];
+  CHECK(item["params"] == json{{"uid", "7"}});
+  CHECK(item["query"] == json{{"x", "1"}, {"y", "a b"}});
+  CHECK(item["body"] == json{{"n", 2}});
+  CHECK(item["headers"]["content-type"] == "application/json");
+  CHECK(hook(s, "GET", "/webhook/" + id + "/users/7").first == 404);  // method not routed
+  CHECK(hook(s, "POST", "/webhook/" + id + "/users/7", "{", {{"content-type", "application/json"}})
+            .first == 400);
+  CHECK(hook(s, "POST", "/webhook/" + id + "/users/7", "a=1&b=2",
+             {{"content-type", "application/x-www-form-urlencoded"}})
+            .first == 200);
+
+  // responseNode: the respondToWebhook node shapes the reply; HMAC checked first.
+  const auto resp = create(webhook_flow({{"path", "r"},
+                                         {"responseMode", "responseNode"},
+                                         {"hmac", {{"header", "X-Sig"}, {"secret", "k"}}}},
+                                        {{{"id", "rr"},
+                                          {"name", "Reply"},
+                                          {"type", "respondToWebhook"},
+                                          {"parameters",
+                                           {{"status", 201},
+                                            {"headers", {{"X-Done", "yes"}}},
+                                            {"body", {{"got", "{{ $json.body.n }}"}}}}}}},
+                                        {{{"source", "w"}, {"target", "rr"}}}));
+  REQUIRE(s.call("POST", "/api/v1/workflows/" + resp + "/activate").first == 200);
+  const std::string payload = R"({"n":5})";
+  // HMAC-SHA256("k", payload), from `printf '{"n":5}' | openssl dgst -sha256 -hmac k`.
+  const std::string sig = "sha256=" + [&] {
+    unsigned char md[32];
+    unsigned len = 0;
+    HMAC(EVP_sha256(), "k", 1, reinterpret_cast<const unsigned char*>(payload.data()),
+         payload.size(), md, &len);
+    std::string hex;
+    for (unsigned i = 0; i < len; ++i) hex += std::format("{:02x}", md[i]);
+    return hex;
+  }();
+  CHECK(hook(s, "POST", "/webhook/" + resp + "/r", payload, {{"content-type", "application/json"}})
+            .first == 401);
+  auto [rst, rbody] = hook(s, "POST", "/webhook/" + resp + "/r", payload,
+                           {{"content-type", "application/json"}, {"x-sig", sig}});
+  CHECK(rst == 201);
+  CHECK(rbody == json{{"got", 5}});
+
+  // lastNode: first item of the node that finished last.
+  const auto last = create(
+      webhook_flow({{"path", "l"},
+                    {"method", "GET"},
+                    {"responseMode", "lastNode"},
+                    {"headerAuth", {{"name", "X-Token"}, {"value", "t0k"}}}},
+                   {{{"id", "c"},
+                     {"name", "Code"},
+                     {"type", "code"},
+                     {"parameters", {{"code", "return [{q: $input.first().json.query.a}]"}}}}},
+                   {{{"source", "w"}, {"target", "c"}}}));
+  REQUIRE(s.call("POST", "/api/v1/workflows/" + last + "/activate").first == 200);
+  CHECK(hook(s, "GET", "/webhook/" + last + "/l?a=1", "", {{"x-token", "nope"}}).first == 401);
+  auto [lst, lbody] = hook(s, "GET", "/webhook/" + last + "/l?a=hi", "", {{"x-token", "t0k"}});
+  CHECK(lst == 200);
+  CHECK(lbody == json{{"q", "hi"}});
+
+  // Deactivate drops the route; the test listener answers the saved definition under
+  // /webhook-test even while the workflow is inactive.
+  REQUIRE(s.call("POST", "/api/v1/workflows/" + last + "/deactivate").first == 200);
+  CHECK(hook(s, "GET", "/webhook/" + last + "/l", "", {{"x-token", "t0k"}}).first == 404);
+  CHECK(hook(s, "GET", "/webhook-test/" + last + "/l", "", {{"x-token", "t0k"}}).first == 404);
+  auto [tst, listen] = s.call("POST", "/api/v1/workflows/" + last + "/webhook-test");
+  REQUIRE(tst == 200);
+  CHECK(listen["webhooks"][0]["path"] == "/webhook-test/" + last + "/l");
+  CHECK(listen["webhooks"][0]["methods"] == json{"GET"});
+  auto [t2, tbody] = hook(s, "GET", "/webhook-test/" + last + "/l?a=t", "", {{"x-token", "t0k"}});
+  CHECK(t2 == 200);
+  CHECK(tbody == json{{"q", "t"}});
+  CHECK(s.call("POST", "/api/v1/workflows/" + id + "/webhook-test").first == 200);
+  CHECK(s.call("POST", "/api/v1/workflows/" + create(workflow("plain")) + "/webhook-test").first ==
+        400);
 }

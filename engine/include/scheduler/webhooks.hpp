@@ -1,0 +1,76 @@
+#pragma once
+
+#include <chrono>
+#include <cstddef>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <shared_mutex>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "core/workflow.hpp"
+
+namespace sutra {
+
+// A webhookTrigger's parameters (docs/workflow-format.md).
+struct Webhook {
+  std::vector<std::string> methods;      // upper case; default {"POST"}
+  std::vector<std::string> path;         // slug segments; ":name" captures one segment
+  std::string response_mode;             // immediately | lastNode | responseNode
+  bool raw_body = false;                 // body as a string, never parsed
+  std::string auth_header, auth_value;   // headerAuth: the header must equal the value
+  std::string hmac_header, hmac_secret;  // hmac: hex HMAC-SHA256 of the body, "sha256=" allowed
+};
+
+// Throws std::invalid_argument.
+Webhook parse_webhook(const nlohmann::json& params);
+
+// Same methods overlap and the same path shape ("users/:id" == "users/:x"): ambiguous.
+bool webhooks_clash(const Webhook& a, const Webhook& b);
+
+// Webhook routes by namespace (live /webhook, test /webhook-test) and workflow id. A lookup holds
+// the shared lock only to copy the workflow's routes pointer; set() swaps that pointer under the
+// exclusive lock, so toggling workflows never stalls requests.
+// ponytail: map by workflow id, then a linear match over that workflow's few triggers, instead
+// of a full radix tree; every path starts with the workflow id, so nothing else shares a level.
+class WebhookRouter {
+ public:
+  using Time = std::chrono::steady_clock::time_point;
+  using Clock = std::function<Time()>;
+
+  struct Flow {
+    std::shared_ptr<const Workflow> wf;
+    std::vector<std::pair<std::string, Webhook>> hooks;  // trigger node id, parameters
+    Time expires = Time::max();                          // test listeners: now + 120 s
+  };
+  struct Match {
+    std::shared_ptr<const Flow> flow;
+    std::size_t hook;       // index into flow->hooks
+    nlohmann::json params;  // ":name" captures
+  };
+
+  explicit WebhookRouter(Clock now = {});
+
+  // Replaces the workflow's routes in one namespace; null removes them.
+  // ponytail: expired test listeners stay until replaced; they are a few bytes each.
+  void set(bool test, const std::string& workflow_id, std::shared_ptr<const Flow> flow);
+
+  // The route for `method` and the slug segments; static segments beat ":params".
+  std::optional<Match> find(bool test, std::string_view workflow_id, std::string_view method,
+                            const std::vector<std::string>& path) const;
+
+  Time now() const { return now_(); }
+
+ private:
+  Clock now_;
+  mutable std::shared_mutex mu_;
+  std::map<std::string, std::shared_ptr<const Flow>, std::less<>> flows_[2];  // [test]
+};
+
+}  // namespace sutra
