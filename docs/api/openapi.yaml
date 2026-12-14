@@ -143,7 +143,7 @@ paths:
       operationId: runWorkflow
       responses:
         "202":
-          description: Started; poll `GET /executions/{id}`
+          description: Queued (status QUEUED, then RUNNING); poll `GET /executions/{id}`
           content:
             application/json:
               schema:
@@ -152,6 +152,10 @@ paths:
                 properties: { executionId: { type: string } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429":
+          description: "`queue_full`: the execution queue is at capacity; retry after `Retry-After` seconds"
+          headers: { Retry-After: { schema: { type: integer } } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /executions:
     get:
@@ -220,11 +224,11 @@ paths:
   /executions/{id}/cancel:
     parameters: [{ $ref: "#/components/parameters/id" }]
     post:
-      summary: Cancel a running execution
+      summary: Cancel a queued or running execution
       operationId: cancelExecution
       responses:
         "202":
-          description: Cancellation requested; the execution ends as CANCELED
+          description: Cancellation requested (queued ones are dropped); the execution ends as CANCELED
           content:
             application/json:
               schema:
@@ -280,7 +284,7 @@ components:
             code:
               type: string
               enum: [invalid_json, bad_request, invalid_workflow, unauthorized, not_found,
-                     version_conflict, running, not_running, payload_too_large, busy, internal]
+                     version_conflict, running, not_running, payload_too_large, busy, queue_full, internal]
             message: { type: string }
             details: {}
 
@@ -293,6 +297,7 @@ components:
         name: { type: string }
         nodes: { type: array, items: { $ref: "#/components/schemas/Node" } }
         edges: { type: array, items: { $ref: "#/components/schemas/Edge" } }
+        maxConcurrency: { type: integer, minimum: 0, description: "0 = unlimited" }
 
     Node:
       type: object

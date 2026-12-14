@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <unordered_map>
 
+#include "core/queue.hpp"
 #include "core/uuid.hpp"
 #include "storage/codec.hpp"
 #include "storage/writer.hpp"
@@ -327,7 +328,8 @@ ExecutionResult Executor::run(const Workflow& wf, ExecutionRequest req, std::sto
              at = now_iso()](storage::Connection& c) {
     auto q = c.query(
         "INSERT INTO executions(id, workflow_id, mode, status, started_at) VALUES (?, ?, ?, "
-        "'RUNNING', ?)");
+        "'RUNNING', ?) ON CONFLICT(id) DO UPDATE SET status = 'RUNNING', "
+        "started_at = excluded.started_at");  // the queue inserted it as QUEUED
     if (wid.empty())
       q.bind(id, nullptr, mode, at).run();
     else
@@ -366,6 +368,137 @@ ExecutionResult Executor::run(const Workflow& wf, ExecutionRequest req, std::sto
   result.error = r.error;
   r.emit("EXECUTION_FINISHED", "", {{"status", result.status}, {"error", result.error}});
   return result;
+}
+
+// --- ExecutionQueue -----------------------------------------------------------------------------
+
+ExecutionQueue::ExecutionQueue(Executor& executor, storage::Writer* writer, Options opts)
+    : executor_(executor), writer_(writer), capacity_(opts.capacity) {
+  auto n = opts.runners;
+  if (n == 0) n = std::max(4u, 2 * std::thread::hardware_concurrency());
+  for (std::size_t i = 0; i < n; ++i)
+    runners_.emplace_back([this](std::stop_token stop) { loop(stop); });
+}
+
+ExecutionQueue::~ExecutionQueue() {
+  {
+    std::lock_guard lock{mu_};
+    for (const auto& j : queued_) finish_queued(j.req.info.id, "INTERRUPTED", "shutdown");
+    queued_.clear();
+    for (auto& [_, r] : running_) r.stop.request_stop();
+  }
+  runners_.clear();  // request_stop + join; running executions end CANCELED
+}
+
+void ExecutionQueue::finish_queued(std::string id, std::string status, std::string error) {
+  if (!writer_) return;
+  try {
+    writer_->post([id = std::move(id), status = std::move(status), error = std::move(error),
+                   at = now_iso()](storage::Connection& c) {
+      c.query("UPDATE executions SET status = ?, finished_at = ?, error = ? WHERE id = ?")
+          .bind(status, at, error, id)
+          .run();
+    });
+  } catch (const storage::Backpressure&) {
+    // ponytail: row stays QUEUED; boot recovery (#39) sweeps it.
+  }
+}
+
+bool ExecutionQueue::submit(Workflow wf, ExecutionRequest& req) {
+  if (req.info.id.empty()) req.info.id = uuid_v7();
+  {
+    std::lock_guard lock{mu_};
+    if (queued_.size() >= capacity_) return false;
+    // Under the lock so the QUEUED insert is queued on the writer before any runner's RUNNING
+    // upsert; it blocks at most the writer's enqueue timeout.
+    if (writer_)
+      writer_->post([id = req.info.id, wid = req.info.workflow_id, mode = req.info.mode,
+                     at = now_iso()](storage::Connection& c) {
+        auto q = c.query(
+            "INSERT INTO executions(id, workflow_id, mode, status, started_at) VALUES (?, ?, ?, "
+            "'QUEUED', ?)");
+        if (wid.empty())
+          q.bind(id, nullptr, mode, at).run();
+        else
+          q.bind(id, wid, mode, at).run();
+      });
+    queued_.push_back({std::move(wf), req});
+  }
+  cv_.notify_one();
+  return true;
+}
+
+bool ExecutionQueue::cancel(std::string_view id) {
+  std::lock_guard lock{mu_};
+  if (const auto it = running_.find(id); it != running_.end()) {
+    it->second.stop.request_stop();
+    return true;
+  }
+  const auto it = std::ranges::find(queued_, id, [](const Job& j) { return j.req.info.id; });
+  if (it == queued_.end()) return false;
+  finish_queued(it->req.info.id, "CANCELED", "canceled");
+  queued_.erase(it);
+  return true;
+}
+
+bool ExecutionQueue::active(std::string_view id) const {
+  std::lock_guard lock{mu_};
+  return running_.contains(id) ||
+         std::ranges::any_of(queued_, [&](const Job& j) { return j.req.info.id == id; });
+}
+
+bool ExecutionQueue::workflow_active(std::string_view workflow_id) const {
+  std::lock_guard lock{mu_};
+  return per_flow_.contains(workflow_id) || std::ranges::any_of(queued_, [&](const Job& j) {
+           return j.req.info.workflow_id == workflow_id;
+         });
+}
+
+ExecutionQueue::Stats ExecutionQueue::stats() const {
+  std::lock_guard lock{mu_};
+  return {queued_.size(), capacity_, running_.size()};
+}
+
+void ExecutionQueue::loop(std::stop_token stop) {
+  for (;;) {
+    Job job;
+    std::stop_token cancel;
+    {
+      std::unique_lock lock{mu_};
+      // Oldest job whose workflow is below its maxConcurrency.
+      // ponytail: linear scan of the queue per pick; fine at 1024, index by workflow if not.
+      auto it = queued_.end();
+      cv_.wait(lock, stop, [&] {
+        it = std::ranges::find_if(queued_, [&](const Job& j) {
+          if (j.wf.max_concurrency <= 0) return true;
+          const auto f = per_flow_.find(j.req.info.workflow_id);
+          return f == per_flow_.end() || f->second < static_cast<std::size_t>(j.wf.max_concurrency);
+        });
+        return it != queued_.end();
+      });
+      if (stop.stop_requested()) return;
+      job = std::move(*it);
+      queued_.erase(it);
+      auto& r = running_[job.req.info.id];
+      r.workflow_id = job.req.info.workflow_id;
+      cancel = r.stop.get_token();
+      ++per_flow_[r.workflow_id];
+    }
+    const auto id = job.req.info.id;
+    const auto wid = job.req.info.workflow_id;
+    try {
+      executor_.run(job.wf, std::move(job.req), cancel);
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "sutra: execution %s: %s\n", id.c_str(), e.what());
+      finish_queued(id, "FAILED", e.what());  // threw before the RUNNING upsert
+    }
+    {
+      std::lock_guard lock{mu_};
+      running_.erase(id);
+      if (--per_flow_[wid] == 0) per_flow_.erase(wid);
+    }
+    cv_.notify_all();  // a maxConcurrency slot may have opened
+  }
 }
 
 }  // namespace sutra

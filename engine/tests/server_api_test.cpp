@@ -9,7 +9,8 @@
 
 #include <nlohmann/json.hpp>
 
-#include "core/executor.hpp"
+#include "core/node_types.hpp"
+#include "core/queue.hpp"
 #include "server/api.hpp"
 #include "storage/db.hpp"
 #include "storage/writer.hpp"
@@ -25,8 +26,11 @@ struct Server {
   sutra::storage::Database db{dir};
   sutra::storage::Writer writer{db.writer()};
   sutra::WorkerPool pool{2};
+  sutra::Executor executor{pool, sutra::builtin_registry(), &writer};
+  sutra::ExecutionQueue queue;
   sutra::server::Api api;
-  explicit Server(std::string token = "") : api{db, writer, pool, std::move(token)} {}
+  explicit Server(std::string token = "", sutra::ExecutionQueue::Options q = {})
+      : queue{executor, &writer, q}, api{db, writer, queue, std::move(token)} {}
   ~Server() {
     // Members are destroyed after this body; remove the directory last.
     std::error_code ec;
@@ -39,11 +43,22 @@ struct Server {
     return {r.status, r.body.empty() ? json() : json::parse(r.body)};
   }
 
-  // Polls until the execution exists and has left RUNNING.
+  // Polls until the execution exists and has a status other than QUEUED/RUNNING (or `want`).
+  json wait_for(const std::string& id, std::string_view want) {
+    for (int i = 0; i < 500; ++i) {
+      auto [st, e] = call("GET", "/api/v1/executions/" + id);
+      if (st == 200 && e["status"] == want) return e;
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    FAIL("execution " << id << " never reached " << want);
+    return {};
+  }
+
+  // Polls until the execution exists and has left QUEUED/RUNNING.
   json finished(const std::string& id) {
     for (int i = 0; i < 500; ++i) {
       auto [st, e] = call("GET", "/api/v1/executions/" + id);
-      if (st == 200 && e["status"] != "RUNNING") return e;
+      if (st == 200 && e["status"] != "RUNNING" && e["status"] != "QUEUED") return e;
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     FAIL("execution " << id << " did not finish");
@@ -227,4 +242,79 @@ TEST_CASE("api: cancel a running execution", "[api]") {
   CHECK(code(s.call("DELETE", "/api/v1/workflows/" + wid).second) == "running");
   CHECK(s.call("POST", "/api/v1/executions/" + eid + "/cancel").first == 202);
   CHECK(s.finished(eid)["status"] == "CANCELED");
+}
+
+static json sleeper(std::string name, std::int64_t max_concurrency = 0) {
+  auto wf = workflow(std::move(name), {{"id", "s"},
+                                       {"name", "Sleep"},
+                                       {"type", "executeCommand"},
+                                       {"parameters", {{"command", "sleep"}, {"args", {"30"}}}}});
+  if (max_concurrency) wf["maxConcurrency"] = max_concurrency;
+  return wf;
+}
+
+TEST_CASE("api: full execution queue sheds load with 429", "[api][queue]") {
+  Server s{"", {.capacity = 16, .runners = 1}};
+  const std::string wid =
+      s.call("POST", "/api/v1/workflows", {{"definition", sleeper("flood")}}).second["id"];
+  const auto run = [&] { return s.call("POST", "/api/v1/workflows/" + wid + "/run"); };
+
+  const std::string first = run().second["executionId"];
+  s.wait_for(first, "RUNNING");  // the only runner is now busy
+
+  // Flood: exactly `capacity` more are accepted, the rest bounce without growing the queue.
+  std::vector<std::string> queued;
+  int rejected = 0;
+  for (int i = 0; i < 2000; ++i) {
+    auto [st, body] = run();
+    if (st == 202)
+      queued.push_back(body["executionId"]);
+    else if (st == 429 && code(body) == "queue_full")
+      ++rejected;
+  }
+  CHECK(queued.size() == 16);
+  CHECK(rejected == 2000 - 16);
+  CHECK(s.queue.stats().depth == 16);
+  CHECK(s.wait_for(queued[0], "QUEUED")["status"] == "QUEUED");
+
+  // Canceling a queued run frees its slot at once.
+  CHECK(s.call("POST", "/api/v1/executions/" + queued[0] + "/cancel").first == 202);
+  CHECK(s.finished(queued[0])["status"] == "CANCELED");
+  CHECK(s.queue.stats().depth == 15);
+  CHECK(run().first == 202);
+  CHECK(run().first == 429);
+
+  // Queued runs still block deleting their workflow.
+  CHECK(code(s.call("DELETE", "/api/v1/workflows/" + wid).second) == "running");
+
+  // Canceling the running one lets the next queued run start.
+  CHECK(s.call("POST", "/api/v1/executions/" + first + "/cancel").first == 202);
+  CHECK(s.finished(first)["status"] == "CANCELED");
+  s.wait_for(queued[1], "RUNNING");
+  // The rest are canceled (queued) or interrupted (shutdown) when `s` goes away.
+}
+
+TEST_CASE("api: maxConcurrency holds runs in the queue", "[api][queue]") {
+  Server s{"", {.capacity = 8, .runners = 4}};
+  const std::string wid =
+      s.call("POST", "/api/v1/workflows", {{"definition", sleeper("one at a time", 1)}})
+          .second["id"];
+  CHECK(s.call("GET", "/api/v1/workflows/" + wid).second["definition"]["maxConcurrency"] == 1);
+  const auto run = [&]() -> std::string {
+    return s.call("POST", "/api/v1/workflows/" + wid + "/run").second["executionId"];
+  };
+  const auto a = run(), b = run();
+  s.wait_for(a, "RUNNING");
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));  // free runners must not take b
+  CHECK(s.call("GET", "/api/v1/executions/" + b).second["status"] == "QUEUED");
+
+  CHECK(s.call("POST", "/api/v1/executions/" + a + "/cancel").first == 202);
+  s.wait_for(b, "RUNNING");
+  CHECK(s.call("POST", "/api/v1/executions/" + b + "/cancel").first == 202);
+  CHECK(s.finished(b)["status"] == "CANCELED");
+
+  auto bad = sleeper("bad");
+  bad["maxConcurrency"] = -1;
+  CHECK(code(s.call("POST", "/api/v1/workflows", {{"definition", bad}}).second) ==
+        "invalid_workflow");
 }

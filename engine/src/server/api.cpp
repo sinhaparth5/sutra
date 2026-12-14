@@ -6,7 +6,6 @@
 #include <cstdio>
 #include <format>
 #include <stdexcept>
-#include <thread>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -155,17 +154,8 @@ void write(storage::Writer& w, std::string_view what, auto f) {
 
 }  // namespace
 
-Api::Api(storage::Database& db, storage::Writer& writer, WorkerPool& pool, std::string token)
-    : db_(db),
-      writer_(writer),
-      executor_(pool, builtin_registry(), &writer),
-      token_(std::move(token)) {}
-
-Api::~Api() {
-  std::unique_lock lock{mu_};
-  for (auto& [id, r] : running_) r.stop.request_stop();
-  idle_.wait(lock, [&] { return running_.empty(); });
-}
+Api::Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, std::string token)
+    : db_(db), writer_(writer), queue_(queue), token_(std::move(token)) {}
 
 ApiResponse Api::handle(std::string_view method, std::string_view target, std::string_view body,
                         std::string_view authorization) {
@@ -292,11 +282,8 @@ ApiResponse Api::route(std::string_view method, std::string_view path, std::stri
   }
 
   if (is("DELETE", {"workflows", "*"})) {
-    {
-      std::lock_guard lock{mu_};
-      if (std::ranges::any_of(running_, [&](auto& r) { return r.second.workflow_id == seg[1]; }))
-        throw HttpError{409, "running", "workflow has running executions"};
-    }
+    if (queue_.workflow_active(seg[1]))
+      throw HttpError{409, "running", "workflow has queued or running executions"};
     write(writer_, "workflow", [&](storage::Connection& c) {
       auto s = c.query("SELECT 1 FROM workflows WHERE id = ?");
       s.bind(seg[1]);
@@ -398,23 +385,14 @@ ApiResponse Api::route(std::string_view method, std::string_view path, std::stri
   };
 
   if (is("POST", {"executions", "*", "cancel"})) {
-    {
-      std::lock_guard lock{mu_};
-      if (const auto it = running_.find(seg[1]); it != running_.end()) {
-        it->second.stop.request_stop();
-        return reply({{"id", seg[1]}, {"status", "canceling"}}, 202);
-      }
-    }
+    if (queue_.cancel(seg[1])) return reply({{"id", seg[1]}, {"status", "canceling"}}, 202);
     if (!exists(seg[1])) throw not_found("execution");
     throw HttpError{409, "not_running", "execution is not running"};
   }
 
   if (is("DELETE", {"executions", "*"})) {
-    {
-      std::lock_guard lock{mu_};
-      if (running_.contains(seg[1]))
-        throw HttpError{409, "running", "cancel the execution before deleting it"};
-    }
+    if (queue_.active(seg[1]))
+      throw HttpError{409, "running", "cancel the execution before deleting it"};
     write(writer_, "execution", [&](storage::Connection& c) {
       auto s = c.query("SELECT 1 FROM executions WHERE id = ?");
       s.bind(seg[1]);
@@ -433,32 +411,14 @@ std::string Api::start(const std::string& workflow_id, Workflow wf) {
     const auto* t = builtin_node_type(n.type);
     return t && t->trigger;
   });
-  // ponytail: one thread per manual run, unbounded; #35's execution queue adds admission control.
   ExecutionRequest req{
-      .info = {.id = uuid_v7(), .workflow_id = workflow_id, .mode = "manual", .workflow_name = ""},
+      .info = {.id = "", .workflow_id = workflow_id, .mode = "manual", .workflow_name = ""},
       .start = trigger->id,
       .trigger_items = Items{Item{}},
       .pinned = {}};
-  const auto id = req.info.id;
-  std::stop_token stop;
-  {
-    std::lock_guard lock{mu_};
-    auto& r = running_[id];
-    r.workflow_id = workflow_id;
-    stop = r.stop.get_token();
-  }
-  std::thread{[this, wf = std::move(wf), req = std::move(req), stop]() mutable {
-    const auto id = req.info.id;
-    try {
-      executor_.run(wf, std::move(req), stop);
-    } catch (const std::exception& e) {
-      std::fprintf(stderr, "sutra: execution %s: %s\n", id.c_str(), e.what());
-    }
-    std::lock_guard lock{mu_};
-    running_.erase(id);
-    idle_.notify_all();
-  }}.detach();
-  return id;
+  if (!queue_.submit(std::move(wf), req))
+    throw HttpError{429, "queue_full", "execution queue is full, retry later"};
+  return req.info.id;
 }
 
 }  // namespace sutra::server

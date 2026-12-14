@@ -6,11 +6,13 @@
 #include <algorithm>
 #include <csignal>
 #include <cstdio>
+#include <format>
 #include <memory>
 #include <optional>
 #include <thread>
 #include <vector>
 
+#include "core/queue.hpp"
 #include "server/api.hpp"
 #include "server/assets.hpp"
 
@@ -66,11 +68,12 @@ Response serve_asset(const Request& req, const Asset& a) {
   return res;
 }
 
-Response handle(const Request& req, Api* api) {
+Response handle(const Request& req, const ServerOptions& opts) {
   std::string_view path = req.target();
   path = path.substr(0, path.find('?'));
 
   if (path.starts_with("/api/")) {
+    Api* api = opts.api;
     if (!api)
       return text(req, http::status::not_found, "application/json",
                   R"({"error":{"code":"not_found","message":"no API","details":null}})");
@@ -79,12 +82,24 @@ Response handle(const Request& req, Api* api) {
     auto res =
         text(req, static_cast<http::status>(r.status), "application/json", std::move(r.body));
     if (r.status == 401) res.set(http::field::www_authenticate, "Bearer");
+    if (r.status == 429 || r.status == 503) res.set(http::field::retry_after, "1");
     return res;
   }
 
   if (req.method() != http::verb::get && req.method() != http::verb::head)
     return text(req, http::status::method_not_allowed, "text/plain", "method not allowed");
   if (path == "/healthz") return text(req, http::status::ok, "text/plain", "ok");
+  if (path == "/readyz") {
+    // ponytail: queue only; add writer saturation (design doc §Failure modes) when it is exposed.
+    const auto q = opts.queue ? opts.queue->stats() : ExecutionQueue::Stats{0, 1, 0};
+    const bool ready = q.depth < q.capacity;
+    auto res =
+        text(req, ready ? http::status::ok : http::status::service_unavailable, "application/json",
+             std::format(R"({{"ready":{},"queueDepth":{},"queueCapacity":{},"running":{}}})", ready,
+                         q.depth, q.capacity, q.running));
+    if (!ready) res.set(http::field::retry_after, "1");
+    return res;
+  }
   if (path.starts_with("/webhook"))
     return text(req, http::status::not_found, "text/plain", "not found");
 
@@ -122,7 +137,7 @@ class Session : public std::enable_shared_from_this<Session> {
     }
     if (ec) return close();
     req_ = parser_->release();
-    auto res = std::make_shared<Response>(handle(req_, opts_.api));
+    auto res = std::make_shared<Response>(handle(req_, opts_));
     res->prepare_payload();
     if (req_.method() == http::verb::head) {
       const auto len = res->body().size();

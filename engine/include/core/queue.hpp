@@ -1,0 +1,74 @@
+#pragma once
+
+#include <condition_variable>
+#include <cstddef>
+#include <deque>
+#include <map>
+#include <mutex>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include "core/executor.hpp"
+
+namespace sutra {
+
+// Bounded FIFO in front of the executor; every daemon run (API, cron, webhook) goes through it.
+// submit() writes a QUEUED row and returns false when the queue is full, so callers shed load
+// (API 429, webhook 503, cron MISSED) instead of growing memory. Runner threads pick the oldest job
+// whose workflow is below its maxConcurrency and run it (the executor flips the row to RUNNING).
+class ExecutionQueue {
+ public:
+  struct Options {
+    std::size_t capacity = 1024;  // queued jobs, not counting running ones
+    // ponytail: fixed runner count = max concurrent executions; each blocks a thread while its
+    // nodes run on the pool. Make it a setting if 2x cores is the wrong default.
+    std::size_t runners = 0;  // 0 = 2 x hardware threads (min 4)
+  };
+
+  ExecutionQueue(Executor& executor, storage::Writer* writer, Options opts);
+  // Queued jobs become INTERRUPTED, running ones are canceled and joined.
+  ~ExecutionQueue();
+  ExecutionQueue(const ExecutionQueue&) = delete;
+  ExecutionQueue& operator=(const ExecutionQueue&) = delete;
+
+  // Mints req.info.id when empty. Throws storage::Backpressure if the writer is saturated.
+  bool submit(Workflow wf, ExecutionRequest& req);
+  // Queued: dropped and marked CANCELED. Running: stop requested. False if neither.
+  bool cancel(std::string_view id);
+  bool active(std::string_view id) const;  // queued or running
+  bool workflow_active(std::string_view workflow_id) const;
+
+  struct Stats {
+    std::size_t depth, capacity, running;
+  };
+  Stats stats() const;
+
+ private:
+  struct Job {
+    Workflow wf;
+    ExecutionRequest req;
+  };
+  struct Run {
+    std::string workflow_id;
+    std::stop_source stop;
+  };
+
+  void loop(std::stop_token stop);
+  void finish_queued(std::string id, std::string status, std::string error);  // via the writer
+
+  Executor& executor_;
+  storage::Writer* writer_;
+  std::size_t capacity_;
+
+  mutable std::mutex mu_;
+  std::condition_variable_any cv_;
+  std::deque<Job> queued_;
+  std::map<std::string, Run, std::less<>> running_;           // by execution id
+  std::map<std::string, std::size_t, std::less<>> per_flow_;  // running count by workflow id
+  std::vector<std::jthread> runners_;                         // last: joined first
+};
+
+}  // namespace sutra

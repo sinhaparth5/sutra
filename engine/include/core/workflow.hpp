@@ -47,6 +47,7 @@ struct Workflow {
   std::string name;
   std::vector<Node> nodes;
   std::vector<Edge> edges;
+  std::int64_t max_concurrency = 0;  // runs of this workflow at once in the daemon; 0 = unlimited
 
   // ponytail: linear scans; workflows are tens of nodes. Index them if profiles say so.
   const Node* node(std::string_view id) const;

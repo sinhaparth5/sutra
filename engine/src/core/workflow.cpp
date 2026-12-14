@@ -170,6 +170,9 @@ Workflow parse_workflow(std::string_view text) {
   for (std::size_t i = 0; i < edges.size(); ++i)
     wf.edges.push_back(parse_edge(edges[i], idx("edges", i)));
 
+  wf.max_concurrency = o.num("maxConcurrency", 0);
+  if (wf.max_concurrency < 0) throw WorkflowError{"maxConcurrency", "must be >= 0"};
+
   o.done();
   return wf;
 }
@@ -196,10 +199,11 @@ std::string serialize_workflow(const Workflow& wf) {
                      {"sourcePort", e.source_port},
                      {"target", e.target},
                      {"targetPort", e.target_port}});
-  const json out = {{"version", Workflow::kFormatVersion},
-                    {"name", wf.name},
-                    {"nodes", std::move(nodes)},
-                    {"edges", std::move(edges)}};
+  json out = {{"version", Workflow::kFormatVersion},
+              {"name", wf.name},
+              {"nodes", std::move(nodes)},
+              {"edges", std::move(edges)}};
+  if (wf.max_concurrency) out["maxConcurrency"] = wf.max_concurrency;
   return out.dump(2) + "\n";
 }
 

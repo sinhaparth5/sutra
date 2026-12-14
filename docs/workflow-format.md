@@ -39,6 +39,7 @@ Full examples: [`engine/tests/fixtures/`](../engine/tests/fixtures/).
 | `name` | string | yes | Display name. |
 | `nodes` | array of [Node](#node) | yes | |
 | `edges` | array of [Edge](#edge) | yes | |
+| `maxConcurrency` | integer ≥ 0 | no | Runs of this workflow the daemon executes at once; more wait in the queue. `0` (default) = unlimited. Omitted when `0`. |
 
 ## Node
 

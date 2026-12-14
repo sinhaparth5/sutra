@@ -20,6 +20,7 @@
 
 #include "core/executor.hpp"
 #include "core/nodes.hpp"
+#include "core/queue.hpp"
 #include "core/validate.hpp"
 #include "server/api.hpp"
 #include "server/http_server.hpp"
@@ -97,9 +98,12 @@ int serve(std::span<char*> args) {
     sutra::storage::Database db{data_dir};
     sutra::storage::Writer writer{db.writer()};
     sutra::WorkerPool pool;
+    sutra::Executor executor{pool, sutra::builtin_registry(), &writer};
+    sutra::ExecutionQueue queue{executor, &writer, {}};
     const char* token = std::getenv("SUTRA_API_TOKEN");
-    sutra::server::Api api{db, writer, pool, token ? token : ""};
+    sutra::server::Api api{db, writer, queue, token ? token : ""};
     opts.api = &api;
+    opts.queue = &queue;
     return sutra::server::run_server(opts);
   } catch (const std::exception& e) {
     std::fprintf(stderr, "sutra: %s\n", e.what());
