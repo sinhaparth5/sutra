@@ -15,9 +15,10 @@ namespace sutra {
 // Native nodes. Each throws std::runtime_error on bad parameters; run_node turns that into a
 // NodeError.
 Outputs manual_trigger(NodeContext& ctx);  // one empty item
-// Passes its input through on "main" and puts {status, headers, body} (resolved against the first
-// input item; body defaults to that item's json) on the "response" port, which no edge can use:
-// the webhook handler reads it from the execution result (responseMode "responseNode").
+// Answers the waiting webhook caller through ctx.respond (only the first one in an execution
+// counts) and passes its input through on "main". The response {status, headers, body,
+// contentType}, resolved against the first input item, also goes on the "response" port, which no
+// edge can use, so the run log shows it. respondWith: firstItem | allItems | text | json (`body`).
 Outputs respond_to_webhook(NodeContext& ctx);
 Outputs if_node(NodeContext& ctx);  // items -> "true" / "false"
 // rules mode: first matching rule i -> "case_i"; expression mode: parameters.output -> "case_N".

@@ -220,7 +220,8 @@ struct Run {
                     req.info,
                     [this](std::string_view name) { return upstream(name); },
                     [&logs](std::string_view line) { (logs += line) += '\n'; },
-                    {}};
+                    {},
+                    req.respond};
     const bool test_mode = req.info.mode == "manual" || req.info.mode == "test";
     const auto pinned = test_mode ? req.pinned.find(node.id) : req.pinned.end();
 

@@ -42,6 +42,9 @@ struct NodeContext {
   std::function<const Outputs*(std::string_view name)> upstream;  // $node["name"]; null = not run
   std::function<void(std::string_view)> log;
   std::function<void(const nlohmann::json&)> emit;  // telemetry
+  // Answers the waiting webhook caller ({status, headers, body, contentType}); false when an
+  // earlier respondToWebhook already did. Empty outside responseMode "responseNode".
+  std::function<bool(const nlohmann::json&)> respond;
   // ponytail: credential accessor lands with the vault (#56).
 };
 

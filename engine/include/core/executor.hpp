@@ -47,6 +47,7 @@ struct ExecutionRequest {
   std::optional<Items> trigger_items;   // emitted by `start` instead of running it
   std::map<std::string, Items> pinned;  // node id -> items, used instead of running the node in
                                         // manual/test mode
+  std::function<bool(const nlohmann::json&)> respond;  // NodeContext::respond
 };
 
 struct NodeRun {

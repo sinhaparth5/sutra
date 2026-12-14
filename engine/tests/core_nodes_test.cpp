@@ -26,7 +26,8 @@ struct Fixture {
             .execution = {},
             .upstream = {},
             .log = {},
-            .emit = {}} {}
+            .emit = {},
+            .respond = {}} {}
 };
 
 std::vector<json> jsons(const Outputs& out, const std::string& port) {

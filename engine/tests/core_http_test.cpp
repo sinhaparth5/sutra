@@ -133,7 +133,8 @@ Outputs call(json params, Items in = {Item{}}, std::stop_token stop = {}) {
                   .execution = {},
                   .upstream = {},
                   .log = {},
-                  .emit = {}};
+                  .emit = {},
+                  .respond = {}};
   return http_request(ctx, stop);
 }
 

@@ -29,9 +29,10 @@ using Response = http::response<http::string_body>;
 
 // Hashed build output dir; matches build.assetsDir in ui/vite.config.ts.
 constexpr std::string_view kStaticPrefix = "/_sutra/";
-// How long a webhook waits for its execution (responseMode lastNode / responseNode) before 504.
+// How long a webhook waits for its response (responseMode lastNode / responseNode) before 504;
+// the execution itself runs on.
 // ponytail: fixed; make it a webhookTrigger parameter if workflows legitimately run longer.
-constexpr auto kWebhookWait = std::chrono::minutes{5};
+constexpr auto kWebhookWait = std::chrono::seconds{30};
 
 bool is_webhook(std::string_view path) {
   return path.starts_with("/webhook/") || path.starts_with("/webhook-test/");

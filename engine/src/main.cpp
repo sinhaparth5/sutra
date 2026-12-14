@@ -319,7 +319,8 @@ int run(std::span<char*> args) {
                      {.info = {.id = "", .workflow_id = "", .mode = "cli", .workflow_name = ""},
                       .start = trigger->id,
                       .trigger_items = std::move(items),
-                      .pinned = {}},
+                      .pinned = {},
+                      .respond = {}},
                      cancel.get_token());
     watcher.request_stop();
     watcher.join();

@@ -1,6 +1,7 @@
 #include "server/api.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <charconv>
 #include <chrono>
@@ -181,51 +182,34 @@ WebhookReply webhook_error(unsigned status, std::string_view code, std::string_v
       .body = json{{"error", {{"code", code}, {"message", message}, {"details", details}}}}.dump()};
 }
 
-// The reply for responseMode lastNode (first item of the node that finished last) or
-// responseNode (the first respondToWebhook to finish). Execution errors stay in the execution
-// log: the caller only learns its id.
-WebhookReply result_reply(const ExecutionResult& r, const std::string& mode) {
+// The reply when the execution ends without a respondToWebhook having answered: the first item
+// of the node that finished last (responseMode lastNode, and the responseNode fallback).
+// Execution errors stay in the execution log: the caller only learns its id.
+WebhookReply result_reply(const ExecutionResult& r) {
   if (r.status != "SUCCESS")
     return webhook_error(500, "execution_failed", "workflow execution did not succeed",
                          {{"executionId", r.id}, {"status", r.status}});
-  const bool respond = mode == "responseNode";
   const NodeRun* pick = nullptr;
-  for (const auto& [_, n] : r.nodes) {
-    if (n.status != "SUCCESS") continue;
-    if (respond) {
-      const auto it = n.outputs.find("response");
-      if (it != n.outputs.end() && !it->second.empty() && (!pick || n.finished < pick->finished))
-        pick = &n;
-    } else if (!pick || n.finished > pick->finished) {
-      pick = &n;
-    }
-  }
-  if (!respond) {
-    json body = json::object();
-    if (pick)
-      for (const auto& [_, items] : pick->outputs)
-        if (!items.empty()) {
-          body = items.front().json;
-          break;
-        }
-    return {.status = 200, .content_type = "application/json", .headers = {}, .body = body.dump()};
-  }
-  if (!pick)
-    return webhook_error(500, "no_response", "no respondToWebhook node ran",
-                         {{"executionId", r.id}});
-  const auto& j = pick->outputs.at("response").front().json;
+  for (const auto& [_, n] : r.nodes)
+    if (n.status == "SUCCESS" && (!pick || n.finished > pick->finished)) pick = &n;
+  json body = json::object();
+  if (pick)
+    for (const auto& [_, items] : pick->outputs)
+      if (!items.empty()) {
+        body = items.front().json;
+        break;
+      }
+  return {.status = 200, .content_type = "application/json", .headers = {}, .body = body.dump()};
+}
+
+// {status, headers, body, contentType} from respond_to_webhook -> the HTTP reply.
+WebhookReply response_reply(const json& j) {
   WebhookReply out{.status = j["status"].get<unsigned>(),
-                   .content_type = "application/json",
+                   .content_type = j["contentType"].get<std::string>(),
                    .headers = {},
-                   .body = ""};
+                   .body = j["body"].is_string() ? j["body"].get<std::string>() : j["body"].dump()};
   for (const auto& [k, v] : j["headers"].items())
     out.headers[k] = v.is_string() ? v.get<std::string>() : v.dump();
-  if (j["body"].is_string()) {
-    out.content_type = "text/plain; charset=utf-8";
-    out.body = j["body"].get<std::string>();
-  } else {
-    out.body = j["body"].dump();
-  }
   return out;
 }
 
@@ -345,7 +329,8 @@ void Api::fire_cron(const std::string& workflow_id, const std::string& trigger_i
         .info = {.id = "", .workflow_id = workflow_id, .mode = "cron", .workflow_name = ""},
         .start = trigger_id,
         .trigger_items = Items{std::move(tick)},
-        .pinned = {}};
+        .pinned = {},
+        .respond = {}};
     if (!queue_.submit(std::move(wf), req))
       std::fprintf(stderr, "sutra: cron %s MISSED: execution queue is full\n", workflow_id.c_str());
   } catch (const std::exception& e) {
@@ -744,13 +729,24 @@ void Api::webhook(std::string_view method, std::string_view target, const json& 
                                   .workflow_name = ""},
                          .start = trigger_id,
                          .trigger_items = Items{std::move(item)},
-                         .pinned = {}};
+                         .pinned = {},
+                         .respond = {}};
     const bool wait = hook.response_mode != "immediately";
     ExecutionQueue::Done on_end;
-    if (wait)
-      on_end = [done, mode = hook.response_mode](const ExecutionResult& r) {
-        done(result_reply(r, mode));
+    if (wait) {
+      // The first respondToWebhook answers at once and the execution runs on; the end of the
+      // execution answers only if none did.
+      auto answered = std::make_shared<std::atomic<bool>>(false);
+      if (hook.response_mode == "responseNode")
+        req.respond = [done, answered](const json& j) {
+          if (answered->exchange(true)) return false;
+          done(response_reply(j));
+          return true;
+        };
+      on_end = [done, answered](const ExecutionResult& r) {
+        if (!answered->exchange(true)) done(result_reply(r));
       };
+    }
     if (!queue_.submit(*m->flow->wf, req, std::move(on_end)))
       return done(webhook_error(503, "queue_full", "execution queue is full, retry later"));
     if (!wait)
@@ -776,7 +772,8 @@ std::string Api::start(const std::string& workflow_id, Workflow wf) {
       .info = {.id = "", .workflow_id = workflow_id, .mode = "manual", .workflow_name = ""},
       .start = trigger->id,
       .trigger_items = Items{Item{}},
-      .pinned = {}};
+      .pinned = {},
+      .respond = {}};
   if (!queue_.submit(std::move(wf), req))
     throw HttpError{429, "queue_full", "execution queue is full, retry later"};
   return req.info.id;

@@ -374,14 +374,19 @@ TEST_CASE("api: activating a scheduleTrigger workflow runs it on its cron", "[ap
 namespace {
 
 // Calls api.webhook and waits for its one reply.
+sutra::server::WebhookReply raw_hook(Server& s, std::string_view method, std::string_view target,
+                                     std::string_view body = "", json headers = json::object()) {
+  auto p = std::make_shared<std::promise<sutra::server::WebhookReply>>();
+  auto f = p->get_future();
+  s.api.webhook(method, target, headers, body,
+                [p](sutra::server::WebhookReply r) { p->set_value(std::move(r)); });
+  REQUIRE(f.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+  return f.get();
+}
+
 std::pair<unsigned, json> hook(Server& s, std::string_view method, std::string_view target,
                                std::string_view body = "", json headers = json::object()) {
-  std::promise<sutra::server::WebhookReply> p;
-  auto f = p.get_future();
-  s.api.webhook(method, target, headers, body,
-                [&p](sutra::server::WebhookReply r) { p.set_value(std::move(r)); });
-  REQUIRE(f.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
-  auto r = f.get();
+  auto r = raw_hook(s, method, target, body, std::move(headers));
   const auto j = json::parse(r.body, nullptr, false);
   return {r.status, j.is_discarded() ? json(r.body) : j};
 }
@@ -456,6 +461,7 @@ TEST_CASE("api: webhookTrigger routes, response modes and auth", "[api][webhook]
                                           {"parameters",
                                            {{"status", 201},
                                             {"headers", {{"X-Done", "yes"}}},
+                                            {"respondWith", "json"},
                                             {"body", {{"got", "{{ $json.body.n }}"}}}}}}},
                                         {{{"source", "w"}, {"target", "rr"}}}));
   REQUIRE(s.call("POST", "/api/v1/workflows/" + resp + "/activate").first == 200);
@@ -509,4 +515,83 @@ TEST_CASE("api: webhookTrigger routes, response modes and auth", "[api][webhook]
   CHECK(s.call("POST", "/api/v1/workflows/" + id + "/webhook-test").first == 200);
   CHECK(s.call("POST", "/api/v1/workflows/" + create(workflow("plain")) + "/webhook-test").first ==
         400);
+}
+
+TEST_CASE("api: respondToWebhook answers mid-execution, first one wins", "[api][webhook]") {
+  Server s;
+  const auto create = [&](const json& def) -> std::string {
+    return s.call("POST", "/api/v1/workflows", {{"definition", def}}).second["id"];
+  };
+  const auto reply = [](std::string id, int status, json more = json::object()) {
+    json p = {{"status", status}, {"headers", {{"X-Custom", "c1"}}}};
+    p.update(more);
+    return json{{"id", id}, {"name", id}, {"type", "respondToWebhook"}, {"parameters", p}};
+  };
+
+  // Webhook -> Code -> Respond(201) -> Respond(202, ignored) -> sleep 1 s.
+  const auto id = create(
+      webhook_flow({{"path", "r"}, {"responseMode", "responseNode"}},
+                   {{{"id", "c"},
+                     {"name", "Code"},
+                     {"type", "code"},
+                     {"parameters", {{"code", "return [{v: $input.first().json.body.n * 2}]"}}}},
+                    reply("r1", 201),
+                    reply("r2", 202, {{"respondWith", "text"}, {"body", "late"}}),
+                    {{"id", "z"},
+                     {"name", "Sleep"},
+                     {"type", "executeCommand"},
+                     {"parameters", {{"command", "sleep"}, {"args", {"1"}}}}}},
+                   {{{"source", "w"}, {"target", "c"}},
+                    {{"source", "c"}, {"target", "r1"}},
+                    {{"source", "r1"}, {"target", "r2"}},
+                    {{"source", "r2"}, {"target", "z"}}}));
+  REQUIRE(s.call("POST", "/api/v1/workflows/" + id + "/activate").first == 200);
+  const auto r = raw_hook(s, "POST", "/webhook/" + id + "/r", R"({"n":5})",
+                          {{"content-type", "application/json"}});
+  CHECK(r.status == 201);
+  CHECK(r.headers.at("X-Custom") == "c1");
+  CHECK(r.content_type == "application/json");
+  CHECK(json::parse(r.body) == json{{"v", 10}});
+  // Answered before the 1 s sleep finished: the execution has not ended yet.
+  json list;
+  for (int i = 0; i < 100 && list["items"].empty(); ++i) {
+    if (i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    list = s.call("GET", "/api/v1/executions?workflowId=" + id).second;
+  }
+  REQUIRE(list["items"].size() == 1);
+  CHECK(list["items"][0]["status"] != "SUCCESS");
+  CHECK(s.wait_for(list["items"][0]["id"], "SUCCESS")["status"] == "SUCCESS");
+
+  // allItems / text with contentType.
+  const auto all = create(webhook_flow({{"path", "a"}, {"responseMode", "responseNode"}},
+                                       {reply("r", 200,
+                                              {{"respondWith", "text"},
+                                               {"body", "hi {{ $json.query.x }}"},
+                                               {"contentType", "text/csv"}})},
+                                       {{{"source", "w"}, {"target", "r"}}}));
+  REQUIRE(s.call("POST", "/api/v1/workflows/" + all + "/activate").first == 200);
+  const auto t = raw_hook(s, "POST", "/webhook/" + all + "/a?x=yo");
+  CHECK(t.body == "hi yo");
+  CHECK(t.content_type == "text/csv");
+
+  // The respond node is never reached: lastNode fallback when the execution ends.
+  const auto miss =
+      create(webhook_flow({{"path", "m"}, {"responseMode", "responseNode"}},
+                          {{{"id", "f"},
+                            {"name", "If"},
+                            {"type", "if"},
+                            {"parameters",
+                             {{"conditions",
+                               {{{"left", "{{ $json.body.n }}"},
+                                 {"operator", "gt"},
+                                 {"right", 100},
+                                 {"type", "number"}}}}}}},
+                           reply("r", 201)},
+                          {{{"source", "w"}, {"target", "f"}},
+                           {{"source", "f"}, {"sourcePort", "true"}, {"target", "r"}}}));
+  REQUIRE(s.call("POST", "/api/v1/workflows/" + miss + "/activate").first == 200);
+  auto [mst, mbody] = hook(s, "POST", "/webhook/" + miss + "/m", R"({"n":5})",
+                           {{"content-type", "application/json"}});
+  CHECK(mst == 200);
+  CHECK(mbody["body"] == json{{"n", 5}});
 }

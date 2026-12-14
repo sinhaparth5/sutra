@@ -27,7 +27,8 @@ NodeContext context(const Node& node, std::vector<Items> inputs = {}, ExecutionI
           .execution = std::move(info),
           .upstream = std::move(upstream),
           .log = {},
-          .emit = {}};
+          .emit = {},
+          .respond = {}};
 }
 
 json resolve(const json& params, const json& item = json::object(), std::size_t index = 0) {
@@ -123,7 +124,8 @@ TEST_CASE("expression error becomes a node error, not a crash", "[expr]") {
                   .execution = {},
                   .upstream = {},
                   .log = {},
-                  .emit = {}};
+                  .emit = {},
+                  .respond = {}};
   struct Runner : NodeRunner {
     NodeResult run(NodeContext& c, std::stop_token) override { return set_fields(c); }
   } runner;

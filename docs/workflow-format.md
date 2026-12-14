@@ -78,7 +78,7 @@ Answers HTTP requests at `/webhook/<workflow id>/<path>` while the workflow is a
 |---|---|---|---|
 | `path` | string | — (required) | Slug segments; `:name` captures one segment into `params`, e.g. `"users/:id"`. A static segment beats a `:param`. |
 | `method` | string or list | `"POST"` | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`. |
-| `responseMode` | `"immediately"` \| `"lastNode"` \| `"responseNode"` | `"immediately"` | `immediately`: 200 `{"executionId"}`. `lastNode`: the first item's json of the node that finished last. `responseNode`: what the first `respondToWebhook` to run says. Waiting replies time out with 504 after 5 min; a failed execution is 500 `execution_failed` with its `executionId`. |
+| `responseMode` | `"immediately"` \| `"lastNode"` \| `"responseNode"` | `"immediately"` | `immediately`: 200 `{"executionId"}`. `lastNode`: the first item's json of the node that finished last. `responseNode`: what the first `respondToWebhook` to run says, sent as soon as it runs; if none runs, the `lastNode` reply once the execution ends. Waiting replies time out with 504 after 30 s (the execution keeps running); a failed execution is 500 `execution_failed` with its `executionId`. |
 | `rawBody` | boolean | `false` | Keep the body as a string instead of parsing JSON / form bodies. |
 | `headerAuth` | `{name, value}` | — | The request header `name` must equal `value`, else 401. |
 | `hmac` | `{header, secret}` | — | The header must hold the hex HMAC-SHA256 of the raw body (`sha256=` prefix allowed), else 401. |
@@ -90,10 +90,12 @@ The trigger emits one item `{headers, params, query, body}`: header names lower-
 | Parameter | Type | Default | Notes |
 |---|---|---|---|
 | `status` | integer | `200` | 100–599. |
-| `headers` | object | `{}` | Response headers; may set `Content-Type`. |
-| `body` | any | the first input item's json | A string is sent as `text/plain`, anything else as JSON. |
+| `headers` | object | `{}` | Response headers. |
+| `respondWith` | `"firstItem"` \| `"allItems"` \| `"text"` \| `"json"` | `"firstItem"` | `firstItem`: the first input item's json. `allItems`: an array of every input item's json. `text` / `json`: `body`. |
+| `body` | any | — | Used by `text` (a non-string is JSON-encoded) and `json`. |
+| `contentType` | string | `text/plain; charset=utf-8` for `text`, else `application/json` | |
 
-Resolved against the first input item; the node passes its input through. The reply is sent when the execution finishes.
+Resolved against the first input item; the node passes its input through. Only for `responseMode: "responseNode"`: the caller gets the reply as soon as the node runs while the execution continues. Only the first `respondToWebhook` in an execution answers; later ones log a warning and do nothing.
 
 ### Expressions
 

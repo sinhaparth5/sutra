@@ -216,10 +216,28 @@ Outputs respond_to_webhook(NodeContext& ctx) {
     throw std::runtime_error("status must be an integer HTTP status (100-599)");
   const auto headers = p.value("headers", json::object());
   if (!headers.is_object()) throw std::runtime_error("headers must be an object");
+  const auto with = p.value("respondWith", "firstItem");
+  json body;
+  if (with == "firstItem") {
+    body = first.json;
+  } else if (with == "allItems") {
+    body = json::array();
+    for (const auto& i : in) body.push_back(i.json);
+  } else if (with == "text") {
+    const auto b = p.value("body", json(""));
+    body = b.is_string() ? b : json(b.dump());
+  } else if (with == "json") {
+    body = p.value("body", json(nullptr));
+  } else {
+    throw std::runtime_error("respondWith must be firstItem, allItems, text or json");
+  }
+  const auto type = p.value(
+      "contentType", json(with == "text" ? "text/plain; charset=utf-8" : "application/json"));
+  if (!type.is_string()) throw std::runtime_error("contentType must be a string");
   Item res;
-  res.json = {{"status", status},
-              {"headers", headers},
-              {"body", p.contains("body") ? p["body"] : first.json}};
+  res.json = {{"status", status}, {"headers", headers}, {"body", body}, {"contentType", type}};
+  if (ctx.respond && !ctx.respond(res.json) && ctx.log)
+    ctx.log("warning: the webhook was already answered; this response is ignored");
   return {{"main", in}, {"response", {std::move(res)}}};
 }
 
