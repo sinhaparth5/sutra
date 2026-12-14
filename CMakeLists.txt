@@ -24,6 +24,7 @@ find_package(zstd CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(Catch2 3 CONFIG REQUIRED)
 find_package(qjs CONFIG REQUIRED)
+find_package(croncpp CONFIG REQUIRED)
 
 execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
                 OUTPUT_VARIABLE SUTRA_GIT_SHA OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
@@ -58,7 +59,8 @@ target_include_directories(sutra_core PUBLIC engine/include)
 target_compile_definitions(sutra_core PUBLIC
   SUTRA_VERSION="${PROJECT_VERSION}" SUTRA_GIT_SHA="${SUTRA_GIT_SHA}")
 target_link_libraries(sutra_core PUBLIC Boost::beast Boost::asio ZLIB::ZLIB unofficial::sqlite3::sqlite3
-  nlohmann_json::nlohmann_json PRIVATE zstd::libzstd CURL::libcurl OpenSSL::Crypto qjs sutra_warnings)
+  nlohmann_json::nlohmann_json PRIVATE zstd::libzstd CURL::libcurl OpenSSL::Crypto qjs croncpp::croncpp
+  sutra_warnings)
 
 add_executable(sutra engine/src/main.cpp)
 target_link_libraries(sutra PRIVATE sutra_core sutra_warnings)

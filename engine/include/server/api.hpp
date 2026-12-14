@@ -4,6 +4,7 @@
 #include <string_view>
 
 #include "core/queue.hpp"
+#include "scheduler/scheduler.hpp"
 #include "storage/db.hpp"
 #include "storage/writer.hpp"
 
@@ -28,15 +29,21 @@ class Api {
   ApiResponse handle(std::string_view method, std::string_view target, std::string_view body,
                      std::string_view authorization = "");
 
+  // Boot: registers the scheduleTriggers of every active workflow, honouring missedRuns since
+  // each workflow's last cron run.
+  void load_schedules();
+
  private:
   ApiResponse route(std::string_view method, std::string_view path, std::string_view query,
                     std::string_view body);
   std::string start(const std::string& workflow_id, Workflow wf);  // returns the execution id
+  void fire_cron(const std::string& workflow_id, const std::string& trigger_id);
 
   storage::Database& db_;
   storage::Writer& writer_;
   ExecutionQueue& queue_;
   std::string token_;
+  Scheduler scheduler_;  // last: its thread calls fire_cron, so it stops first
 };
 
 }  // namespace sutra::server

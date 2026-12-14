@@ -57,6 +57,19 @@ Full examples: [`engine/tests/fixtures/`](../engine/tests/fixtures/).
 | `timeoutMs` | integer ≥ 0 | `0` | Per-attempt timeout; `0` means none. |
 | `onError` | `"stop"` \| `"continue"` \| `"errorPort"` | `"stop"` | `stop` fails the execution; `continue` passes the input on; `errorPort` sends failed items out of the `error` port. |
 
+### `scheduleTrigger` parameters
+
+Fires the workflow while it is active. Give `cron` or `interval`:
+
+| Parameter | Type | Default | Notes |
+|---|---|---|---|
+| `cron` | string | — | 5 fields (`min hour dom mon dow`) or 6 (seconds first). Names (`MON-FRI`, `JAN`), ranges, lists and `*/n` steps. |
+| `timezone` | IANA name | `"UTC"` | Wall-clock zone for `cron`, e.g. `"Asia/Kolkata"`. |
+| `interval` | integer ≥ 1 | — | Seconds between runs, counted from activation; wins over `cron`. |
+| `missedRuns` | `"skip"` \| `"runOnce"` | `"skip"` | Slots missed while sutra was down: `runOnce` runs once at startup, however many were missed. |
+
+Across DST, a time skipped by the gap (02:30 on spring-forward) fires at the end of the gap; a time repeated by the overlap fires once, the first time, and the repeated hour does not fire again. The trigger emits one item `{"timestamp": "<fire time, UTC ISO-8601>"}`. When the execution queue is full the run is skipped and logged as `MISSED`.
+
 ### Expressions
 
 Any string inside `parameters` may contain `{{ … }}` JavaScript, evaluated per input item in a QuickJS sandbox (no I/O, 32 MiB, 5 s per node run), in strict mode. Bindings are read-only and deep-frozen, so writing to them throws a `TypeError`:

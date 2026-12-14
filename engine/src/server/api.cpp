@@ -5,6 +5,8 @@
 #include <chrono>
 #include <cstdio>
 #include <format>
+#include <map>
+#include <sstream>
 #include <stdexcept>
 #include <vector>
 
@@ -43,6 +45,34 @@ ApiResponse reply(const json& j, unsigned status = 200) { return {status, j.dump
 std::string now_iso() {
   return std::format(
       "{:%FT%TZ}", std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now()));
+}
+
+std::string iso(SysMs t) { return std::format("{:%FT%TZ}", t); }
+
+std::optional<SysMs> parse_iso(const std::string& s) {
+  std::istringstream in{s};
+  SysMs t;
+  in >> std::chrono::parse("%FT%TZ", t);
+  if (!in || in.peek() != std::char_traits<char>::eof()) return std::nullopt;
+  return t;
+}
+
+// The workflow's enabled scheduleTriggers, parsed; a bad one is a 400 naming its parameters.
+std::vector<std::pair<std::string, Schedule>> schedules_of(const Workflow& wf) {
+  std::vector<std::pair<std::string, Schedule>> out;
+  for (std::size_t i = 0; i < wf.nodes.size(); ++i) {
+    const auto& n = wf.nodes[i];
+    if (n.type != "scheduleTrigger" || n.disabled) continue;
+    try {
+      out.emplace_back(n.id, parse_schedule(n.parameters));
+    } catch (const std::invalid_argument& e) {
+      throw HttpError{400,
+                      "invalid_workflow",
+                      "\"" + n.name + "\": " + e.what(),
+                      {{"path", std::format("nodes[{}].parameters", i)}}};
+    }
+  }
+  return out;
 }
 
 bool same(std::string_view a, std::string_view b) {  // constant time for equal lengths
@@ -155,7 +185,49 @@ void write(storage::Writer& w, std::string_view what, auto f) {
 }  // namespace
 
 Api::Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, std::string token)
-    : db_(db), writer_(writer), queue_(queue), token_(std::move(token)) {}
+    : db_(db),
+      writer_(writer),
+      queue_(queue),
+      token_(std::move(token)),
+      scheduler_([this](const std::string& w, const std::string& t) { fire_cron(w, t); }) {}
+
+void Api::load_schedules() {
+  auto r = db_.read();
+  auto s = r->query(
+      "SELECT w.id, w.definition_json, COALESCE((SELECT MAX(started_at) FROM executions e "
+      "WHERE e.workflow_id = w.id AND e.mode = 'cron'), w.updated_at) FROM workflows w "
+      "WHERE w.active = 1");
+  while (s.step()) {
+    const std::string id{s.text(0)};
+    try {
+      scheduler_.set(id, schedules_of(parse_workflow(s.text(1))),
+                     parse_iso(std::string{s.text(2)}));
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "sutra: workflow %s not scheduled: %s\n", id.c_str(), e.what());
+    }
+  }
+}
+
+void Api::fire_cron(const std::string& workflow_id, const std::string& trigger_id) {
+  try {
+    auto r = db_.read();
+    auto s = r->query("SELECT definition_json FROM workflows WHERE id = ? AND active = 1");
+    s.bind(workflow_id);
+    if (!s.step()) return;  // deactivated or deleted while the fire was due
+    auto wf = parse_workflow(s.text(0));
+    Item tick;
+    tick.json = {{"timestamp", now_iso()}};
+    ExecutionRequest req{
+        .info = {.id = "", .workflow_id = workflow_id, .mode = "cron", .workflow_name = ""},
+        .start = trigger_id,
+        .trigger_items = Items{std::move(tick)},
+        .pinned = {}};
+    if (!queue_.submit(std::move(wf), req))
+      std::fprintf(stderr, "sutra: cron %s MISSED: execution queue is full\n", workflow_id.c_str());
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "sutra: cron %s MISSED: %s\n", workflow_id.c_str(), e.what());
+  }
+}
 
 ApiResponse Api::handle(std::string_view method, std::string_view target, std::string_view body,
                         std::string_view authorization) {
@@ -264,12 +336,15 @@ ApiResponse Api::route(std::string_view method, std::string_view path, std::stri
     const auto version = b["version"].get<std::int64_t>();
     const auto wf = parse_definition(b);
     const auto def = serialize_workflow(wf);
+    const auto schedules = schedules_of(wf);
+    bool active = false;
     std::int64_t current = 0;
     write(writer_, "workflow was changed by someone else", [&](storage::Connection& c) {
-      auto s = c.query("SELECT version FROM workflows WHERE id = ?");
+      auto s = c.query("SELECT version, active FROM workflows WHERE id = ?");
       s.bind(seg[1]);
       if (!s.step()) return 404u;
       current = s.int64(0);
+      active = s.int64(1) != 0;
       if (current != version) return 409u;
       c.query(
            "UPDATE workflows SET name = ?, definition_json = ?, version = version + 1, "
@@ -278,6 +353,7 @@ ApiResponse Api::route(std::string_view method, std::string_view path, std::stri
           .run();
       return 0u;
     });
+    if (active) scheduler_.set(seg[1], schedules);
     return reply(get_workflow(seg[1]));
   }
 
@@ -291,13 +367,19 @@ ApiResponse Api::route(std::string_view method, std::string_view path, std::stri
       c.query("DELETE FROM workflows WHERE id = ?").bind(seg[1]).run();
       return 0u;
     });
+    scheduler_.set(seg[1], {});
     return {204, ""};
   }
 
   if (is("POST", {"workflows", "*", "activate"}) || is("POST", {"workflows", "*", "deactivate"})) {
     const bool on = seg[2] == "activate";
-    if (on) require_valid(parse_workflow(get_workflow(seg[1])["definition"].dump()));
-    // #36/#37: (un)register the workflow's cron and webhook triggers here.
+    std::vector<std::pair<std::string, Schedule>> schedules;
+    if (on) {
+      const auto wf = parse_workflow(get_workflow(seg[1])["definition"].dump());
+      require_valid(wf);
+      schedules = schedules_of(wf);
+    }
+    // #37: (un)register the workflow's webhook triggers here.
     write(writer_, "workflow", [&](storage::Connection& c) {
       auto s = c.query("SELECT 1 FROM workflows WHERE id = ?");
       s.bind(seg[1]);
@@ -307,6 +389,7 @@ ApiResponse Api::route(std::string_view method, std::string_view path, std::stri
           .run();
       return 0u;
     });
+    scheduler_.set(seg[1], std::move(schedules));
     return reply(get_workflow(seg[1]));
   }
 
@@ -314,6 +397,47 @@ ApiResponse Api::route(std::string_view method, std::string_view path, std::stri
     auto wf = parse_workflow(get_workflow(seg[1])["definition"].dump());
     require_valid(wf);
     return reply({{"executionId", start(seg[1], std::move(wf))}}, 202);
+  }
+
+  // --- schedules: per scheduled workflow, cron runs and projected fires in [from, to)
+  if (is("GET", {"schedules"})) {
+    const auto now =
+        std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
+    const auto time_param = [&](std::string_view name, SysMs fallback) {
+      const auto v = param(query, name);
+      if (v.empty()) return fallback;
+      const auto t = parse_iso(v);
+      if (!t)
+        throw HttpError{400, "bad_request", std::string{name} + " must be a UTC ISO-8601 time"};
+      return *t;
+    };
+    const auto from = time_param("from", now - std::chrono::hours{24});
+    const auto to = time_param("to", now + std::chrono::hours{24});
+    if (to <= from) throw HttpError{400, "bad_request", "to must be after from"};
+    // ponytail: 500 fires per trigger; an every-second cron over a week is 600k.
+    const auto upcoming = scheduler_.upcoming(from, to, 500);
+    auto r = db_.read();
+    std::map<std::string, json, std::less<>> runs;
+    auto s = r->query(std::string{kExecutionSelect} +
+                      "WHERE mode = 'cron' AND started_at >= ? AND started_at < ? "
+                      "ORDER BY started_at");
+    s.bind(iso(from), iso(to));
+    while (s.step()) runs[std::string{s.text(1)}].push_back(execution_row(s));
+    json items = json::array();
+    auto w = r->query("SELECT id, name FROM workflows WHERE active = 1 ORDER BY name, id");
+    while (w.step()) {
+      const auto it = upcoming.find(std::string{w.text(0)});
+      if (it == upcoming.end()) continue;
+      json next = json::array();
+      for (const auto& [at, tid] : it->second)
+        next.push_back({{"at", iso(at)}, {"triggerId", tid}});
+      const auto rr = runs.find(it->first);
+      items.push_back({{"workflowId", it->first},
+                       {"name", w.text(1)},
+                       {"runs", rr == runs.end() ? json::array() : rr->second},
+                       {"upcoming", std::move(next)}});
+    }
+    return reply({{"from", iso(from)}, {"to", iso(to)}, {"items", std::move(items)}});
   }
 
   // --- executions

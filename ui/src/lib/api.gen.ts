@@ -88,7 +88,10 @@ export interface paths {
     }
     get?: never
     put?: never
-    /** Activate (the definition must validate); registers its triggers */
+    /**
+     * Activate (the definition must validate); registers its triggers
+     * @description A scheduleTrigger with bad parameters is a 400 `invalid_workflow` whose `details.path` names them.
+     */
     post: operations['activateWorkflow']
     delete?: never
     options?: never
@@ -202,8 +205,28 @@ export interface paths {
     }
     get?: never
     put?: never
-    /** Cancel a running execution */
+    /** Cancel a queued or running execution */
     post: operations['cancelExecution']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/schedules': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Cron runs and projected fire times of every active scheduleTrigger workflow
+     * @description One item per active workflow with an enabled scheduleTrigger, sorted by name, even when nothing falls in the window. `upcoming` holds at most 500 fires per trigger.
+     */
+    get: operations['listSchedules']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -228,6 +251,7 @@ export interface components {
           | 'not_running'
           | 'payload_too_large'
           | 'busy'
+          | 'queue_full'
           | 'internal'
         message: string
         details: unknown
@@ -240,6 +264,8 @@ export interface components {
       name: string
       nodes: components['schemas']['Node'][]
       edges: components['schemas']['Edge'][]
+      /** @description 0 = unlimited */
+      maxConcurrency?: number
     }
     Node: {
       id: string
@@ -619,7 +645,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description Started; poll `GET /executions/{id}` */
+      /** @description Queued (status QUEUED, then RUNNING); poll `GET /executions/{id}` */
       202: {
         headers: {
           [name: string]: unknown
@@ -632,6 +658,16 @@ export interface operations {
       }
       400: components['responses']['BadRequest']
       404: components['responses']['NotFound']
+      /** @description `queue_full`: the execution queue is at capacity; retry after `Retry-After` seconds */
+      429: {
+        headers: {
+          'Retry-After'?: number
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
     }
   }
   listExecutions: {
@@ -746,7 +782,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description Cancellation requested; the execution ends as CANCELED */
+      /** @description Cancellation requested (queued ones are dropped); the execution ends as CANCELED */
       202: {
         headers: {
           [name: string]: unknown
@@ -761,6 +797,48 @@ export interface operations {
       }
       404: components['responses']['NotFound']
       409: components['responses']['Conflict']
+    }
+  }
+  listSchedules: {
+    parameters: {
+      query?: {
+        /** @description UTC, e.g. 2026-12-14T00:00:00Z. Default: now - 24h */
+        from?: string
+        /** @description Exclusive, after `from`. Default: now + 24h */
+        to?: string
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The schedule window */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** Format: date-time */
+            from: string
+            /** Format: date-time */
+            to: string
+            items: {
+              workflowId: string
+              name: string
+              /** @description Cron executions started in the window, oldest first */
+              runs: components['schemas']['Execution'][]
+              upcoming: {
+                /** Format: date-time */
+                at: string
+                triggerId: string
+              }[]
+            }[]
+          }
+        }
+      }
+      400: components['responses']['BadRequest']
     }
   }
 }

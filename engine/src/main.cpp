@@ -94,7 +94,7 @@ int serve(std::span<char*> args) {
     }
   }
   try {
-    // ponytail: API only; #41 adds the scheduler, webhook router and crash recovery.
+    // ponytail: API + scheduler; #41 adds the webhook router, crash recovery and shutdown order.
     sutra::storage::Database db{data_dir};
     sutra::storage::Writer writer{db.writer()};
     sutra::WorkerPool pool;
@@ -102,6 +102,7 @@ int serve(std::span<char*> args) {
     sutra::ExecutionQueue queue{executor, &writer, {}};
     const char* token = std::getenv("SUTRA_API_TOKEN");
     sutra::server::Api api{db, writer, queue, token ? token : ""};
+    api.load_schedules();
     opts.api = &api;
     opts.queue = &queue;
     return sutra::server::run_server(opts);

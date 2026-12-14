@@ -318,3 +318,50 @@ TEST_CASE("api: maxConcurrency holds runs in the queue", "[api][queue]") {
   CHECK(code(s.call("POST", "/api/v1/workflows", {{"definition", bad}}).second) ==
         "invalid_workflow");
 }
+
+TEST_CASE("api: activating a scheduleTrigger workflow runs it on its cron", "[api][scheduler]") {
+  Server s;
+  const auto tick = [](std::string cron) {
+    return json{{"version", 1},
+                {"name", "tick"},
+                {"nodes",
+                 {{{"id", "t"},
+                   {"name", "Tick"},
+                   {"type", "scheduleTrigger"},
+                   {"parameters", {{"cron", std::move(cron)}}}}}},
+                {"edges", json::array()}};
+  };
+  const std::string bad =
+      s.call("POST", "/api/v1/workflows", {{"definition", tick("nope")}}).second["id"];
+  auto [bad_st, bad_body] = s.call("POST", "/api/v1/workflows/" + bad + "/activate");
+  CHECK(bad_st == 400);
+  CHECK(code(bad_body) == "invalid_workflow");
+  CHECK(bad_body["error"]["details"]["path"] == "nodes[0].parameters");
+  CHECK(s.call("GET", "/api/v1/workflows/" + bad).second["active"] == false);
+
+  const std::string id =
+      s.call("POST", "/api/v1/workflows", {{"definition", tick("* * * * * *")}}).second["id"];
+  CHECK(s.call("POST", "/api/v1/workflows/" + id + "/activate").first == 200);
+  json item;
+  for (int i = 0; i < 300 && (item.is_null() || item["runs"].empty()); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    auto [st, sched] = s.call("GET", "/api/v1/schedules");
+    REQUIRE(st == 200);
+    REQUIRE(sched["items"].size() == 1);
+    item = sched["items"][0];
+  }
+  CHECK(item["workflowId"] == id);
+  CHECK(item["name"] == "tick");
+  REQUIRE(!item["runs"].empty());
+  CHECK(item["runs"][0]["mode"] == "cron");
+  CHECK(item["upcoming"].size() == 500);  // capped per trigger
+  CHECK(item["upcoming"][0]["triggerId"] == "t");
+
+  CHECK(
+      s.call("GET", "/api/v1/schedules?from=2026-01-01T00:00:00Z&to=2025-01-01T00:00:00Z").first ==
+      400);
+  CHECK(s.call("GET", "/api/v1/schedules?from=yesterday").first == 400);
+
+  CHECK(s.call("POST", "/api/v1/workflows/" + id + "/deactivate").first == 200);
+  CHECK(s.call("GET", "/api/v1/schedules").second["items"].empty());
+}

@@ -117,6 +117,7 @@ paths:
     parameters: [{ $ref: "#/components/parameters/id" }]
     post:
       summary: Activate (the definition must validate); registers its triggers
+      description: A scheduleTrigger with bad parameters is a 400 `invalid_workflow` whose `details.path` names them.
       operationId: activateWorkflow
       responses:
         "200":
@@ -239,6 +240,55 @@ paths:
                   status: { const: canceling }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+
+  /schedules:
+    get:
+      summary: Cron runs and projected fire times of every active scheduleTrigger workflow
+      description: >
+        One item per active workflow with an enabled scheduleTrigger, sorted by name, even when
+        nothing falls in the window. `upcoming` holds at most 500 fires per trigger.
+      operationId: listSchedules
+      parameters:
+        - name: from
+          in: query
+          description: "UTC, e.g. 2026-12-14T00:00:00Z. Default: now - 24h"
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: "Exclusive, after `from`. Default: now + 24h"
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: The schedule window
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, items]
+                properties:
+                  from: { type: string, format: date-time }
+                  to: { type: string, format: date-time }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [workflowId, name, runs, upcoming]
+                      properties:
+                        workflowId: { type: string }
+                        name: { type: string }
+                        runs:
+                          type: array
+                          description: Cron executions started in the window, oldest first
+                          items: { $ref: "#/components/schemas/Execution" }
+                        upcoming:
+                          type: array
+                          items:
+                            type: object
+                            required: [at, triggerId]
+                            properties:
+                              at: { type: string, format: date-time }
+                              triggerId: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
 
 components:
   securitySchemes:

@@ -78,6 +78,13 @@ std::map<std::string_view, Native> natives() {
   const json path = {{"type", "string"}, {"minLength", 1}};
   return {
       {"manualTrigger", {json::object(), native<manual_trigger>}},
+      // Fired by the scheduler with its trigger items; run directly it acts as a manual trigger.
+      {"scheduleTrigger",
+       {{{"cron", {{"type", "string"}}},
+         {"timezone", {{"type", "string"}}},
+         {"interval", {{"type", "integer"}, {"minimum", 1}}},
+         {"missedRuns", {{"enum", {"skip", "runOnce"}}}}},
+        native<manual_trigger>}},
       {"if", {group["properties"], native<if_node>}},
       {"switch",
        {{{"mode", {{"enum", {"rules", "expression"}}}},
