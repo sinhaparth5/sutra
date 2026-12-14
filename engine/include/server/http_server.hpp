@@ -1,14 +1,19 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
 namespace sutra::server {
 
+class Api;
+
 struct ServerOptions {
   std::string host = "127.0.0.1";
   std::uint16_t port = 8080;
-  unsigned threads = 0;  // 0 = std::thread::hardware_concurrency()
+  unsigned threads = 0;                // 0 = std::thread::hardware_concurrency()
+  Api* api = nullptr;                  // serves /api/v1; null = 404
+  std::size_t body_limit = 16u << 20;  // larger requests get 413
 };
 
 // Blocks until SIGINT/SIGTERM. Returns the process exit code.

@@ -21,6 +21,7 @@
 #include "core/executor.hpp"
 #include "core/nodes.hpp"
 #include "core/validate.hpp"
+#include "server/api.hpp"
 #include "server/http_server.hpp"
 #include "storage/db.hpp"
 #include "storage/writer.hpp"
@@ -92,8 +93,13 @@ int serve(std::span<char*> args) {
     }
   }
   try {
-    // ponytail: only creates/migrates the DB for now; the server takes it in #41.
-    const sutra::storage::Database db{data_dir};
+    // ponytail: API only; #41 adds the scheduler, webhook router and crash recovery.
+    sutra::storage::Database db{data_dir};
+    sutra::storage::Writer writer{db.writer()};
+    sutra::WorkerPool pool;
+    const char* token = std::getenv("SUTRA_API_TOKEN");
+    sutra::server::Api api{db, writer, pool, token ? token : ""};
+    opts.api = &api;
     return sutra::server::run_server(opts);
   } catch (const std::exception& e) {
     std::fprintf(stderr, "sutra: %s\n", e.what());
@@ -128,12 +134,7 @@ int validate(std::span<char*> args) {
   const bool ok = !sutra::has_errors(diags);
 
   if (json) {
-    nlohmann::json out = {{"valid", ok}, {"diagnostics", nlohmann::json::array()}};
-    for (const auto& d : diags)
-      out["diagnostics"].push_back(
-          {{"severity", d.severity == sutra::Diagnostic::Severity::Error ? "error" : "warning"},
-           {"path", d.path},
-           {"message", d.message}});
+    const nlohmann::json out = {{"valid", ok}, {"diagnostics", sutra::diagnostics_json(diags)}};
     std::printf("%s\n", out.dump(2).c_str());
   } else {
     for (const auto& d : diags)

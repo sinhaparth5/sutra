@@ -7,9 +7,11 @@
 #include <csignal>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <vector>
 
+#include "server/api.hpp"
 #include "server/assets.hpp"
 
 namespace sutra::server {
@@ -64,17 +66,27 @@ Response serve_asset(const Request& req, const Asset& a) {
   return res;
 }
 
-Response handle(const Request& req) {
-  if (req.method() != http::verb::get && req.method() != http::verb::head)
-    return text(req, http::status::method_not_allowed, "application/json",
-                R"({"error":"method_not_allowed"})");
-
+Response handle(const Request& req, Api* api) {
   std::string_view path = req.target();
   path = path.substr(0, path.find('?'));
 
+  if (path.starts_with("/api/")) {
+    if (!api)
+      return text(req, http::status::not_found, "application/json",
+                  R"({"error":{"code":"not_found","message":"no API","details":null}})");
+    auto r =
+        api->handle(req.method_string(), req.target(), req.body(), req[http::field::authorization]);
+    auto res =
+        text(req, static_cast<http::status>(r.status), "application/json", std::move(r.body));
+    if (r.status == 401) res.set(http::field::www_authenticate, "Bearer");
+    return res;
+  }
+
+  if (req.method() != http::verb::get && req.method() != http::verb::head)
+    return text(req, http::status::method_not_allowed, "text/plain", "method not allowed");
   if (path == "/healthz") return text(req, http::status::ok, "text/plain", "ok");
-  if (path.starts_with("/api/") || path.starts_with("/webhook"))
-    return text(req, http::status::not_found, "application/json", R"({"error":"not_found"})");
+  if (path.starts_with("/webhook"))
+    return text(req, http::status::not_found, "text/plain", "not found");
 
   if (path == "/") path = "/index.html";
   const Asset* a = find_asset(path);
@@ -85,19 +97,32 @@ Response handle(const Request& req) {
 
 class Session : public std::enable_shared_from_this<Session> {
  public:
-  explicit Session(tcp::socket socket) : stream_(std::move(socket)) {}
+  Session(tcp::socket socket, const ServerOptions& opts)
+      : stream_(std::move(socket)), opts_(opts) {}
 
   void read() {
-    req_ = {};
+    parser_.emplace();
+    parser_->body_limit(opts_.body_limit);
     stream_.expires_after(std::chrono::seconds(30));
-    http::async_read(stream_, buf_, req_,
+    http::async_read(stream_, buf_, *parser_,
                      beast::bind_front_handler(&Session::on_read, shared_from_this()));
   }
 
  private:
   void on_read(beast::error_code ec, std::size_t) {
+    if (ec == http::error::body_limit) {
+      auto res = std::make_shared<Response>(text(
+          parser_->get(), http::status::payload_too_large, "application/json",
+          R"({"error":{"code":"payload_too_large","message":"request body too large","details":null}})"));
+      res->keep_alive(false);  // the rest of the body is still on the wire
+      res->prepare_payload();
+      return http::async_write(
+          stream_, *res,
+          [self = shared_from_this(), res](beast::error_code, std::size_t) { self->close(); });
+    }
     if (ec) return close();
-    auto res = std::make_shared<Response>(handle(req_));
+    req_ = parser_->release();
+    auto res = std::make_shared<Response>(handle(req_, opts_.api));
     res->prepare_payload();
     if (req_.method() == http::verb::head) {
       const auto len = res->body().size();
@@ -117,14 +142,16 @@ class Session : public std::enable_shared_from_this<Session> {
   }
 
   beast::tcp_stream stream_;
+  const ServerOptions& opts_;
   beast::flat_buffer buf_;
+  std::optional<http::request_parser<http::string_body>> parser_;
   Request req_;
 };
 
-void accept(tcp::acceptor& acceptor, asio::io_context& ioc) {
+void accept(tcp::acceptor& acceptor, asio::io_context& ioc, const ServerOptions& opts) {
   acceptor.async_accept(asio::make_strand(ioc), [&](beast::error_code ec, tcp::socket socket) {
-    if (!ec) std::make_shared<Session>(std::move(socket))->read();
-    if (acceptor.is_open()) accept(acceptor, ioc);
+    if (!ec) std::make_shared<Session>(std::move(socket), opts)->read();
+    if (acceptor.is_open()) accept(acceptor, ioc, opts);
   });
 }
 
@@ -147,7 +174,7 @@ int run_server(const ServerOptions& opts) {
                  e.what());
     return 1;
   }
-  accept(acceptor, ioc);
+  accept(acceptor, ioc, opts);
 
   asio::signal_set signals{ioc, SIGINT, SIGTERM};
   signals.async_wait([&](beast::error_code, int) {

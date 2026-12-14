@@ -5,6 +5,8 @@
 #include <string_view>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include "core/node_types.hpp"
 #include "core/workflow.hpp"
 
@@ -29,5 +31,8 @@ std::vector<Diagnostic> validate_workflow(std::string_view json,
                                           const NodeTypeLookup& types = builtin_node_type);
 
 bool has_errors(const std::vector<Diagnostic>& diags);
+
+// [{severity: "error"|"warning", path, message}], as `sutra validate --json` and the API print.
+nlohmann::json diagnostics_json(const std::vector<Diagnostic>& diags);
 
 }  // namespace sutra

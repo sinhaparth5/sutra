@@ -170,4 +170,13 @@ bool has_errors(const std::vector<Diagnostic>& diags) {
                              [](auto& d) { return d.severity == Diagnostic::Severity::Error; });
 }
 
+nlohmann::json diagnostics_json(const std::vector<Diagnostic>& diags) {
+  auto out = nlohmann::json::array();
+  for (const auto& d : diags)
+    out.push_back({{"severity", d.severity == Diagnostic::Severity::Error ? "error" : "warning"},
+                   {"path", d.path},
+                   {"message", d.message}});
+  return out;
+}
+
 }  // namespace sutra

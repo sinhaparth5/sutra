@@ -1,0 +1,404 @@
+openapi: 3.1.0
+info:
+  title: sutra REST API
+  version: "1"
+  description: |
+    Management API served by `sutra serve` under `/api/v1`. JSON in and out; request bodies are
+    limited to 16 MB (413). Every error is `{"error": {"code", "message", "details"}}`.
+    When `SUTRA_API_TOKEN` is set, every request needs `Authorization: Bearer <token>` (401).
+    UI types: `pnpm -C ui gen:api` regenerates `ui/src/lib/api.gen.ts` from this file.
+servers:
+  - url: /api/v1
+security:
+  - bearer: []
+  - {}
+
+paths:
+  /node-types:
+    get:
+      summary: Node type catalog with each type's parameter JSON Schema
+      operationId: listNodeTypes
+      responses:
+        "200":
+          description: Sorted by type
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/NodeType" } }
+
+  /workflows:
+    get:
+      summary: List workflows, most recently updated first
+      operationId: listWorkflows
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - name: cursor
+          in: query
+          description: "`nextCursor` of the previous page (`<updatedAt>,<id>`)"
+          schema: { type: string }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/WorkflowSummary" } }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+    post:
+      summary: Create a workflow (inactive, version 1)
+      operationId: createWorkflow
+      requestBody: { $ref: "#/components/requestBodies/Definition" }
+      responses:
+        "201":
+          description: Created
+          content: { application/json: { schema: { $ref: "#/components/schemas/Workflow" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /workflows/validate:
+    post:
+      summary: Validate a definition without saving it
+      operationId: validateWorkflow
+      requestBody: { $ref: "#/components/requestBodies/Definition" }
+      responses:
+        "200":
+          description: Validation result (invalid workflows are still 200)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid, diagnostics]
+                properties:
+                  valid: { type: boolean }
+                  diagnostics: { type: array, items: { $ref: "#/components/schemas/Diagnostic" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /workflows/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      summary: Get a workflow with its definition
+      operationId: getWorkflow
+      responses:
+        "200":
+          description: The workflow
+          content: { application/json: { schema: { $ref: "#/components/schemas/Workflow" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      summary: Replace the definition (optimistic concurrency on `version`)
+      operationId: updateWorkflow
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, definition]
+              properties:
+                version: { type: integer, description: The version the edit was based on }
+                definition: { $ref: "#/components/schemas/Definition" }
+      responses:
+        "200":
+          description: Saved; `version` is incremented
+          content: { application/json: { schema: { $ref: "#/components/schemas/Workflow" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      summary: Delete a workflow and its executions
+      operationId: deleteWorkflow
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /workflows/{id}/activate:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      summary: Activate (the definition must validate); registers its triggers
+      operationId: activateWorkflow
+      responses:
+        "200":
+          description: Activated
+          content: { application/json: { schema: { $ref: "#/components/schemas/Workflow" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /workflows/{id}/deactivate:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      summary: Deactivate; unregisters its triggers
+      operationId: deactivateWorkflow
+      responses:
+        "200":
+          description: Deactivated
+          content: { application/json: { schema: { $ref: "#/components/schemas/Workflow" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /workflows/{id}/run:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      summary: Start a manual execution from the first trigger
+      operationId: runWorkflow
+      responses:
+        "202":
+          description: Started; poll `GET /executions/{id}`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [executionId]
+                properties: { executionId: { type: string } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /executions:
+    get:
+      summary: List executions, newest first
+      operationId: listExecutions
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - { name: workflowId, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/ExecutionStatus" } }
+        - name: cursor
+          in: query
+          description: "`nextCursor` of the previous page"
+          schema: { type: string }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Execution" } }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /executions/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      summary: Get an execution with its node runs (without item data)
+      operationId: getExecution
+      responses:
+        "200":
+          description: The execution
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Execution"
+                  - type: object
+                    required: [nodes]
+                    properties:
+                      nodes: { type: array, items: { $ref: "#/components/schemas/NodeRunSummary" } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      summary: Delete a finished execution
+      operationId: deleteExecution
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /executions/{id}/nodes/{nodeId}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+      - { name: nodeId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: One node run with its decompressed input and output items
+      operationId: getNodeRun
+      responses:
+        "200":
+          description: The node run
+          content: { application/json: { schema: { $ref: "#/components/schemas/NodeRun" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /executions/{id}/cancel:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      summary: Cancel a running execution
+      operationId: cancelExecution
+      responses:
+        "202":
+          description: Cancellation requested; the execution ends as CANCELED
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id: { type: string }
+                  status: { const: canceling }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string } }
+    limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+
+  requestBodies:
+    Definition:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [definition]
+            properties: { definition: { $ref: "#/components/schemas/Definition" } }
+
+  responses:
+    BadRequest:
+      description: "`invalid_json`, `bad_request` or `invalid_workflow` (details: diagnostics or `{path}`)"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    NotFound:
+      description: "`not_found`"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Conflict:
+      description: "`version_conflict`, `running` or `not_running`"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              enum: [invalid_json, bad_request, invalid_workflow, unauthorized, not_found,
+                     version_conflict, running, not_running, payload_too_large, busy, internal]
+            message: { type: string }
+            details: {}
+
+    Definition:
+      description: A workflow file, see docs/workflow-format.md
+      type: object
+      required: [version, name, nodes, edges]
+      properties:
+        version: { const: 1 }
+        name: { type: string }
+        nodes: { type: array, items: { $ref: "#/components/schemas/Node" } }
+        edges: { type: array, items: { $ref: "#/components/schemas/Edge" } }
+
+    Node:
+      type: object
+      required: [id, name, type]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        type: { type: string }
+        typeVersion: { type: integer, default: 1 }
+        parameters: { type: object, additionalProperties: true }
+        position:
+          type: object
+          properties: { x: { type: integer }, y: { type: integer } }
+        disabled: { type: boolean, default: false }
+        retryOnFail: { type: boolean, default: false }
+        maxTries: { type: integer, default: 3 }
+        timeoutMs: { type: integer, default: 0 }
+        onError: { enum: [stop, continue, errorPort], default: stop }
+
+    Edge:
+      type: object
+      required: [source, target]
+      properties:
+        source: { type: string }
+        sourcePort: { type: string, default: main }
+        target: { type: string }
+        targetPort: { type: integer, minimum: 0, default: 0 }
+
+    WorkflowSummary:
+      type: object
+      required: [id, name, active, version, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        active: { type: boolean }
+        version: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    Workflow:
+      allOf:
+        - $ref: "#/components/schemas/WorkflowSummary"
+        - type: object
+          required: [definition]
+          properties: { definition: { $ref: "#/components/schemas/Definition" } }
+
+    Diagnostic:
+      type: object
+      required: [severity, path, message]
+      properties:
+        severity: { enum: [error, warning] }
+        path: { type: string }
+        message: { type: string }
+
+    NodeType:
+      type: object
+      required: [type, trigger, inputs, outputs, casePorts, parameters]
+      properties:
+        type: { type: string }
+        trigger: { type: boolean }
+        inputs: { type: integer, description: "-1 = any number (merge)" }
+        outputs: { type: array, items: { type: string } }
+        casePorts: { type: boolean }
+        parameters: { type: object, description: JSON Schema of the node's parameters }
+
+    ExecutionStatus:
+      enum: [QUEUED, RUNNING, SUCCESS, FAILED, CANCELED, INTERRUPTED]
+
+    Execution:
+      type: object
+      required: [id, workflowId, mode, status, startedAt, finishedAt, error]
+      properties:
+        id: { type: string }
+        workflowId: { type: [string, "null"], description: null for `sutra run` executions }
+        mode: { enum: [manual, cron, webhook, test, cli] }
+        status: { $ref: "#/components/schemas/ExecutionStatus" }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, "null"], format: date-time }
+        error: { type: [string, "null"] }
+
+    NodeRunSummary:
+      type: object
+      required: [nodeId, status, startedAt, durationMs, itemCount, error]
+      properties:
+        nodeId: { type: string }
+        status: { enum: [SUCCESS, FAILED, SKIPPED, CANCELED] }
+        startedAt: { type: string, format: date-time }
+        durationMs: { type: integer }
+        itemCount: { type: integer }
+        error: { type: [string, "null"] }
+
+    NodeRun:
+      allOf:
+        - $ref: "#/components/schemas/NodeRunSummary"
+        - type: object
+          required: [input, output]
+          properties:
+            input:
+              type: array
+              description: Items tagged with the input index they arrived on
+              items:
+                type: object
+                properties: { json: {}, input: { type: integer } }
+            output:
+              type: array
+              description: Items tagged with the output port they left on
+              items:
+                type: object
+                properties: { json: {}, port: { type: string } }

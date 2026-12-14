@@ -1,0 +1,230 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <filesystem>
+#include <random>
+#include <string>
+#include <thread>
+#include <utility>
+
+#include <nlohmann/json.hpp>
+
+#include "core/executor.hpp"
+#include "server/api.hpp"
+#include "storage/db.hpp"
+#include "storage/writer.hpp"
+
+using json = nlohmann::json;
+namespace fs = std::filesystem;
+
+namespace {
+
+struct Server {
+  fs::path dir =
+      fs::temp_directory_path() / ("sutra-api-" + std::to_string(std::random_device{}()));
+  sutra::storage::Database db{dir};
+  sutra::storage::Writer writer{db.writer()};
+  sutra::WorkerPool pool{2};
+  sutra::server::Api api;
+  explicit Server(std::string token = "") : api{db, writer, pool, std::move(token)} {}
+  ~Server() {
+    // Members are destroyed after this body; remove the directory last.
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+  }
+
+  std::pair<unsigned, json> call(std::string_view method, std::string_view target,
+                                 const json& body = nullptr) {
+    auto r = api.handle(method, target, body.is_null() ? "" : body.dump());
+    return {r.status, r.body.empty() ? json() : json::parse(r.body)};
+  }
+
+  // Polls until the execution exists and has left RUNNING.
+  json finished(const std::string& id) {
+    for (int i = 0; i < 500; ++i) {
+      auto [st, e] = call("GET", "/api/v1/executions/" + id);
+      if (st == 200 && e["status"] != "RUNNING") return e;
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    FAIL("execution " << id << " did not finish");
+    return {};
+  }
+};
+
+json workflow(std::string name, json second = {{"id", "c"},
+                                               {"name", "Code"},
+                                               {"type", "code"},
+                                               {"parameters", {{"code", "return [{n: 1}]"}}}}) {
+  return {{"version", 1},
+          {"name", std::move(name)},
+          {"nodes", {{{"id", "t"}, {"name", "Start"}, {"type", "manualTrigger"}}, second}},
+          {"edges", {{{"source", "t"}, {"target", second["id"]}}}}};
+}
+
+std::string code(const json& j) { return j["error"]["code"]; }
+
+}  // namespace
+
+TEST_CASE("api: node types, routing and auth", "[api]") {
+  Server s;
+  auto [st, types] = s.call("GET", "/api/v1/node-types");
+  CHECK(st == 200);
+  CHECK(std::ranges::any_of(types, [](const json& t) { return t["type"] == "code"; }));
+
+  CHECK(s.call("GET", "/api/v1/nope").first == 404);
+  CHECK(code(s.call("PATCH", "/api/v1/workflows").second) == "not_found");
+
+  Server locked{"s3cret"};
+  CHECK(locked.api.handle("GET", "/api/v1/node-types", "").status == 401);
+  CHECK(locked.api.handle("GET", "/api/v1/node-types", "", "Bearer wrong").status == 401);
+  CHECK(locked.api.handle("GET", "/api/v1/node-types", "", "Bearer s3cret").status == 200);
+}
+
+TEST_CASE("api: workflow CRUD with optimistic concurrency", "[api]") {
+  Server s;
+  const auto garbled = s.api.handle("POST", "/api/v1/workflows", "{nope");
+  CHECK(garbled.status == 400);
+  CHECK(code(json::parse(garbled.body)) == "invalid_json");
+  CHECK(s.call("POST", "/api/v1/workflows", json::object()).first == 400);
+  auto [bad_st, bad] = s.call("POST", "/api/v1/workflows", {{"definition", {{"version", 1}}}});
+  CHECK(bad_st == 400);
+  CHECK(code(bad) == "invalid_workflow");
+
+  auto [st, wf] = s.call("POST", "/api/v1/workflows", {{"definition", workflow("first")}});
+  REQUIRE(st == 201);
+  CHECK(wf["version"] == 1);
+  CHECK(wf["active"] == false);
+  CHECK(wf["name"] == "first");
+  const std::string id = wf["id"];
+  const auto url = "/api/v1/workflows/" + id;
+
+  auto [get_st, got] = s.call("GET", url);
+  CHECK(get_st == 200);
+  CHECK(got["definition"]["nodes"][1]["parameters"]["code"] == "return [{n: 1}]");
+  CHECK(s.call("GET", "/api/v1/workflows/missing").first == 404);
+
+  auto [put_st, put] = s.call("PUT", url, {{"version", 1}, {"definition", workflow("renamed")}});
+  CHECK(put_st == 200);
+  CHECK(put["version"] == 2);
+  CHECK(put["name"] == "renamed");
+  auto [stale_st, stale] = s.call("PUT", url, {{"version", 1}, {"definition", workflow("x")}});
+  CHECK(stale_st == 409);
+  CHECK(code(stale) == "version_conflict");
+  CHECK(s.call("PUT", url, {{"definition", workflow("x")}}).first == 400);
+  CHECK(s.call("PUT", "/api/v1/workflows/missing", {{"version", 1}, {"definition", workflow("x")}})
+            .first == 404);
+
+  CHECK(s.call("DELETE", url).first == 204);
+  CHECK(s.call("GET", url).first == 404);
+  CHECK(s.call("DELETE", url).first == 404);
+}
+
+TEST_CASE("api: workflow list pages by updatedAt, id", "[api]") {
+  Server s;
+  for (const auto* n : {"a", "b", "c"})
+    REQUIRE(s.call("POST", "/api/v1/workflows", {{"definition", workflow(n)}}).first == 201);
+
+  auto [st, page1] = s.call("GET", "/api/v1/workflows?limit=2");
+  REQUIRE(st == 200);
+  REQUIRE(page1["items"].size() == 2);
+  CHECK(page1["items"][0]["name"] == "c");  // newest first
+  CHECK_FALSE(page1["items"][0].contains("definition"));
+  REQUIRE(page1["nextCursor"].is_string());
+
+  const std::string cursor = page1["nextCursor"];
+  auto [st2, page2] = s.call("GET", "/api/v1/workflows?limit=2&cursor=" + cursor);
+  CHECK(st2 == 200);
+  REQUIRE(page2["items"].size() == 1);
+  CHECK(page2["items"][0]["name"] == "a");
+  CHECK(page2["nextCursor"].is_null());
+
+  CHECK(s.call("GET", "/api/v1/workflows?cursor=garbage").first == 400);
+  CHECK(s.call("GET", "/api/v1/workflows?limit=x").first == 400);
+}
+
+TEST_CASE("api: validate, activate and deactivate", "[api]") {
+  Server s;
+  auto no_trigger = workflow("bad");
+  no_trigger["nodes"].erase(0);
+  no_trigger["edges"] = json::array();
+
+  auto [st, ok] = s.call("POST", "/api/v1/workflows/validate", {{"definition", workflow("ok")}});
+  CHECK(st == 200);
+  CHECK(ok["valid"] == true);
+  auto [st2, bad] = s.call("POST", "/api/v1/workflows/validate", {{"definition", no_trigger}});
+  CHECK(st2 == 200);
+  CHECK(bad["valid"] == false);
+  CHECK(bad["diagnostics"][0]["severity"] == "error");
+
+  const std::string good_id =
+      s.call("POST", "/api/v1/workflows", {{"definition", workflow("ok")}}).second["id"];
+  const std::string bad_id =
+      s.call("POST", "/api/v1/workflows", {{"definition", no_trigger}}).second["id"];
+
+  auto [act_st, act] = s.call("POST", "/api/v1/workflows/" + good_id + "/activate");
+  CHECK(act_st == 200);
+  CHECK(act["active"] == true);
+  CHECK(act["version"] == 1);  // activation is not an edit
+  CHECK(s.call("POST", "/api/v1/workflows/" + good_id + "/deactivate").second["active"] == false);
+
+  auto [inv_st, inv] = s.call("POST", "/api/v1/workflows/" + bad_id + "/activate");
+  CHECK(inv_st == 400);
+  CHECK(code(inv) == "invalid_workflow");
+  CHECK(inv["error"]["details"].is_array());
+  CHECK(s.call("POST", "/api/v1/workflows/missing/activate").first == 404);
+  CHECK(s.call("POST", "/api/v1/workflows/missing/deactivate").first == 404);
+}
+
+TEST_CASE("api: run a workflow and read its execution", "[api]") {
+  Server s;
+  const std::string wid =
+      s.call("POST", "/api/v1/workflows", {{"definition", workflow("run")}}).second["id"];
+  CHECK(s.call("POST", "/api/v1/workflows/missing/run").first == 404);
+
+  auto [st, started] = s.call("POST", "/api/v1/workflows/" + wid + "/run");
+  REQUIRE(st == 202);
+  const std::string eid = started["executionId"];
+
+  const auto e = s.finished(eid);
+  CHECK(e["status"] == "SUCCESS");
+  CHECK(e["workflowId"] == wid);
+  CHECK(e["mode"] == "manual");
+  CHECK(e["error"].is_null());
+  REQUIRE(e["nodes"].size() == 2);
+
+  auto [node_st, node] = s.call("GET", "/api/v1/executions/" + eid + "/nodes/c");
+  CHECK(node_st == 200);
+  CHECK(node["output"][0]["json"]["n"] == 1);
+  CHECK(node["output"][0]["port"] == "main");
+  CHECK(s.call("GET", "/api/v1/executions/" + eid + "/nodes/zzz").first == 404);
+  CHECK(s.call("GET", "/api/v1/executions/missing").first == 404);
+
+  auto [list_st, list] = s.call("GET", "/api/v1/executions?workflowId=" + wid + "&status=SUCCESS");
+  CHECK(list_st == 200);
+  REQUIRE(list["items"].size() == 1);
+  CHECK(list["items"][0]["id"] == eid);
+  CHECK(s.call("GET", "/api/v1/executions?status=FAILED").second["items"].empty());
+
+  CHECK(code(s.call("POST", "/api/v1/executions/" + eid + "/cancel").second) == "not_running");
+  CHECK(s.call("POST", "/api/v1/executions/missing/cancel").first == 404);
+
+  CHECK(s.call("DELETE", "/api/v1/executions/" + eid).first == 204);
+  CHECK(s.call("GET", "/api/v1/executions/" + eid).first == 404);
+  CHECK(s.call("DELETE", "/api/v1/executions/" + eid).first == 404);
+}
+
+TEST_CASE("api: cancel a running execution", "[api]") {
+  Server s;
+  const json sleep = {{"id", "s"},
+                      {"name", "Sleep"},
+                      {"type", "executeCommand"},
+                      {"parameters", {{"command", "sleep"}, {"args", {"30"}}}}};
+  const std::string wid =
+      s.call("POST", "/api/v1/workflows", {{"definition", workflow("slow", sleep)}}).second["id"];
+  const std::string eid = s.call("POST", "/api/v1/workflows/" + wid + "/run").second["executionId"];
+
+  CHECK(code(s.call("DELETE", "/api/v1/executions/" + eid).second) == "running");
+  CHECK(code(s.call("DELETE", "/api/v1/workflows/" + wid).second) == "running");
+  CHECK(s.call("POST", "/api/v1/executions/" + eid + "/cancel").first == 202);
+  CHECK(s.finished(eid)["status"] == "CANCELED");
+}
