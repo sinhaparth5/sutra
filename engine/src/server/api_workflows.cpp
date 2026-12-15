@@ -11,6 +11,7 @@
 #include "core/uuid.hpp"
 #include "core/validate.hpp"
 #include "runtime/expr.hpp"
+#include "storage/codec.hpp"
 
 namespace sutra::server {
 
@@ -183,6 +184,48 @@ ApiResponse Api::run_workflow(const Req& rq) {
   auto wf = parse_workflow(get_workflow(rq.seg[1])["definition"].dump());
   require_valid(wf);
   return reply({{"executionId", start(rq.seg[1], std::move(wf))}}, 202);
+}
+
+ApiResponse Api::list_pins(const Req& rq) {
+  get_workflow(rq.seg[1]);  // 404
+  auto r = db_.read();
+  auto s = r->query("SELECT node_id, data_zst FROM pinned_data WHERE workflow_id = ?");
+  s.bind(rq.seg[1]);
+  auto out = json::object();
+  while (s.step()) out[std::string{s.text(0)}] = items_blob(s.blob(1));
+  return reply(out);
+}
+
+// Body: [{json: {...}}, ...], the shape of a node run's output.
+ApiResponse Api::put_pin(const Req& rq) {
+  const auto b = json::parse(rq.body, nullptr, false);
+  if (b.is_discarded()) throw HttpError{400, "invalid_json", "request body is not valid JSON"};
+  if (!b.is_array() || !std::ranges::all_of(b, [](const json& it) {
+        return it.is_object() && it.contains("json") && it["json"].is_object();
+      }))
+    throw HttpError{400, "bad_request", "body must be an array of {\"json\": {...}} items"};
+  auto items = json::array();
+  for (const auto& it : b) items.push_back({{"json", it["json"]}});
+  const auto blob = storage::compress(items.dump());
+  write(writer_, "workflow", [&](storage::Connection& c) {
+    if (!c.query("SELECT 1 FROM workflows WHERE id = ?").bind(rq.seg[1]).step()) return 404u;
+    c.query("INSERT OR REPLACE INTO pinned_data(workflow_id, node_id, data_zst) VALUES (?, ?, ?)")
+        .bind(rq.seg[1], rq.seg[3], std::span{blob})
+        .run();
+    return 0u;
+  });
+  return reply(items);
+}
+
+ApiResponse Api::delete_pin(const Req& rq) {
+  write(writer_, "workflow", [&](storage::Connection& c) {
+    if (!c.query("SELECT 1 FROM workflows WHERE id = ?").bind(rq.seg[1]).step()) return 404u;
+    c.query("DELETE FROM pinned_data WHERE workflow_id = ? AND node_id = ?")
+        .bind(rq.seg[1], rq.seg[3])
+        .run();
+    return 0u;
+  });
+  return {204, ""};
 }
 
 ApiResponse Api::list_schedules(const Req& rq) {

@@ -20,6 +20,7 @@ import { Keyboard, Plus, Save } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { Inspector } from '@/components/editor/inspector'
+import { ancestors } from '@/lib/params'
 import { NodePalette } from '@/components/editor/node-palette'
 import { Shortcuts } from '@/components/editor/shortcuts'
 import { WorkflowEdge, WorkflowNode } from '@/components/editor/workflow-node'
@@ -37,11 +38,12 @@ import {
   pasteFlow,
   toDefinition,
   toFlow,
+  PinsContext,
   TypesContext,
   type FlowEdge,
   type FlowNode,
 } from '@/lib/graph'
-import { useRunWorkflow, useSaveWorkflow } from '@/lib/queries'
+import { usePins, useRunWorkflow, useSaveWorkflow } from '@/lib/queries'
 
 const nodeTypes = { sutra: WorkflowNode }
 const edgeTypes = { sutra: WorkflowEdge }
@@ -67,6 +69,8 @@ export function Editor(props: { workflow: Workflow; types: NodeType[] }) {
 
 function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) {
   const typeMap = useMemo(() => new Map(types.map((t) => [t.type, t])), [types])
+  const pins = usePins(workflow.id).data
+  const pinned = useMemo(() => new Set(Object.keys(pins ?? {})), [pins])
   const [initial] = useState(() => snapshot(workflow))
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(initial.nodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>(initial.edges)
@@ -270,99 +274,111 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
 
   return (
     <TypesContext value={typeMap}>
-      <div
-        ref={wrapper}
-        className="relative h-[calc(100svh-3.5rem)]"
-        onDragOver={(e) => {
-          if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
-          e.preventDefault()
-          e.dataTransfer.dropEffect = 'move'
-        }}
-        onDrop={(e) => {
-          const type = e.dataTransfer.getData(DRAG_TYPE)
-          if (!type) return
-          e.preventDefault()
-          add(type, screenToFlowPosition({ x: e.clientX - 112, y: e.clientY - 30 }))
-        }}
-      >
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onConnect={onConnect}
-          onConnectEnd={onConnectEnd}
-          isValidConnection={(c) => !connectError(c, edges)}
-          onNodeDoubleClick={(_, n) => setInspecting(n.id)}
-          zoomOnDoubleClick={false}
-          // The inspector's buttons sit outside the canvas, but xyflow listens on the document.
-          deleteKeyCode={inspected ? null : ['Backspace', 'Delete']}
-          snapToGrid
-          snapGrid={[GRID, GRID]}
-          fitView
-          fitViewOptions={{ maxZoom: 1 }}
-          minZoom={0.1}
-          className="bg-background"
+      <PinsContext value={pinned}>
+        <div
+          ref={wrapper}
+          className="relative h-[calc(100svh-3.5rem)]"
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+          }}
+          onDrop={(e) => {
+            const type = e.dataTransfer.getData(DRAG_TYPE)
+            if (!type) return
+            e.preventDefault()
+            add(type, screenToFlowPosition({ x: e.clientX - 112, y: e.clientY - 30 }))
+          }}
         >
-          <Background variant={BackgroundVariant.Dots} gap={GRID} size={1.2} />
-          <Controls showInteractive={false} />
-          <MiniMap pannable zoomable className="!rounded-lg !border" />
-          <Panel position="top-left" className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => setPalette((p) => !p)}>
-              <Plus />
-              Add node
-            </Button>
-            <Button
-              disabled={!dirty || save.isPending}
-              onClick={() => save.mutate({ version: workflow.version, definition: current })}
-            >
-              <Save />
-              {save.isPending ? 'Saving…' : dirty ? 'Save' : 'Saved'}
-            </Button>
-            <Button variant="ghost" size="icon" aria-label="Keyboard shortcuts" onClick={() => setHelp(true)}>
-              <Keyboard />
-            </Button>
-          </Panel>
-          {palette && (
-            <Panel position="top-right">
-              <NodePalette types={types} onPick={(t) => add(t)} onClose={() => setPalette(false)} />
-            </Panel>
-          )}
-        </ReactFlow>
-        {nodes.length === 0 && !palette && (
-          <div className="pointer-events-none absolute inset-0 grid place-items-center">
-            <div className="pointer-events-auto flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card/80 p-8 text-center">
-              <p className="text-sm text-muted-foreground">Every workflow starts with a trigger.</p>
-              <Button onClick={() => setPalette(true)}>
-                <Plus />
-                Add first node
-              </Button>
-            </div>
-          </div>
-        )}
-        <Shortcuts open={help} onOpenChange={setHelp} />
-        {inspected && (
-          <Inspector
-            key={inspected.id}
-            workflowId={workflow.id}
-            node={inspected.data.def}
-            type={typeMap.get(inspected.data.def.type)}
-            onChange={(def) => setDef(inspected.id, def)}
-            onClose={() => setInspecting(undefined)}
-          />
-        )}
-        {tip && (
-          <div
-            role="alert"
-            className="pointer-events-none fixed z-50 rounded-md bg-foreground px-2 py-1 text-xs text-background"
-            style={{ left: tip.x + 12, top: tip.y + 12 }}
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onConnectEnd={onConnectEnd}
+            isValidConnection={(c) => !connectError(c, edges)}
+            onNodeDoubleClick={(_, n) => setInspecting(n.id)}
+            zoomOnDoubleClick={false}
+            // The inspector's buttons sit outside the canvas, but xyflow listens on the document.
+            deleteKeyCode={inspected ? null : ['Backspace', 'Delete']}
+            snapToGrid
+            snapGrid={[GRID, GRID]}
+            fitView
+            fitViewOptions={{ maxZoom: 1 }}
+            minZoom={0.1}
+            className="bg-background"
           >
-            {tip.text}
-          </div>
-        )}
-      </div>
+            <Background variant={BackgroundVariant.Dots} gap={GRID} size={1.2} />
+            <Controls showInteractive={false} />
+            <MiniMap pannable zoomable className="!rounded-lg !border" />
+            <Panel position="top-left" className="flex items-center gap-2">
+              <Button variant="outline" onClick={() => setPalette((p) => !p)}>
+                <Plus />
+                Add node
+              </Button>
+              <Button
+                disabled={!dirty || save.isPending}
+                onClick={() => save.mutate({ version: workflow.version, definition: current })}
+              >
+                <Save />
+                {save.isPending ? 'Saving…' : dirty ? 'Save' : 'Saved'}
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Keyboard shortcuts"
+                onClick={() => setHelp(true)}
+              >
+                <Keyboard />
+              </Button>
+            </Panel>
+            {palette && (
+              <Panel position="top-right">
+                <NodePalette types={types} onPick={(t) => add(t)} onClose={() => setPalette(false)} />
+              </Panel>
+            )}
+          </ReactFlow>
+          {nodes.length === 0 && !palette && (
+            <div className="pointer-events-none absolute inset-0 grid place-items-center">
+              <div className="pointer-events-auto flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card/80 p-8 text-center">
+                <p className="text-sm text-muted-foreground">Every workflow starts with a trigger.</p>
+                <Button onClick={() => setPalette(true)}>
+                  <Plus />
+                  Add first node
+                </Button>
+              </div>
+            </div>
+          )}
+          <Shortcuts open={help} onOpenChange={setHelp} />
+          {inspected && (
+            <Inspector
+              key={inspected.id}
+              workflowId={workflow.id}
+              node={inspected.data.def}
+              type={typeMap.get(inspected.data.def.type)}
+              upstream={ancestors(inspected.id, edges).map((id) => ({
+                id,
+                name: nodes.find((n) => n.id === id)?.data.def.name ?? id,
+                direct: edges.some((e) => e.source === id && e.target === inspected.id),
+              }))}
+              onChange={(def) => setDef(inspected.id, def)}
+              onClose={() => setInspecting(undefined)}
+            />
+          )}
+          {tip && (
+            <div
+              role="alert"
+              className="pointer-events-none fixed z-50 rounded-md bg-foreground px-2 py-1 text-xs text-background"
+              style={{ left: tip.x + 12, top: tip.y + 12 }}
+            >
+              {tip.text}
+            </div>
+          )}
+        </div>
+      </PinsContext>
     </TypesContext>
   )
 }

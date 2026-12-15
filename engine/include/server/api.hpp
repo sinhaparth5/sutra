@@ -95,9 +95,12 @@ class Api {
   ApiResponse get_node_types(const Req& rq);
   ApiResponse get_stats(const Req& rq);
   ApiResponse list_executions(const Req& rq);
+  ApiResponse list_pins(const Req& rq);
   ApiResponse list_schedules(const Req& rq);
   ApiResponse list_workflows(const Req& rq);
   ApiResponse preview_expression(const Req& rq);
+  ApiResponse put_pin(const Req& rq);
+  ApiResponse delete_pin(const Req& rq);
   ApiResponse listen_webhook_test(const Req& rq);
   ApiResponse read_execution(const Req& rq);
   ApiResponse read_node_run(const Req& rq);

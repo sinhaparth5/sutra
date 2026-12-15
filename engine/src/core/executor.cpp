@@ -148,11 +148,12 @@ struct Run {
     const auto& r = nodes[i].run;
     persist([exec = req.info.id, node = nodes[i].node->id, st = r.status, started_at, duration_ms,
              count = item_count(r.outputs), in = std::move(in), out = std::move(out),
-             err = r.error](storage::Connection& c) {
+             err = r.error, logs = r.logs](storage::Connection& c) {
       c.query(
            "INSERT INTO node_runs(execution_id, node_id, status, started_at, duration_ms, "
-           "item_count, input_zst, output_zst, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-          .bind(exec, node, st, started_at, duration_ms, count, std::span{in}, std::span{out}, err)
+           "item_count, input_zst, output_zst, error, logs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .bind(exec, node, st, started_at, duration_ms, count, std::span{in}, std::span{out}, err,
+                logs)
           .run();
     });
   }

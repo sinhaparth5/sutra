@@ -265,6 +265,45 @@ TEST_CASE("api: run a workflow and read its execution", "[api]") {
   CHECK(s.call("DELETE", "/api/v1/executions/" + eid).first == 404);
 }
 
+TEST_CASE("api: pinned httpRequest output feeds downstream with no outbound call", "[api]") {
+  Server s;
+  // Port 1 refuses connections: an unpinned run fails in the HTTP call itself.
+  auto def = workflow("pins", {{"id", "h"},
+                               {"name", "Fetch"},
+                               {"type", "httpRequest"},
+                               {"parameters", {{"url", "http://127.0.0.1:1/"}}}});
+  def["nodes"].push_back({{"id", "c"},
+                          {"name", "Code"},
+                          {"type", "code"},
+                          {"parameters",
+                           {{"code", "console.log('saw', items.length); "
+                                     "return items.map(i => ({ n: i.json.id + 1 }));"}}}});
+  def["edges"].push_back({{"source", "h"}, {"target", "c"}});
+  const std::string wid = s.call("POST", "/api/v1/workflows", {{"definition", def}}).second["id"];
+  const auto run = [&] {
+    return s.finished(s.call("POST", "/api/v1/workflows/" + wid + "/run").second["executionId"]);
+  };
+  CHECK(run()["status"] == "FAILED");
+
+  const auto pins = "/api/v1/workflows/" + wid + "/pins";
+  CHECK(s.call("PUT", pins + "/h", json{{"id", 41}}).first == 400);
+  CHECK(s.call("PUT", "/api/v1/workflows/missing/pins/h", json::array()).first == 404);
+  auto [st, stored] = s.call("PUT", pins + "/h", {{{"json", {{"id", 41}}}, {"port", "x"}}});
+  CHECK(st == 200);
+  CHECK(stored == json{{{"json", {{"id", 41}}}}});
+  CHECK(s.call("GET", pins).second == json{{"h", stored}});
+
+  const auto e = run();
+  REQUIRE(e["status"] == "SUCCESS");
+  const auto c = s.call("GET", "/api/v1/executions/" + e["id"].get<std::string>() + "/nodes/c");
+  CHECK(c.second["output"][0]["json"]["n"] == 42);
+  CHECK(c.second["logs"] == "saw 1\n");
+
+  CHECK(s.call("DELETE", pins + "/h").first == 204);
+  CHECK(s.call("GET", pins).second == json::object());
+  CHECK(run()["status"] == "FAILED");
+}
+
 TEST_CASE("api: cancel a running execution", "[api]") {
   Server s;
   const json sleep = {{"id", "s"},

@@ -10,6 +10,7 @@ export type ExecutionStatus = Schemas['ExecutionStatus']
 export type NodeType = Schemas['NodeType']
 export type NodeRun = Schemas['NodeRun']
 export type Preview = Ok<'previewExpression'>
+export type PinnedItems = Schemas['PinnedItems']
 
 type Ok<Op extends keyof operations> = operations[Op]['responses'] extends
   | { 200: { content: { 'application/json': infer T } } }
@@ -96,6 +97,10 @@ export const api = {
     request<NodeRun>('GET', `/executions/${enc(id)}/nodes/${enc(nodeId)}`),
   preview: (expression: string, json: unknown) =>
     request<Preview>('POST', '/expressions/preview', { body: { expression, json } }),
+  pins: (id: string) => request<Record<string, PinnedItems>>('GET', `/workflows/${enc(id)}/pins`),
+  pin: (id: string, nodeId: string, items: PinnedItems) =>
+    request<PinnedItems>('PUT', `/workflows/${enc(id)}/pins/${enc(nodeId)}`, { body: items }),
+  unpin: (id: string, nodeId: string) => request<void>('DELETE', `/workflows/${enc(id)}/pins/${enc(nodeId)}`),
   stats: () => request<Stats>('GET', '/stats'),
   schedules: (query: Query<'listSchedules'> = {}) => request<Schedules>('GET', '/schedules', { query }),
 }

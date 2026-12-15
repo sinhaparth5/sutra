@@ -80,7 +80,7 @@ ApiResponse Api::read_node_run(const Req& rq) {
   auto r = db_.read();
   auto s = r->query(
       "SELECT status, started_at, duration_ms, item_count, error, input_zst, "
-      "output_zst FROM node_runs WHERE execution_id = ? AND node_id = ?");
+      "output_zst, coalesce(logs, '') FROM node_runs WHERE execution_id = ? AND node_id = ?");
   s.bind(rq.seg[1], rq.seg[3]);
   if (!s.step()) throw not_found("node run");
   return reply({{"nodeId", rq.seg[3]},
@@ -90,7 +90,8 @@ ApiResponse Api::read_node_run(const Req& rq) {
                 {"itemCount", s.int64(3)},
                 {"error", text_or_null(s, 4)},
                 {"input", items_blob(s.blob(5))},
-                {"output", items_blob(s.blob(6))}});
+                {"output", items_blob(s.blob(6))},
+                {"logs", s.text(7)}});
 }
 
 ApiResponse Api::cancel_execution(const Req& rq) {

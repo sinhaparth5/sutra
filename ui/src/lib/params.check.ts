@@ -1,5 +1,16 @@
 // Run: pnpm dlx --allow-build=esbuild tsx src/lib/params.check.ts
-import { blank, isExpr, itemsOf, kindOf, labelize, segments, setKey, toExpr } from './params'
+import {
+  ancestors,
+  exprFor,
+  blank,
+  isExpr,
+  itemsOf,
+  kindOf,
+  labelize,
+  segments,
+  setKey,
+  toExpr,
+} from './params'
 
 const eq = (a: unknown, b: unknown) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`params check failed: ${JSON.stringify(a)}`)
@@ -27,5 +38,18 @@ eq(setKey({ a: 1, b: 2 }, 'a', undefined), { b: 2 })
 eq(setKey({ a: 1 }, 'b', false), { a: 1, b: false })
 eq(labelize('responseMode'), 'Response mode')
 eq(labelize('url'), 'Url')
+
+eq(exprFor(['user', 'id']), '{{ $json.user.id }}')
+eq(exprFor(['a b', 0, 'x']), '{{ $json["a b"][0].x }}')
+eq(exprFor(['id'], 'Fetch "x"'), '{{ $node["Fetch \\"x\\""].json.id }}')
+// a → b → d, c → d, d → b (cycle) : nearest first, each once, never itself
+const edges = [
+  { source: 'a', target: 'b' },
+  { source: 'b', target: 'd' },
+  { source: 'c', target: 'd' },
+  { source: 'd', target: 'b' },
+]
+eq(ancestors('d', edges), ['b', 'c', 'a'])
+eq(ancestors('a', edges), [])
 
 console.log('params ok')

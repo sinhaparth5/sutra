@@ -1,5 +1,9 @@
-import { Braces, Plus, Trash2 } from 'lucide-react'
-import { lazy, Suspense, useState, type ReactNode } from 'react'
+import { Braces, Pin, PinOff, Plus, Trash2 } from 'lucide-react'
+import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
+import { toast } from 'sonner'
+
+import { DataView } from '@/components/editor/data-view'
+import { Badge } from '@/components/ui/badge'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -7,26 +11,52 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
-import type { NodeType } from '@/lib/api'
+import type { NodeRun, NodeType, PinnedItems } from '@/lib/api'
 import { labelOf, type DefNode } from '@/lib/graph'
 import { blank, isExpr, itemsOf, kindOf, labelize, segments, setKey, toExpr, type Schema } from '@/lib/params'
-import { useLastRun, usePreview } from '@/lib/queries'
+import { useLastRun, usePins, usePreview, useSetPin } from '@/lib/queries'
 
 const CodeEditor = lazy(() => import('./code-editor'))
 
 type Params = Record<string, unknown>
+export type Upstream = { id: string; name: string; direct: boolean }
+type TextField = HTMLInputElement | HTMLTextAreaElement
 
-/** Double-clicked node's drawer: last run's input | parameters & settings | last run's output. */
+/** Double-clicked node's drawer: upstream data | parameters & settings | this node's output. */
 export function Inspector(props: {
   workflowId: string
   node: DefNode
   type: NodeType | undefined
+  /** Nodes feeding this one, nearest first. */
+  upstream: Upstream[]
   onChange: (n: DefNode) => void
   onClose: () => void
 }) {
-  const { node, onChange } = props
-  const run = useLastRun(props.workflowId, node.id)
-  const sample = run.data?.input[0]?.json ?? {}
+  const { node, onChange, workflowId } = props
+  const run = useLastRun(workflowId, node.id)
+  const pins = usePins(workflowId).data ?? {}
+  const [from, setFrom] = useState(props.upstream[0]?.id)
+  const up = props.upstream.find((u) => u.id === from)
+  const upRun = useLastRun(workflowId, up?.id)
+  // ponytail: every port of the upstream node; filter by the connecting edge's port if If/Switch
+  // branches make this confusing.
+  const upItems = up && (pins[up.id] ?? upRun.data?.output)?.map((i) => i.json)
+  const sample = run.data?.input[0]?.json ?? upItems?.[0] ?? {}
+
+  // The last focused text parameter: clicking a field name in the input pane inserts there.
+  const last = useRef<TextField>(null)
+  const pick = (expr: string) => {
+    const el = last.current
+    if (!el?.isConnected) {
+      void navigator.clipboard?.writeText(expr).catch(() => {})
+      toast(`Copied ${expr}. Click into a parameter first to insert it there.`)
+      return
+    }
+    el.focus()
+    el.setRangeText(expr, el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length, 'end')
+    // setRangeText skips React's value tracker, so this input event reaches onChange.
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  }
   const schema = (props.type?.parameters ?? {}) as Schema
   const params = node.parameters ?? {}
   const setParam = (k: string, v: unknown) => onChange({ ...node, parameters: setKey(params, k, v) })
@@ -60,9 +90,48 @@ export function Inspector(props: {
               forceMount
               className={`${pane} md:w-72 md:resize-x md:border-r md:pr-3`}
             >
-              <Items title="Input" items={run.data?.input} />
+              <h3 className="font-medium">Input</h3>
+              {props.upstream.length > 1 && (
+                <Select
+                  label="Input from"
+                  value={from ?? ''}
+                  options={props.upstream.map((u) => u.id)}
+                  names={Object.fromEntries(props.upstream.map((u) => [u.id, u.name]))}
+                  onChange={(v) => v && setFrom(v)}
+                />
+              )}
+              {!up ? (
+                <p className="text-xs text-muted-foreground">
+                  Nothing feeds this node: connect one to see its data.
+                </p>
+              ) : upItems ? (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    {up.name} · {upItems.length} items{pins[up.id] && ' · pinned'}
+                  </p>
+                  <DataView
+                    label="Input data"
+                    items={upItems}
+                    source={{ node: up.direct ? undefined : up.name, onPick: pick }}
+                  />
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Test-run the workflow, or pin data on {up.name}, to see its output here.
+                </p>
+              )}
             </TabsContent>
-            <TabsContent value="parameters" forceMount className={`${pane} min-w-0 flex-1`}>
+            <TabsContent
+              value="parameters"
+              forceMount
+              className={`${pane} min-w-0 flex-1`}
+              onFocusCapture={(e) => {
+                const t = e.target
+                const text =
+                  t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type === 'text')
+                if (text && !t.closest('.monaco-editor')) last.current = t
+              }}
+            >
               <Tabs defaultValue="params" className="min-h-0">
                 <TabsList>
                   <TabsTrigger value="params">Parameters</TabsTrigger>
@@ -94,7 +163,12 @@ export function Inspector(props: {
               forceMount
               className={`${pane} md:w-72 md:resize-x md:border-l md:pl-3`}
             >
-              <Items title="Output" items={run.data?.output} />
+              <Output
+                workflowId={workflowId}
+                nodeId={node.id}
+                run={run.data ?? undefined}
+                pinned={pins[node.id]}
+              />
             </TabsContent>
           </div>
         </Tabs>
@@ -103,27 +177,123 @@ export function Inspector(props: {
   )
 }
 
-// ponytail: plain JSON of the latest run; Tree/Table views and pinning are #50.
-function Items({ title, items }: { title: string; items: { json?: unknown }[] | undefined }) {
+/** The last run's output per port, or the pinned items that replace it; pin, edit or unpin. */
+function Output(props: { workflowId: string; nodeId: string; run?: NodeRun; pinned?: PinnedItems }) {
+  const { run, pinned } = props
+  const setPin = useSetPin(props.workflowId)
+  const [editing, setEditing] = useState(false)
+  const out = run?.output ?? []
+  const ports = [...new Set(out.map((i) => i.port ?? 'main'))]
+  const [port, setPort] = useState<string>()
+  const shown = port && ports.includes(port) ? port : ports[0]
+  const items = pinned
+    ? pinned.map((i) => i.json)
+    : out.filter((i) => (i.port ?? 'main') === shown).map((i) => i.json)
+  const save = (next: PinnedItems | null) =>
+    setPin.mutate({ nodeId: props.nodeId, items: next }, { onSuccess: () => setEditing(false) })
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="font-medium">
-        {title} {items && <span className="text-xs text-muted-foreground">· {items.length} items</span>}
-      </h3>
-      {items ? (
-        <pre className="text-xs break-all whitespace-pre-wrap">
-          {JSON.stringify(
-            items.map((i) => i.json),
-            null,
-            2,
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="font-medium">Output</h3>
+        {pinned && (
+          <Badge variant="secondary">
+            <Pin /> Pinned
+          </Badge>
+        )}
+        <div className="ml-auto flex gap-1">
+          {pinned ? (
+            <Button variant="ghost" size="xs" disabled={setPin.isPending} onClick={() => save(null)}>
+              <PinOff /> Unpin
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={!items.length || setPin.isPending}
+              title="Manual runs use these items instead of running the node"
+              onClick={() => save(items.map((json) => ({ json: json as Record<string, unknown> })))}
+            >
+              <Pin /> Pin
+            </Button>
           )}
-        </pre>
+          <Button variant="ghost" size="xs" onClick={() => setEditing(!editing)}>
+            {editing ? 'Cancel' : pinned ? 'Edit' : 'Set data'}
+          </Button>
+        </div>
+      </div>
+      {editing ? (
+        <PinEditor items={items} pending={setPin.isPending} onSave={save} />
       ) : (
-        <p className="text-xs text-muted-foreground">
-          Test-run the workflow to see this node's {title.toLowerCase()}.
-        </p>
+        <>
+          {run && !pinned && (
+            <p className="text-xs text-muted-foreground">
+              {run.status.toLowerCase()} · {run.itemCount} items · {run.durationMs} ms
+            </p>
+          )}
+          {!pinned && ports.length > 1 && (
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Output port">
+              {ports.map((p) => (
+                <Button
+                  key={p}
+                  size="xs"
+                  variant={p === shown ? 'secondary' : 'ghost'}
+                  aria-pressed={p === shown}
+                  onClick={() => setPort(p)}
+                >
+                  {p} · {out.filter((i) => (i.port ?? 'main') === p).length}
+                </Button>
+              ))}
+            </div>
+          )}
+          {run?.error && !pinned && (
+            <pre className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs break-all whitespace-pre-wrap text-destructive">
+              {run.error}
+            </pre>
+          )}
+          {run?.logs && !pinned && (
+            <details>
+              <summary className="cursor-pointer text-xs font-medium">Console</summary>
+              <pre aria-label="Console" className="max-h-40 overflow-auto rounded-md bg-muted p-2 text-xs">
+                {run.logs}
+              </pre>
+            </details>
+          )}
+          {pinned || run ? (
+            <DataView label="Output data" items={items} />
+          ) : (
+            <p className="text-xs text-muted-foreground">Test-run the workflow to see this node's output.</p>
+          )}
+        </>
       )}
-    </section>
+    </>
+  )
+}
+
+/** Pinned data as JSON: an array of objects (or one object), each becoming an item's json. */
+function PinEditor(props: { items: unknown[]; pending: boolean; onSave: (items: PinnedItems) => void }) {
+  const [text, setText] = useState(() => JSON.stringify(props.items, null, 2))
+  const [error, setError] = useState('')
+  const save = () => {
+    try {
+      const v: unknown = JSON.parse(text)
+      const list = Array.isArray(v) ? v : [v]
+      if (!list.every((x) => x && typeof x === 'object' && !Array.isArray(x)))
+        return setError('Each item must be a JSON object.')
+      props.onSave(list.map((json) => ({ json: json as Record<string, unknown> })))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Not valid JSON')
+    }
+  }
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <Suspense fallback={<div className="h-64 animate-pulse rounded-lg border bg-muted" />}>
+        <CodeEditor label="Pinned data" language="json" height={260} value={text} onChange={setText} />
+      </Suspense>
+      {error && <p className="text-xs text-destructive">{error}</p>}
+      <Button size="sm" className="self-start" disabled={props.pending} onClick={save}>
+        <Pin /> Save pinned data
+      </Button>
+    </div>
   )
 }
 
@@ -196,6 +366,7 @@ function Select(props: {
   options: unknown[]
   onChange: (v: string | undefined) => void
   label?: string
+  names?: Record<string, string>
 }) {
   return (
     <select
@@ -207,7 +378,7 @@ function Select(props: {
       <option value="">—</option>
       {props.options.map((o) => (
         <option key={String(o)} value={String(o)}>
-          {String(o)}
+          {props.names?.[String(o)] ?? String(o)}
         </option>
       ))}
     </select>
@@ -227,7 +398,10 @@ type FieldProps = {
 function Field(p: FieldProps) {
   const kind = kindOf(p.schema)
   // Code is JavaScript already; its {{ }} is not an expression.
-  const [expr, setExpr] = useState(kind !== 'code' && isExpr(p.value))
+  const [chosen, setChosen] = useState(false)
+  // A {{ }} dropped or inserted into a fixed text field turns it into an expression.
+  const expr = kind !== 'code' && (chosen || isExpr(p.value))
+  const setExpr = setChosen
   const label = `${p.label}${p.required ? ' *' : ''}`
   const toggle =
     kind === 'code' ? undefined : (

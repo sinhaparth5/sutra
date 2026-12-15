@@ -13,6 +13,8 @@ export type FlowEdge = Edge<{ count?: number }, 'sutra'>
 export type Types = ReadonlyMap<string, NodeType>
 /** Node-type catalog for the canvas's nodes, so 200 nodes share one lookup. */
 export const TypesContext = createContext<Types>(new Map())
+/** Ids of nodes with pinned data (a badge on the canvas). */
+export const PinsContext = createContext<ReadonlySet<string>>(new Set())
 
 /** dataTransfer type for dragging a palette item onto the canvas. */
 export const DRAG_TYPE = 'application/x-sutra-node'

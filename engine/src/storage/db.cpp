@@ -186,6 +186,10 @@ ALTER TABLE executions ADD COLUMN trigger_zst BLOB;
     R"sql(
 CREATE INDEX executions_started ON executions(started_at);
 )sql",
+    // v4: the inspector's output pane (#50) shows Code node console lines after the run.
+    R"sql(
+ALTER TABLE node_runs ADD COLUMN logs TEXT;
+)sql",
 };
 }  // namespace
 

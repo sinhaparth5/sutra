@@ -11,7 +11,15 @@ import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
-import { api, ApiError, type Definition, type ExecutionFilter, type Workflow, type WorkflowPage } from './api'
+import {
+  api,
+  ApiError,
+  type Definition,
+  type PinnedItems,
+  type ExecutionFilter,
+  type Workflow,
+  type WorkflowPage,
+} from './api'
 
 // Every key starts with its resource, so invalidating ['executions'] hits lists and details alike.
 export const keys = {
@@ -56,15 +64,31 @@ export const useSchedules = (from?: string, to?: string) => useQuery(schedulesQu
 export const useStats = () => useQuery(statsQuery())
 
 /** The node's input/output in the workflow's latest execution; null when that run didn't reach it. */
-export const useLastRun = (workflowId: string, nodeId: string) =>
+export const useLastRun = (workflowId: string, nodeId: string | undefined) =>
   useQuery({
     // Under 'executions' so a finished run (telemetry invalidates executions) refreshes it.
     queryKey: ['executions', 'lastRun', workflowId, nodeId],
     queryFn: async () => {
       const last = (await api.executions({ workflowId, limit: 1 })).items[0]
-      return last ? api.nodeRun(last.id, nodeId).catch(() => null) : null
+      return last ? api.nodeRun(last.id, nodeId!).catch(() => null) : null
     },
+    enabled: !!nodeId,
   })
+
+/** Pinned items by node id; manual runs emit them instead of running the node. */
+export const usePins = (workflowId: string) =>
+  useQuery({ queryKey: ['pins', workflowId], queryFn: () => api.pins(workflowId) })
+
+/** Pins `items` to a node, or unpins it with null. */
+export function useSetPin(workflowId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ nodeId, items }: { nodeId: string; items: PinnedItems | null }) =>
+      (items ? api.pin(workflowId, nodeId, items) : api.unpin(workflowId, nodeId)).then(() => {}),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['pins', workflowId] }),
+    onError: (e) => toast.error(`Pin failed: ${e.message}`),
+  })
+}
 
 /** The engine's resolution of `expression` for a sample item, 250 ms after typing stops. */
 export function usePreview(expression: string, json: unknown) {

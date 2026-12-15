@@ -19,7 +19,22 @@ const node = (type: string, i: number) => ({
   onError: 'stop',
 })
 
-/** Mocks the engine: one workflow with a node of every type; the last run gave httpRequest {id: 41}. */
+/** Last run's node outputs: manualTrigger n4 → httpRequest n2 → respondToWebhook n6. */
+const runs: Record<string, unknown> = {
+  n4: { output: [{ json: { id: 41, 'first name': 'Ada' }, port: 'main' }] },
+  n2: { input: [{ json: { id: 41 }, input: 0 }], output: [{ json: { ok: true }, port: 'main' }] },
+  n0: { output: [{ json: { n: 1 }, port: 'main' }], logs: 'hello from code\n' },
+  n3: {
+    output: [
+      { json: { v: 1 }, port: 'true' },
+      { json: { v: 2 }, port: 'true' },
+      { json: { v: 3 }, port: 'false' },
+    ],
+  },
+  n5: { output: Array.from({ length: 5000 }, (_, i) => ({ json: { i }, port: 'main' })) },
+}
+
+/** Mocks the engine: one workflow with a node of every type, a three-node chain and its last run. */
 async function open(page: Page) {
   const wf = {
     id: 'w1',
@@ -28,8 +43,18 @@ async function open(page: Page) {
     version: 1,
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
-    definition: { version: 1, name: 'Inspect', nodes: types.map((t, i) => node(t.type, i)), edges: [] },
+    definition: {
+      version: 1,
+      name: 'Inspect',
+      nodes: types.map((t, i) => node(t.type, i)),
+      edges: [
+        { source: 'n4', sourcePort: 'main', target: 'n2', targetPort: 0 },
+        { source: 'n2', sourcePort: 'main', target: 'n6', targetPort: 0 },
+      ],
+    },
   }
+  const pins: Record<string, unknown> = {}
+  const pinCalls: string[] = []
   const previews: { at: number; expression: string; json: unknown }[] = []
   const external: string[] = []
   // Offline: anything not served by the Vite dev server fails (Monaco must not need a CDN).
@@ -55,8 +80,28 @@ async function open(page: Page) {
     if (path === '/workflows/w1') return json(wf)
     if (path === '/node-types') return json(types)
     if (path === '/executions') return json({ items: [{ id: 'e1' }], nextCursor: null })
-    if (path === '/executions/e1/nodes/n2')
-      return json({ input: [{ json: { id: 41 }, input: 0 }], output: [{ json: { ok: true }, port: 'main' }] })
+    const pin = path.match(/^\/workflows\/w1\/pins\/(\w+)$/)
+    if (pin && req.method() === 'PUT') {
+      pinCalls.push(`PUT ${pin[1]}`)
+      return json((pins[pin[1]!] = req.postDataJSON()))
+    }
+    if (pin && req.method() === 'DELETE') {
+      pinCalls.push(`DELETE ${pin[1]}`)
+      delete pins[pin[1]!]
+      return route.fulfill({ status: 204 })
+    }
+    if (path === '/workflows/w1/pins') return json(pins)
+    const run = path.match(/^\/executions\/e1\/nodes\/(\w+)$/)?.[1]
+    if (run && runs[run])
+      return json({
+        status: 'SUCCESS',
+        durationMs: 12,
+        itemCount: 1,
+        error: null,
+        input: [],
+        logs: '',
+        ...(runs[run] as object),
+      })
     return json({ error: { code: 'not_found', message: 'mock' } }, 404)
   })
   await page.goto('/workflows/w1')
@@ -64,6 +109,8 @@ async function open(page: Page) {
   const dialog = page.getByRole('dialog')
   return {
     wf,
+    pins,
+    pinCalls,
     previews,
     external,
     dialog,
@@ -96,6 +143,7 @@ async function monaco(page: Page, label: string, text: string) {
   await expect(ed).toBeVisible()
   await ed.click()
   await page.keyboard.press('ControlOrMeta+A')
+  await page.keyboard.press('Delete')
   await page.keyboard.insertText(text)
 }
 
@@ -134,7 +182,7 @@ test('fixed controls, expression preview and settings round-trip', async ({ page
   const m = await open(page)
   const d = m.dialog
   await m.inspect('httpRequest')
-  await expect(d.getByText('"id": 41')).toBeVisible() // Input pane: last run
+  await expect(d.getByLabel('Input data', { exact: true })).toContainText('first name') // Input pane: manualTrigger's output
   await d.getByLabel('Method', { exact: true }).selectOption('POST')
   await d.getByRole('textbox', { name: 'Url', exact: true }).fill('https://api.test/users')
   await d.getByRole('button', { name: 'Add headers' }).click()
@@ -229,4 +277,93 @@ test('Code opens bundled Monaco offline and saves the body', async ({ page }) =>
     mode: 'runOnceForEachItem',
   })
   expect(m.external).toEqual([])
+})
+
+test('input fields insert expressions at the caret, by click or drag', async ({ page }) => {
+  const m = await open(page)
+  const d = m.dialog
+  await m.inspect('httpRequest')
+  const input = d.getByLabel('Input data', { exact: true })
+
+  // Click: inserts at the caret of the last focused field.
+  await d.getByRole('button', { name: 'Url: expression', exact: true }).click()
+  const url = d.getByRole('textbox', { name: 'Url expression', exact: true })
+  await url.fill('https://api.test/users/?x=1')
+  await url.press('End')
+  for (let i = 0; i < 4; i++) await url.press('ArrowLeft') // caret before "?x=1"
+  await input.getByRole('button', { name: '{{ $json.id }}' }).click()
+  await expect(url).toHaveValue('https://api.test/users/{{ $json.id }}?x=1')
+
+  // Drag: the browser drops the text where it lands; a fixed field becomes an expression.
+  await d.getByRole('button', { name: 'Add query' }).click()
+  await d.getByLabel('Query key 1').fill('who')
+  await input.getByRole('button', { name: '{{ $json["first name"] }}' }).dragTo(d.getByLabel('Query value 1'))
+  await expect(d.getByLabel('Query value 1')).toHaveValue('{{ $json["first name"] }}')
+  await d.getByRole('button', { name: 'Body: expression', exact: true }).click()
+  const body = d.getByRole('textbox', { name: 'Body expression', exact: true })
+  await input.getByRole('button', { name: '{{ $json.id }}' }).dragTo(body)
+  await expect(body).toHaveValue('{{ $json.id }}')
+  await page.keyboard.press('Escape')
+
+  // Further upstream than the direct input: $node["name"].
+  await m.inspect('respondToWebhook')
+  await expect(input).toContainText('ok')
+  await d.getByLabel('Input from').selectOption({ label: 'manualTrigger' })
+  await d.getByRole('button', { name: 'Body: expression', exact: true }).click()
+  await d.getByRole('textbox', { name: 'Body expression', exact: true }).focus()
+  await input.getByRole('button', { name: '{{ $node["manualTrigger"].json.id }}' }).click()
+
+  const saved = await m.save()
+  expect(params(saved, 'n2')).toMatchObject({
+    url: 'https://api.test/users/{{ $json.id }}?x=1',
+    query: { who: '{{ $json["first name"] }}' },
+    body: '{{ $json.id }}',
+  })
+  expect(params(saved, 'n6')).toMatchObject({ body: '{{ $node["manualTrigger"].json.id }}' })
+})
+
+test('output pane: ports, console, table view, virtualized rows, pin and unpin', async ({ page }) => {
+  const m = await open(page)
+  const d = m.dialog
+  const out = d.getByLabel('Output data', { exact: true })
+
+  await m.inspect('if')
+  await expect(d.getByRole('button', { name: 'true · 2' })).toHaveAttribute('aria-pressed', 'true')
+  await d.getByRole('button', { name: 'false · 1' }).click()
+  await d.getByRole('radio', { name: 'Table' }).last().click()
+  await expect(out.getByText('3', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await m.inspect('code')
+  await d.getByText('Console').click()
+  await expect(d.getByLabel('Console')).toHaveText('hello from code')
+  await page.keyboard.press('Escape')
+
+  await m.inspect('merge')
+  await expect(out).toContainText('item 0')
+  expect(await out.locator('[data-index]').count()).toBeLessThan(50) // of 5000
+
+  // Pin httpRequest's output: badge on the canvas, and the pane shows the pinned items.
+  await page.keyboard.press('Escape')
+  await m.inspect('httpRequest')
+  await d.getByRole('button', { name: 'Pin', exact: true }).click()
+  await expect(d.getByText('Pinned', { exact: true })).toBeVisible()
+  expect(m.pins.n2).toEqual([{ json: { ok: true } }])
+  // The modal hides the canvas from the accessibility tree: close it to see the badge.
+  await page.keyboard.press('Escape')
+  const http = page.locator('.react-flow__node').filter({ hasText: /^httpRequest/ })
+  await expect(http.getByRole('img', { name: 'Pinned data' })).toBeVisible()
+  await m.inspect('httpRequest')
+
+  // Edit the pinned JSON, then unpin.
+  await d.getByRole('button', { name: 'Edit' }).click()
+  await monaco(page, 'Pinned data', '{"id": 7}')
+  await d.getByRole('button', { name: 'Save pinned data' }).click()
+  await expect.poll(() => m.pins.n2).toEqual([{ json: { id: 7 } }])
+  await expect(out).toContainText('7')
+  await d.getByRole('button', { name: 'Unpin' }).click()
+  await expect(d.getByText('Pinned', { exact: true })).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(http.getByRole('img', { name: 'Pinned data' })).toBeHidden()
+  expect(m.pinCalls).toEqual(['PUT n2', 'PUT n2', 'DELETE n2'])
 })

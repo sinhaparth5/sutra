@@ -58,3 +58,28 @@ export const labelize = (key: string) => {
   const s = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
+
+/** `{{ $json.user.id }}` for a field of the direct input, `{{ $node["Fetch"].json.user.id }}` for another node's. */
+export function exprFor(path: (string | number)[], node?: string) {
+  const root = node === undefined ? '$json' : `$node[${JSON.stringify(node)}].json`
+  const tail = path
+    .map((k) =>
+      typeof k === 'number' ? `[${k}]` : /^[A-Za-z_$][\w$]*$/.test(k) ? `.${k}` : `[${JSON.stringify(k)}]`,
+    )
+    .join('')
+  return `{{ ${root}${tail} }}`
+}
+
+/** Nodes upstream of `id`, nearest first (breadth-first over edges, each once). */
+export function ancestors(id: string, edges: { source: string; target: string }[]) {
+  const out: string[] = []
+  for (let q = [id]; q.length;) {
+    const next: string[] = []
+    for (const t of q)
+      for (const e of edges)
+        if (e.target === t && e.source !== id && !out.includes(e.source))
+          (out.push(e.source), next.push(e.source))
+    q = next
+  }
+  return out
+}

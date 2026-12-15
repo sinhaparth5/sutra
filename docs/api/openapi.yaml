@@ -221,6 +221,44 @@ paths:
           headers: { Retry-After: { schema: { type: integer } } }
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
+  /workflows/{id}/pins:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      summary: Pinned items per node id; manual runs use them instead of running the node
+      operationId: listPins
+      responses:
+        "200":
+          description: Node id to its pinned items
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: { $ref: "#/components/schemas/PinnedItems" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /workflows/{id}/pins/{nodeId}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+      - { name: nodeId, in: path, required: true, schema: { type: string } }
+    put:
+      summary: Pin items to a node; a manual run emits them on its first port without running it
+      operationId: putPin
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PinnedItems" } } }
+      responses:
+        "200":
+          description: The stored items
+          content: { application/json: { schema: { $ref: "#/components/schemas/PinnedItems" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      summary: Unpin a node
+      operationId: deletePin
+      responses:
+        "204": { description: Unpinned (or was not pinned) }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /stats:
     get:
       summary: Dashboard counters over executions started in the last 24 hours
@@ -546,7 +584,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/NodeRunSummary"
         - type: object
-          required: [input, output]
+          required: [input, output, logs]
           properties:
             input:
               type: array
@@ -560,3 +598,13 @@ components:
               items:
                 type: object
                 properties: { json: {}, port: { type: string } }
+            logs:
+              type: string
+              description: Code node console lines, newline-terminated ("" for none)
+
+    PinnedItems:
+      type: array
+      items:
+        type: object
+        required: [json]
+        properties: { json: { type: object, additionalProperties: true } }

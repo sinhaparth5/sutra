@@ -279,6 +279,9 @@ std::span<const Api::Route> Api::routes() {
       {"POST", "/workflows/{id}/deactivate", &Api::toggle_workflow},
       {"POST", "/workflows/{id}/webhook-test", &Api::listen_webhook_test},
       {"POST", "/workflows/{id}/run", &Api::run_workflow},
+      {"GET", "/workflows/{id}/pins", &Api::list_pins},
+      {"PUT", "/workflows/{id}/pins/{nodeId}", &Api::put_pin},
+      {"DELETE", "/workflows/{id}/pins/{nodeId}", &Api::delete_pin},
       {"GET", "/schedules", &Api::list_schedules},
       {"GET", "/stats", &Api::get_stats},
       {"GET", "/executions", &Api::list_executions},
@@ -332,11 +335,20 @@ std::string Api::start(const std::string& workflow_id, Workflow wf) {
     const auto* t = builtin_node_type(n.type);
     return t && t->trigger;
   });
+  std::map<std::string, Items> pinned;  // manual runs only: the executor ignores pins otherwise
+  auto r = db_.read();
+  auto s = r->query("SELECT node_id, data_zst FROM pinned_data WHERE workflow_id = ?");
+  s.bind(workflow_id);
+  while (s.step()) {
+    auto& items = pinned[std::string{s.text(0)}];
+    for (auto& j : json::parse(storage::decompress(s.blob(1))))
+      items.push_back({.json = std::move(j["json"]), .binary = {}, .paired = {}});
+  }
   ExecutionRequest req{
       .info = {.id = "", .workflow_id = workflow_id, .mode = "manual", .workflow_name = ""},
       .start = trigger->id,
       .trigger_items = Items{Item{}},
-      .pinned = {},
+      .pinned = std::move(pinned),
       .respond = {}};
   if (!queue_.submit(std::move(wf), req))
     throw HttpError{429, "queue_full", "execution queue is full, retry later"};

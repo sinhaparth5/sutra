@@ -176,6 +176,46 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/workflows/{id}/pins': {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    /** Pinned items per node id; manual runs use them instead of running the node */
+    get: operations['listPins']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/workflows/{id}/pins/{nodeId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+        nodeId: string
+      }
+      cookie?: never
+    }
+    get?: never
+    /** Pin items to a node; a manual run emits them on its first port without running it */
+    put: operations['putPin']
+    post?: never
+    /** Unpin a node */
+    delete: operations['deletePin']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/stats': {
     parameters: {
       query?: never
@@ -443,7 +483,14 @@ export interface components {
         json?: unknown
         port?: string
       }[]
+      /** @description Code node console lines, newline-terminated ("" for none) */
+      logs: string
     }
+    PinnedItems: {
+      json: {
+        [key: string]: unknown
+      }
+    }[]
   }
   responses: {
     /** @description `invalid_json`, `bad_request` or `invalid_workflow` (details: diagnostics or `{path}`) */
@@ -811,6 +858,82 @@ export interface operations {
           'application/json': components['schemas']['Error']
         }
       }
+    }
+  }
+  listPins: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Node id to its pinned items */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            [key: string]: components['schemas']['PinnedItems']
+          }
+        }
+      }
+      404: components['responses']['NotFound']
+    }
+  }
+  putPin: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+        nodeId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PinnedItems']
+      }
+    }
+    responses: {
+      /** @description The stored items */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PinnedItems']
+        }
+      }
+      400: components['responses']['BadRequest']
+      404: components['responses']['NotFound']
+    }
+  }
+  deletePin: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+        nodeId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Unpinned (or was not pinned) */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      404: components['responses']['NotFound']
     }
   }
   getStats: {

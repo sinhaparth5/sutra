@@ -9,9 +9,18 @@ import {
   type EdgeProps,
   type NodeProps,
 } from '@xyflow/react'
+import { Pin } from 'lucide-react'
 import { createElement, memo, useContext, useEffect, useRef } from 'react'
 
-import { inputsOf, labelOf, outputsOf, TypesContext, type FlowEdge, type FlowNode } from '@/lib/graph'
+import {
+  inputsOf,
+  labelOf,
+  outputsOf,
+  PinsContext,
+  TypesContext,
+  type FlowEdge,
+  type FlowNode,
+} from '@/lib/graph'
 import { nodeIcon } from '@/lib/node-icons'
 import { cn } from '@/lib/utils'
 
@@ -26,6 +35,7 @@ const handle = '!size-2.5 !border-2 !border-card !bg-muted-foreground'
 export const WorkflowNode = memo(function WorkflowNode({ id, data, selected }: NodeProps<FlowNode>) {
   const { def, run } = data
   const type = useContext(TypesContext).get(def.type)
+  const pinned = useContext(PinsContext).has(id)
   const outs = useNodeConnections({ handleType: 'source' })
   const ins = useNodeConnections({ handleType: 'target' })
   const outputs = outputsOf(
@@ -74,6 +84,11 @@ export const WorkflowNode = memo(function WorkflowNode({ id, data, selected }: N
             {def.disabled && ' · disabled'}
           </div>
         </div>
+        {pinned && (
+          <Pin className="size-3.5 shrink-0 text-primary" role="img" aria-label="Pinned data">
+            <title>Pinned data: manual runs use it instead of running this node</title>
+          </Pin>
+        )}
       </div>
       {type?.trigger && (
         <span className="absolute -top-2.5 left-2 rounded border bg-card px-1 font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
