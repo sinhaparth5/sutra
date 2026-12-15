@@ -14,8 +14,13 @@ export default defineConfig({
     // into the network tab. Keep the dir in sync with kStaticPrefix in http_server.cpp.
     assetsDir: '_sutra',
     sourcemap: false,
-    chunkSizeWarningLimit: 600,
+    // Monaco (~4 MB) and its TS worker (~7 MB) are lazy chunks loaded only by the inspector.
+    chunkSizeWarningLimit: 7500,
     rolldownOptions: {
+      // react-compiler-runtime's "use no memo" directive is meant to be dropped by bundlers.
+      onwarn(w, warn) {
+        if (w.code !== 'MODULE_LEVEL_DIRECTIVE') warn(w)
+      },
       output: {
         entryFileNames: '_sutra/[hash].js',
         chunkFileNames: '_sutra/[hash].js',
