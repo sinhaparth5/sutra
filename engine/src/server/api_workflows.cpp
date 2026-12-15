@@ -1,11 +1,13 @@
 // Node types, workflows (CRUD, validate, activate, run) and the schedules timeline.
 #include "server/api.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <map>
 #include <string>
 
 #include "api_internal.hpp"
+#include "core/node_types.hpp"
 #include "core/uuid.hpp"
 #include "core/validate.hpp"
 
@@ -22,9 +24,14 @@ ApiResponse Api::list_workflows(const Req& rq) {
     throw HttpError{400, "bad_request", "malformed cursor"};
   const auto limit = limit_param(rq.query);
   auto r = db_.read();
-  auto s = r->query(std::string{kWorkflowSelect} +
-                    "WHERE ?1 = '' OR (updated_at, id) < (?1, ?2) "
-                    "ORDER BY updated_at DESC, id DESC LIMIT ?3");
+  // Columns 7-8: the newest execution, one index seek each on executions_workflow_started.
+  auto s = r->query(
+      "SELECT id, name, active, version, created_at, updated_at, definition_json, "
+      "(SELECT status FROM executions e WHERE e.workflow_id = w.id ORDER BY started_at DESC "
+      "LIMIT 1), (SELECT started_at FROM executions e WHERE e.workflow_id = w.id ORDER BY "
+      "started_at DESC LIMIT 1) FROM workflows w "
+      "WHERE ?1 = '' OR (updated_at, id) < (?1, ?2) "
+      "ORDER BY updated_at DESC, id DESC LIMIT ?3");
   s.bind(cursor.substr(0, comma), comma == cursor.npos ? "" : cursor.substr(comma + 1), limit + 1);
   json items = json::array(), next = nullptr;
   while (s.step()) {
@@ -33,7 +40,20 @@ ApiResponse Api::list_workflows(const Req& rq) {
              items.back()["id"].get<std::string>();
       break;
     }
-    items.push_back(workflow_row(s, false));
+    auto item = workflow_row(s, false);
+    const auto def = json::parse(s.text(6));
+    json triggers = json::array();
+    for (const auto& n : def["nodes"]) {
+      const auto* t = builtin_node_type(n["type"].get<std::string>());
+      if (t && t->trigger && !n.value("disabled", false) &&
+          !std::ranges::contains(triggers, n["type"]))
+        triggers.push_back(n["type"]);
+    }
+    item["triggers"] = triggers;
+    item["nodeCount"] = def["nodes"].size();
+    item["lastExecution"] =
+        s.is_null(7) ? json(nullptr) : json{{"status", s.text(7)}, {"startedAt", s.text(8)}};
+    items.push_back(std::move(item));
   }
   return reply({{"items", items}, {"nextCursor", next}});
 }

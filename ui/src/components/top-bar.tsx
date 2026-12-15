@@ -1,10 +1,11 @@
-import { Link, useRouterState } from '@tanstack/react-router'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { Bell, ChevronRight, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { findNav } from '@/lib/nav'
+import { useCreateWorkflow } from '@/lib/queries'
 import { useTelemetry, type Connection } from '@/lib/telemetry'
 import { cn } from '@/lib/utils'
 
@@ -32,6 +33,8 @@ const fmt = new Intl.DateTimeFormat('en-US', {
 })
 
 export function TopBar() {
+  const navigate = useNavigate()
+  const create = useCreateWorkflow()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const current = findNav(pathname)
   const conn = pill[useTelemetry()]
@@ -67,11 +70,20 @@ export function TopBar() {
         <Button variant="outline" size="icon" aria-label="Notifications">
           <Bell />
         </Button>
-        <Button asChild>
-          <Link to="/workflows">
-            <Plus />
-            New workflow
-          </Link>
+        <Button
+          disabled={create.isPending}
+          onClick={() =>
+            create.mutate(
+              { version: 1, name: 'Untitled workflow', nodes: [], edges: [] },
+              {
+                onSuccess: (w) =>
+                  void navigate({ to: '/workflows/$workflowId', params: { workflowId: w.id } }),
+              },
+            )
+          }
+        >
+          <Plus />
+          New workflow
         </Button>
       </div>
     </header>

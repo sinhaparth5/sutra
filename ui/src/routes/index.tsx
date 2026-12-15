@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ChevronRight, CircleCheck, CircleX, Play, Workflow, type LucideIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
 
 import { Page } from '@/components/page'
 import { StatusBadge, type ExecutionStatus as BadgeStatus } from '@/components/status-badge'
@@ -16,6 +15,7 @@ import {
   useWorkflows,
   workflowsQuery,
 } from '@/lib/queries'
+import { useNow } from '@/lib/use-now'
 
 export const Route = createFileRoute('/')({
   loader: ({ context: { queryClient: qc } }) =>
@@ -28,16 +28,6 @@ export const Route = createFileRoute('/')({
   head: () => ({ meta: [{ title: 'Overview · sutra' }] }),
   component: Overview,
 })
-
-/** Re-renders every 30 s so relative times keep moving. */
-function useNow() {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30_000)
-    return () => clearInterval(t)
-  }, [])
-  return now
-}
 
 function Kpi(props: { icon: LucideIcon; value: string; caption: string; to: '/workflows' | '/executions' }) {
   return (

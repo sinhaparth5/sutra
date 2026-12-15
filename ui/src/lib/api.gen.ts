@@ -358,6 +358,16 @@ export interface components {
       /** Format: date-time */
       updatedAt: string
     }
+    WorkflowListItem: components['schemas']['WorkflowSummary'] & {
+      /** @description enabled trigger node types */
+      triggers: string[]
+      nodeCount: number
+      lastExecution: null | {
+        status: components['schemas']['ExecutionStatus']
+        /** Format: date-time */
+        startedAt: string
+      }
+    }
     Workflow: components['schemas']['WorkflowSummary'] & {
       definition: components['schemas']['Definition']
     }
@@ -504,7 +514,7 @@ export interface operations {
         }
         content: {
           'application/json': {
-            items: components['schemas']['WorkflowSummary'][]
+            items: components['schemas']['WorkflowListItem'][]
             nextCursor: string | null
           }
         }

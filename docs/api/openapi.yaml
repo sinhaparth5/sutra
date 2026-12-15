@@ -44,7 +44,7 @@ paths:
                 type: object
                 required: [items, nextCursor]
                 properties:
-                  items: { type: array, items: { $ref: "#/components/schemas/WorkflowSummary" } }
+                  items: { type: array, items: { $ref: "#/components/schemas/WorkflowListItem" } }
                   nextCursor: { type: [string, "null"] }
         "400": { $ref: "#/components/responses/BadRequest" }
     post:
@@ -444,6 +444,23 @@ components:
         version: { type: integer }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+
+    WorkflowListItem:
+      allOf:
+        - $ref: "#/components/schemas/WorkflowSummary"
+        - type: object
+          required: [triggers, nodeCount, lastExecution]
+          properties:
+            triggers: { type: array, items: { type: string }, description: enabled trigger node types, deduplicated }
+            nodeCount: { type: integer }
+            lastExecution:
+              oneOf:
+                - type: "null"
+                - type: object
+                  required: [status, startedAt]
+                  properties:
+                    status: { $ref: "#/components/schemas/ExecutionStatus" }
+                    startedAt: { type: string, format: date-time }
 
     Workflow:
       allOf:

@@ -9,6 +9,8 @@ import {
   type ExecutionPage,
   type ExecutionStatus,
   type Stats,
+  type WorkflowListItem,
+  type WorkflowPage,
 } from './api'
 import { keys } from './queries'
 
@@ -56,6 +58,17 @@ type Pages = InfiniteData<ExecutionPage>
 const bumpStats = (qc: QueryClient, k: 'executions' | 'succeeded' | 'failed') =>
   qc.setQueryData<Stats>(keys.stats, (s) => s && { ...s, [k]: s[k] + 1 })
 
+// ponytail: with overlapping runs the card shows whichever frame came last, not strictly the newest run.
+const setLastRun = (
+  qc: QueryClient,
+  id: string,
+  last: (w: WorkflowListItem) => WorkflowListItem['lastExecution'],
+) =>
+  qc.setQueryData<WorkflowPage>(
+    keys.workflows,
+    (p) => p && { ...p, items: p.items.map((w) => (w.id === id ? { ...w, lastExecution: last(w) } : w)) },
+  )
+
 /** Folds one frame into the Query cache. Exported for telemetry.check.ts. */
 export function applyFrame(qc: QueryClient, f: Frame) {
   switch (f.type) {
@@ -85,6 +98,7 @@ export function applyFrame(qc: QueryClient, f: Frame) {
         },
       )
       bumpStats(qc, 'executions')
+      setLastRun(qc, f.workflowId, () => ({ status: 'RUNNING', startedAt: f.serverTime }))
       return
     }
     case 'NODE_RUNNING':
@@ -111,6 +125,7 @@ export function applyFrame(qc: QueryClient, f: Frame) {
       qc.setQueryData<ExecutionDetail>(keys.execution(f.executionId), (e) => e && { ...e, ...patch })
       if (f.status === 'SUCCESS') bumpStats(qc, 'succeeded')
       if (f.status === 'FAILED') bumpStats(qc, 'failed')
+      setLastRun(qc, f.workflowId, (w) => w.lastExecution && { ...w.lastExecution, status: f.status })
       qc.setQueriesData<Pages>(
         { queryKey: ['executions', 'list'] },
         (d) =>

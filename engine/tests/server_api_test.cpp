@@ -164,6 +164,9 @@ TEST_CASE("api: workflow list pages by updatedAt, id", "[api]") {
   REQUIRE(page1["items"].size() == 2);
   CHECK(page1["items"][0]["name"] == "c");  // newest first
   CHECK_FALSE(page1["items"][0].contains("definition"));
+  CHECK(page1["items"][0]["triggers"] == json{"manualTrigger"});
+  CHECK(page1["items"][0]["nodeCount"] == 2);
+  CHECK(page1["items"][0]["lastExecution"].is_null());
   REQUIRE(page1["nextCursor"].is_string());
 
   const std::string cursor = page1["nextCursor"];
@@ -233,6 +236,10 @@ TEST_CASE("api: run a workflow and read its execution", "[api]") {
   CHECK(node["output"][0]["port"] == "main");
   CHECK(s.call("GET", "/api/v1/executions/" + eid + "/nodes/zzz").first == 404);
   CHECK(s.call("GET", "/api/v1/executions/missing").first == 404);
+
+  const auto last = s.call("GET", "/api/v1/workflows").second["items"][0]["lastExecution"];
+  CHECK(last["status"] == "SUCCESS");
+  CHECK(last["startedAt"] == e["startedAt"]);
 
   auto [list_st, list] = s.call("GET", "/api/v1/executions?workflowId=" + wid + "&status=SUCCESS");
   CHECK(list_st == 200);

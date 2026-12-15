@@ -8,7 +8,7 @@ import {
 } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
-import { api, ApiError, type Definition, type ExecutionFilter, type Workflow } from './api'
+import { api, ApiError, type Definition, type ExecutionFilter, type Workflow, type WorkflowPage } from './api'
 
 // Every key starts with its resource, so invalidating ['executions'] hits lists and details alike.
 export const keys = {
@@ -77,6 +77,63 @@ export function useSaveWorkflow(id: string) {
     onSuccess: (saved) => {
       qc.setQueryData(key, saved)
       void qc.invalidateQueries({ queryKey: keys.workflows, exact: true })
+    },
+  })
+}
+
+/** Flips the switch at once; a refusal (e.g. 409 webhook path taken) flips it back with a toast. */
+export function useSetActive() {
+  const qc = useQueryClient()
+  const patch = (id: string, active: boolean) =>
+    qc.setQueryData<WorkflowPage>(
+      keys.workflows,
+      (p) => p && { ...p, items: p.items.map((w) => (w.id === id ? { ...w, active } : w)) },
+    )
+  return useMutation({
+    mutationFn: ({ id, active }: { id: string; active: boolean }) => api.setActive(id, active),
+    onMutate: async ({ id, active }) => {
+      await qc.cancelQueries({ queryKey: keys.workflows, exact: true })
+      patch(id, active)
+    },
+    onError: (err, { id, active }) => {
+      patch(id, !active)
+      toast.error(active ? 'Could not activate' : 'Could not deactivate', { description: err.message })
+    },
+    onSuccess: (w) => {
+      patch(w.id, w.active)
+      qc.setQueryData(keys.workflow(w.id), w)
+      void qc.invalidateQueries({ queryKey: keys.stats })
+      void qc.invalidateQueries({ queryKey: ['schedules'] })
+    },
+  })
+}
+
+/** Creates (new, duplicate, import) or deletes, then refreshes the list. */
+export function useCreateWorkflow() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.createWorkflow,
+    onError: (err) => toast.error('Could not create workflow', { description: err.message }),
+    onSuccess: (w) => {
+      qc.setQueryData(keys.workflow(w.id), w)
+      void qc.invalidateQueries({ queryKey: keys.workflows, exact: true })
+    },
+  })
+}
+
+export function useDeleteWorkflow() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.deleteWorkflow,
+    onError: (err) => toast.error('Could not delete workflow', { description: err.message }),
+    onSuccess: (_, id) => {
+      qc.setQueryData<WorkflowPage>(
+        keys.workflows,
+        (p) => p && { ...p, items: p.items.filter((w) => w.id !== id) },
+      )
+      qc.removeQueries({ queryKey: keys.workflow(id), exact: true })
+      void qc.invalidateQueries({ queryKey: keys.stats })
+      void qc.invalidateQueries({ queryKey: ['schedules'] })
     },
   })
 }

@@ -3,6 +3,7 @@ import type { components, operations } from './api.gen'
 export type Schemas = components['schemas']
 export type Workflow = Schemas['Workflow']
 export type WorkflowSummary = Schemas['WorkflowSummary']
+export type WorkflowListItem = Schemas['WorkflowListItem']
 export type Definition = Schemas['Definition']
 export type Execution = Schemas['Execution']
 export type ExecutionStatus = Schemas['ExecutionStatus']
@@ -78,6 +79,11 @@ export const api = {
   nodeTypes: () => request<Ok<'listNodeTypes'>>('GET', '/node-types'),
   workflows: (query: Query<'listWorkflows'> = {}) => request<WorkflowPage>('GET', '/workflows', { query }),
   workflow: (id: string) => request<Workflow>('GET', `/workflows/${enc(id)}`),
+  createWorkflow: (definition: Definition) =>
+    request<Workflow>('POST', '/workflows', { body: { definition } }),
+  deleteWorkflow: (id: string) => request<void>('DELETE', `/workflows/${enc(id)}`),
+  setActive: (id: string, active: boolean) =>
+    request<Workflow>('POST', `/workflows/${enc(id)}/${active ? 'activate' : 'deactivate'}`),
   saveWorkflow: (id: string, version: number, definition: Definition) =>
     request<Workflow>('PUT', `/workflows/${enc(id)}`, { body: { version, definition } }),
   executions: (query: Query<'listExecutions'> = {}) =>
