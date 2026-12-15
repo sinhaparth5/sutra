@@ -46,6 +46,7 @@
       "id": "01936f3b-0000-7000-8000-000000000002",
       "maxTries": 5,
       "name": "Lookup company",
+      "notes": "Clearbit-style lookup; failures go to the error port.",
       "onError": "errorPort",
       "parameters": {
         "headers": {

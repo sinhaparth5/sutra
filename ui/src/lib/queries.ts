@@ -1,5 +1,6 @@
 import {
   infiniteQueryOptions,
+  keepPreviousData,
   queryOptions,
   useInfiniteQuery,
   useMutation,
@@ -7,6 +8,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import { api, ApiError, type Definition, type ExecutionFilter, type Workflow, type WorkflowPage } from './api'
@@ -52,6 +54,33 @@ export const useExecution = (id: string) => useQuery(executionQuery(id))
 export const useNodeTypes = () => useQuery(nodeTypesQuery())
 export const useSchedules = (from?: string, to?: string) => useQuery(schedulesQuery(from, to))
 export const useStats = () => useQuery(statsQuery())
+
+/** The node's input/output in the workflow's latest execution; null when that run didn't reach it. */
+export const useLastRun = (workflowId: string, nodeId: string) =>
+  useQuery({
+    // Under 'executions' so a finished run (telemetry invalidates executions) refreshes it.
+    queryKey: ['executions', 'lastRun', workflowId, nodeId],
+    queryFn: async () => {
+      const last = (await api.executions({ workflowId, limit: 1 })).items[0]
+      return last ? api.nodeRun(last.id, nodeId).catch(() => null) : null
+    },
+  })
+
+/** The engine's resolution of `expression` for a sample item, 250 ms after typing stops. */
+export function usePreview(expression: string, json: unknown) {
+  const [settled, setSettled] = useState(expression)
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(expression), 250)
+    return () => clearTimeout(t)
+  }, [expression])
+  return useQuery({
+    queryKey: ['preview', settled, json],
+    queryFn: () => api.preview(settled, json),
+    enabled: settled.includes('{{'),
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+  })
+}
 
 /** Saves optimistically; on a 409 rolls back and offers to load the newer version. */
 export function useSaveWorkflow(id: string) {

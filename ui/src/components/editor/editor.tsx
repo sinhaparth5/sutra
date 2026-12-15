@@ -19,6 +19,7 @@ import {
 import { Keyboard, Plus, Save } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
+import { Inspector } from '@/components/editor/inspector'
 import { NodePalette } from '@/components/editor/node-palette'
 import { Shortcuts } from '@/components/editor/shortcuts'
 import { WorkflowEdge, WorkflowNode } from '@/components/editor/workflow-node'
@@ -72,6 +73,7 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
   const [saved, setSaved] = useState({ version: workflow.version, json: initial.json })
   const [palette, setPalette] = useState(false)
   const [help, setHelp] = useState(false)
+  const [inspecting, setInspecting] = useState<string>()
   const [tip, setTip] = useState<{ x: number; y: number; text: string }>()
   const wrapper = useRef<HTMLDivElement>(null)
   const { screenToFlowPosition, fitView } = useReactFlow()
@@ -262,6 +264,10 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
       setEdges((es) => [...es, flowEdge({ source: from.id, sourcePort: port, target: n.id, targetPort: 0 })])
   }
 
+  const inspected = nodes.find((n) => n.id === inspecting)
+  const setDef = (id: string, def: FlowNode['data']['def']) =>
+    setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, def } } : n)))
+
   return (
     <TypesContext value={typeMap}>
       <div
@@ -289,7 +295,10 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
           onConnect={onConnect}
           onConnectEnd={onConnectEnd}
           isValidConnection={(c) => !connectError(c, edges)}
-          deleteKeyCode={['Backspace', 'Delete']}
+          onNodeDoubleClick={(_, n) => setInspecting(n.id)}
+          zoomOnDoubleClick={false}
+          // The inspector's buttons sit outside the canvas, but xyflow listens on the document.
+          deleteKeyCode={inspected ? null : ['Backspace', 'Delete']}
           snapToGrid
           snapGrid={[GRID, GRID]}
           fitView
@@ -334,6 +343,16 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
           </div>
         )}
         <Shortcuts open={help} onOpenChange={setHelp} />
+        {inspected && (
+          <Inspector
+            key={inspected.id}
+            workflowId={workflow.id}
+            node={inspected.data.def}
+            type={typeMap.get(inspected.data.def.type)}
+            onChange={(def) => setDef(inspected.id, def)}
+            onClose={() => setInspecting(undefined)}
+          />
+        )}
         {tip && (
           <div
             role="alert"

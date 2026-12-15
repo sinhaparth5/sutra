@@ -21,6 +21,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/expressions/preview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Resolve a parameter value's {{ }} against a sample item (inspector live preview) */
+    post: operations['previewExpression']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/workflows': {
     parameters: {
       query?: never
@@ -339,6 +356,7 @@ export interface components {
        * @enum {unknown}
        */
       onError: 'stop' | 'continue' | 'errorPort'
+      notes?: string
     }
     Edge: {
       source: string
@@ -492,6 +510,38 @@ export interface operations {
           'application/json': components['schemas']['NodeType'][]
         }
       }
+    }
+  }
+  previewExpression: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          expression: string
+          /** @description $json of the sample item; default {} */
+          json?: Record<string, never>
+        }
+      }
+    }
+    responses: {
+      /** @description The resolved value, or why the expression failed */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            value?: unknown
+            error?: string
+          }
+        }
+      }
+      400: components['responses']['BadRequest']
     }
   }
   listWorkflows: {

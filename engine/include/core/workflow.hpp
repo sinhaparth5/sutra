@@ -32,6 +32,7 @@ struct Node {
   std::int64_t max_tries = 3;
   std::int64_t timeout_ms = 0;  // 0 = no per-node timeout
   OnError on_error = OnError::Stop;
+  std::string notes;  // free text for people; the engine ignores it
 };
 
 struct Edge {

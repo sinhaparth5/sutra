@@ -107,6 +107,7 @@ Node parse_node(const json& j, const std::string& path) {
   if (it == std::end(kOnError))
     throw WorkflowError{o.at("onError"), "expected one of stop, continue, errorPort"};
   n.on_error = it->first;
+  n.notes = o.str("notes", "");
   o.done();
   return n;
 }
@@ -197,6 +198,7 @@ std::string serialize_workflow(const Workflow& wf) {
                      {"maxTries", n.max_tries},
                      {"timeoutMs", n.timeout_ms},
                      {"onError", on_error->second}});
+    if (!n.notes.empty()) nodes.back()["notes"] = n.notes;
   }
   json edges = json::array();
   for (const Edge& e : wf.edges)

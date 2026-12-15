@@ -8,6 +8,8 @@ export type Definition = Schemas['Definition']
 export type Execution = Schemas['Execution']
 export type ExecutionStatus = Schemas['ExecutionStatus']
 export type NodeType = Schemas['NodeType']
+export type NodeRun = Schemas['NodeRun']
+export type Preview = Ok<'previewExpression'>
 
 type Ok<Op extends keyof operations> = operations[Op]['responses'] extends
   | { 200: { content: { 'application/json': infer T } } }
@@ -90,6 +92,10 @@ export const api = {
   executions: (query: Query<'listExecutions'> = {}) =>
     request<ExecutionPage>('GET', '/executions', { query }),
   execution: (id: string) => request<ExecutionDetail>('GET', `/executions/${enc(id)}`),
+  nodeRun: (id: string, nodeId: string) =>
+    request<NodeRun>('GET', `/executions/${enc(id)}/nodes/${enc(nodeId)}`),
+  preview: (expression: string, json: unknown) =>
+    request<Preview>('POST', '/expressions/preview', { body: { expression, json } }),
   stats: () => request<Stats>('GET', '/stats'),
   schedules: (query: Query<'listSchedules'> = {}) => request<Schedules>('GET', '/schedules', { query }),
 }

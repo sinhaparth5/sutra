@@ -57,6 +57,7 @@ Full examples: [`engine/tests/fixtures/`](../engine/tests/fixtures/).
 | `retryOnFail` | boolean | `false` | Retry the node on failure, up to `maxTries` attempts in total. |
 | `maxTries` | integer ≥ 1 | `3` | |
 | `timeoutMs` | integer ≥ 0 | `0` | Per-attempt timeout; `0` means none. |
+| `notes` | string | `""` | Free text shown in the editor's node settings; the engine ignores it. |
 | `onError` | `"stop"` \| `"continue"` \| `"errorPort"` | `"stop"` | `stop` fails the execution; `continue` passes the input on; `errorPort` sends failed items out of the `error` port. |
 
 ### `scheduleTrigger` parameters

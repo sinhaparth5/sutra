@@ -268,6 +268,7 @@ std::span<const Api::Route> Api::routes() {
   // Paths as in docs/api/openapi.yaml; a {param} matches any one segment.
   static const Route table[] = {
       {"GET", "/node-types", &Api::get_node_types},
+      {"POST", "/expressions/preview", &Api::preview_expression},
       {"GET", "/workflows", &Api::list_workflows},
       {"POST", "/workflows/validate", &Api::check_workflow},
       {"POST", "/workflows", &Api::create_workflow},

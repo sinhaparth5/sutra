@@ -109,6 +109,16 @@ TEST_CASE("api: node types, routing and auth", "[api]") {
   CHECK(s.call("GET", "/api/v1/nope").first == 404);
   CHECK(code(s.call("PATCH", "/api/v1/workflows").second) == "not_found");
 
+  const auto preview = [&](json body) { return s.call("POST", "/api/v1/expressions/preview", body); };
+  CHECK(preview({{"expression", "{{ $json.a * 2 }}"}, {"json", {{"a", 21}}}}).second ==
+        json{{"value", 42}});
+  CHECK(preview({{"expression", "hi {{ $json.n }}"}, {"json", {{"n", "x"}}}}).second ==
+        json{{"value", "hi x"}});
+  CHECK(preview({{"expression", "{{ nope }}"}}).second["error"].get<std::string>().starts_with(
+      "ReferenceError"));
+  CHECK(preview({{"expression", "{{ while(true){} }}"}}).second.contains("error"));
+  CHECK(preview({{"expression", 1}}).first == 400);
+
   Server locked{"s3cret"};
   CHECK(locked.api.handle("GET", "/api/v1/node-types", "").status == 401);
   CHECK(locked.api.handle("GET", "/api/v1/node-types", "", "Bearer wrong").status == 401);

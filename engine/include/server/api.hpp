@@ -97,6 +97,7 @@ class Api {
   ApiResponse list_executions(const Req& rq);
   ApiResponse list_schedules(const Req& rq);
   ApiResponse list_workflows(const Req& rq);
+  ApiResponse preview_expression(const Req& rq);
   ApiResponse listen_webhook_test(const Req& rq);
   ApiResponse read_execution(const Req& rq);
   ApiResponse read_node_run(const Req& rq);

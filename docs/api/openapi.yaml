@@ -25,6 +25,32 @@ paths:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/NodeType" } }
 
+  /expressions/preview:
+    post:
+      summary: Resolve a parameter value's {{ }} against a sample item (inspector live preview)
+      operationId: previewExpression
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expression]
+              properties:
+                expression: { type: string }
+                json: { type: object, description: "$json of the sample item; default {}" }
+      responses:
+        "200":
+          description: The resolved value, or why the expression failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  value: {}
+                  error: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
   /workflows:
     get:
       summary: List workflows, most recently updated first
@@ -424,6 +450,7 @@ components:
         maxTries: { type: integer, default: 3 }
         timeoutMs: { type: integer, default: 0 }
         onError: { enum: [stop, continue, errorPort], default: stop }
+        notes: { type: string }
 
     Edge:
       type: object

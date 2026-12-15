@@ -23,6 +23,17 @@ export default defineConfig({
       },
     },
   },
+  // Monaco's workers, named the same way.
+  worker: {
+    format: 'es',
+    rolldownOptions: {
+      output: {
+        entryFileNames: '_sutra/[hash].js',
+        chunkFileNames: '_sutra/[hash].js',
+        assetFileNames: '_sutra/[hash][extname]',
+      },
+    },
+  },
   server: {
     proxy: {
       '/api': { target: engine, ws: true },

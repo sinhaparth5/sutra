@@ -1,0 +1,440 @@
+[
+  {
+    "casePorts": false,
+    "inputs": 1,
+    "outputs": ["main"],
+    "parameters": {
+      "properties": {
+        "code": {
+          "editor": "javascript",
+          "type": "string"
+        },
+        "mode": {
+          "enum": ["runOnceForAllItems", "runOnceForEachItem"]
+        }
+      },
+      "required": ["code"],
+      "type": "object"
+    },
+    "trigger": false,
+    "type": "code"
+  },
+  {
+    "casePorts": false,
+    "inputs": 1,
+    "outputs": ["main"],
+    "parameters": {
+      "properties": {
+        "args": {
+          "type": "array"
+        },
+        "command": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "env": {
+          "type": "object"
+        },
+        "envMode": {
+          "enum": ["merge", "replace"]
+        },
+        "maxOutputBytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shell": {
+          "type": "boolean"
+        },
+        "stdin": {}
+      },
+      "required": ["command"],
+      "type": "object"
+    },
+    "trigger": false,
+    "type": "executeCommand"
+  },
+  {
+    "casePorts": false,
+    "inputs": 1,
+    "outputs": ["main"],
+    "parameters": {
+      "properties": {
+        "auth": {
+          "properties": {
+            "password": {
+              "type": "string"
+            },
+            "token": {
+              "type": "string"
+            },
+            "type": {
+              "enum": ["none", "basic", "bearer", "credential"]
+            },
+            "user": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "batch": {
+          "type": "boolean"
+        },
+        "body": {},
+        "bodyType": {
+          "enum": ["none", "json", "form-urlencoded", "multipart", "raw"]
+        },
+        "contentType": {
+          "type": "string"
+        },
+        "followRedirects": {
+          "type": "boolean"
+        },
+        "fullResponse": {
+          "type": "boolean"
+        },
+        "headers": {
+          "type": "object"
+        },
+        "maxResponseBytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxTries": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "method": {
+          "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+        },
+        "query": {
+          "type": "object"
+        },
+        "responseFormat": {
+          "enum": ["json", "text", "binary"]
+        },
+        "retryBaseMs": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retryNonIdempotent": {
+          "type": "boolean"
+        },
+        "timeoutMs": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "url": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": ["url"],
+      "type": "object"
+    },
+    "trigger": false,
+    "type": "httpRequest"
+  },
+  {
+    "casePorts": false,
+    "inputs": 1,
+    "outputs": ["true", "false"],
+    "parameters": {
+      "properties": {
+        "combine": {
+          "enum": ["and", "or"]
+        },
+        "conditions": {
+          "items": {
+            "properties": {
+              "left": {},
+              "operator": {
+                "enum": [
+                  "eq",
+                  "ne",
+                  "gt",
+                  "gte",
+                  "lt",
+                  "lte",
+                  "contains",
+                  "notContains",
+                  "startsWith",
+                  "endsWith",
+                  "regex",
+                  "isEmpty",
+                  "isNotEmpty",
+                  "isTrue",
+                  "isFalse",
+                  "exists",
+                  "notExists"
+                ]
+              },
+              "right": {},
+              "type": {
+                "enum": ["string", "number", "boolean", "date"]
+              }
+            },
+            "required": ["left", "operator"],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": ["conditions"],
+      "type": "object"
+    },
+    "trigger": false,
+    "type": "if"
+  },
+  {
+    "casePorts": false,
+    "inputs": 0,
+    "outputs": ["main"],
+    "parameters": {
+      "type": "object"
+    },
+    "trigger": true,
+    "type": "manualTrigger"
+  },
+  {
+    "casePorts": false,
+    "inputs": -1,
+    "outputs": ["main"],
+    "parameters": {
+      "properties": {
+        "input1Field": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "input2Field": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "join": {
+          "enum": ["inner", "left"]
+        },
+        "mode": {
+          "enum": ["append", "joinByKey", "waitForAll"]
+        }
+      },
+      "type": "object"
+    },
+    "trigger": false,
+    "type": "merge"
+  },
+  {
+    "casePorts": false,
+    "inputs": 1,
+    "outputs": ["main"],
+    "parameters": {
+      "properties": {
+        "body": {},
+        "contentType": {},
+        "headers": {},
+        "respondWith": {
+          "enum": ["firstItem", "allItems", "text", "json"]
+        },
+        "status": {}
+      },
+      "type": "object"
+    },
+    "trigger": false,
+    "type": "respondToWebhook"
+  },
+  {
+    "casePorts": false,
+    "inputs": 0,
+    "outputs": ["main"],
+    "parameters": {
+      "properties": {
+        "cron": {
+          "type": "string"
+        },
+        "interval": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "missedRuns": {
+          "enum": ["skip", "runOnce"]
+        },
+        "timezone": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "trigger": true,
+    "type": "scheduleTrigger"
+  },
+  {
+    "casePorts": false,
+    "inputs": 1,
+    "outputs": ["main"],
+    "parameters": {
+      "properties": {
+        "fields": {
+          "items": {
+            "properties": {
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "enum": ["string", "number", "boolean", "json"]
+              },
+              "value": {}
+            },
+            "required": ["name"],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "keepOnlySet": {
+          "type": "boolean"
+        },
+        "remove": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rename": {
+          "items": {
+            "properties": {
+              "from": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "to": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["from", "to"],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "trigger": false,
+    "type": "setFields"
+  },
+  {
+    "casePorts": true,
+    "inputs": 1,
+    "outputs": ["fallback"],
+    "parameters": {
+      "properties": {
+        "fallback": {
+          "type": "boolean"
+        },
+        "mode": {
+          "enum": ["rules", "expression"]
+        },
+        "output": {},
+        "rules": {
+          "items": {
+            "properties": {
+              "combine": {
+                "enum": ["and", "or"]
+              },
+              "conditions": {
+                "items": {
+                  "properties": {
+                    "left": {},
+                    "operator": {
+                      "enum": [
+                        "eq",
+                        "ne",
+                        "gt",
+                        "gte",
+                        "lt",
+                        "lte",
+                        "contains",
+                        "notContains",
+                        "startsWith",
+                        "endsWith",
+                        "regex",
+                        "isEmpty",
+                        "isNotEmpty",
+                        "isTrue",
+                        "isFalse",
+                        "exists",
+                        "notExists"
+                      ]
+                    },
+                    "right": {},
+                    "type": {
+                      "enum": ["string", "number", "boolean", "date"]
+                    }
+                  },
+                  "required": ["left", "operator"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "trigger": false,
+    "type": "switch"
+  },
+  {
+    "casePorts": false,
+    "inputs": 0,
+    "outputs": ["main"],
+    "parameters": {
+      "properties": {
+        "headerAuth": {
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": ["name", "value"],
+          "type": "object"
+        },
+        "hmac": {
+          "properties": {
+            "header": {
+              "type": "string"
+            },
+            "secret": {
+              "type": "string"
+            }
+          },
+          "required": ["header", "secret"],
+          "type": "object"
+        },
+        "method": {},
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "rawBody": {
+          "type": "boolean"
+        },
+        "responseMode": {
+          "enum": ["immediately", "lastNode", "responseNode"]
+        }
+      },
+      "required": ["path"],
+      "type": "object"
+    },
+    "trigger": true,
+    "type": "webhookTrigger"
+  }
+]

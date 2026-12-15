@@ -10,12 +10,37 @@
 #include "core/node_types.hpp"
 #include "core/uuid.hpp"
 #include "core/validate.hpp"
+#include "runtime/expr.hpp"
 
 namespace sutra::server {
 
 using namespace detail;
 
 ApiResponse Api::get_node_types(const Req&) { return reply(builtin_registry().schemas()); }
+
+// Resolves one parameter value against a sample item for the inspector's live preview. A failing
+// expression is a normal answer ({error}), not an HTTP error.
+// ponytail: $json only; $input/$node see nothing until the inspector sends upstream run data.
+ApiResponse Api::preview_expression(const Req& rq) {
+  const auto body = parse_body(rq.body);
+  const auto it = body.find("expression");
+  if (it == body.end() || !it->is_string())
+    throw HttpError{400, "bad_request", "\"expression\" must be a string"};
+  const auto j = body.value("json", json::object());
+  if (!j.is_object()) throw HttpError{400, "bad_request", "\"json\" must be an object"};
+  const Node node;
+  const NodeContext ctx{.node = node, .inputs = {}, .parameters = {}, .execution = {},
+                        .upstream = {}, .log = {}, .emit = {}, .respond = {}};
+  // Runs on the HTTP thread: a short deadline keeps a runaway loop from stalling it.
+  expr::Resolver r{ctx, {}, {.memory = 16 << 20, .timeout = std::chrono::milliseconds{250}}};
+  try {
+    return reply({{"value", r.resolve(*it, Item{.json = j, .binary = {}, .paired = {}}, 0)}});
+  } catch (const std::exception& e) {
+    std::string msg = e.what();
+    if (msg.starts_with("parameters: ")) msg.erase(0, 12);
+    return reply({{"error", msg}});
+  }
+}
 
 ApiResponse Api::list_workflows(const Req& rq) {
   const auto cursor = param(rq.query, "cursor");  // "<updatedAt>,<id>" of the last item seen

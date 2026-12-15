@@ -56,6 +56,7 @@ TEST_CASE("parsed model and name lookup") {
   CHECK(http->retry_on_fail);
   CHECK(http->max_tries == 5);
   CHECK(http->on_error == OnError::ErrorPort);
+  CHECK(http->notes.starts_with("Clearbit"));
   CHECK(http->parameters["headers"]["Accept"] == "application/json");
   CHECK(w.node(http->id) == http);
   CHECK(w.node_by_name("nope") == nullptr);
