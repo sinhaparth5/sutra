@@ -4,7 +4,8 @@ import { QueryClient, type InfiniteData } from '@tanstack/react-query'
 import type { ExecutionDetail, ExecutionPage, Stats } from './api'
 import { duration, relative } from './format'
 import { keys } from './queries'
-import { applyFrame, backoff } from './telemetry'
+import { edgeCount, flowEdge } from './graph'
+import { applyFrame, backoff, foldOverlay, replayOverlay, type Frame } from './telemetry'
 
 // No node types in the app tsconfig, so a two-line assert instead of node:assert.
 const ok = (cond: boolean, what: string) => {
@@ -100,5 +101,37 @@ same(duration({ startedAt: at, finishedAt: '2026-12-14T10:02:05.250Z' }), '2m 5s
 same(
   relative(at, t0 + 120_000),
   new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(-2, 'minute'),
+)
+// Overlay: a new run of the followed workflow resets it; other executions' frames are ignored.
+const w1 = { serverTime: at, workflowId: 'w1' }
+const frames: Frame[] = [
+  { ...w1, executionId: 'x', type: 'EXECUTION_STARTED', mode: 'webhook' },
+  { ...w1, executionId: 'x', type: 'NODE_RUNNING', nodeId: 'a' },
+  { ...w1, executionId: 'other', type: 'NODE_RUNNING', nodeId: 'b' },
+  { ...w1, workflowId: 'w2', executionId: 'y', type: 'EXECUTION_STARTED', mode: 'manual' },
+]
+let ov = frames.reduce((o, f) => foldOverlay(o, f, 'w1'), { runs: {} } as ReturnType<typeof foldOverlay>)
+same(ov, { executionId: 'x', mode: 'webhook', runs: { a: { status: 'RUNNING' } } })
+const done = { ...w1, executionId: 'x', nodeId: 'a', durationMs: 5, error: '' } as const
+ov = foldOverlay(ov, { ...done, type: 'NODE_COMPLETED', status: 'SUCCESS', itemCount: { true: 2, false: 1 } })
+same(ov.runs.a, { status: 'SUCCESS', durationMs: 5, ports: { true: 2, false: 1 }, error: null })
+// Replays follow only their execution, even when the workflow starts another.
+same(
+  foldOverlay(replayOverlay(exec), { ...w1, executionId: 'z', type: 'EXECUTION_STARTED', mode: 'cron' })
+    .executionId,
+  'e1',
+)
+
+// Edge badges: live per port; a stored run's total only when the source has one wired port.
+const e = (s: string, port: string) => flowEdge({ source: s, sourcePort: port, target: 't', targetPort: 0 })
+const branches = [e('a', 'true'), e('a', 'false'), e('b', 'main')]
+same(
+  branches.map((x) => edgeCount(x, branches, ov.runs)),
+  [2, 1, undefined],
+)
+const stored = { a: { status: 'SUCCESS', items: 3 }, b: { status: 'SUCCESS', items: 4 } } as const
+same(
+  branches.map((x) => edgeCount(x, branches, stored)),
+  [undefined, undefined, 4],
 )
 console.log('telemetry ok')

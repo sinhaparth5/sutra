@@ -28,6 +28,8 @@ const ring: Record<string, string> = {
   RUNNING: 'ring-2 ring-primary animate-pulse',
   SUCCESS: 'ring-2 ring-success',
   FAILED: 'ring-2 ring-destructive',
+  CANCELED: 'ring-2 ring-muted-foreground',
+  SKIPPED: 'opacity-60',
 }
 
 const handle = '!size-2.5 !border-2 !border-card !bg-muted-foreground'
@@ -61,6 +63,8 @@ export const WorkflowNode = memo(function WorkflowNode({ id, data, selected }: N
   const labelled = outputs.length > 1 || outputs[0] !== 'main'
   return (
     <div
+      data-run={run?.status}
+      title={run?.error ?? undefined}
       className={cn(
         'relative w-56 rounded-lg border bg-card text-card-foreground shadow-sm transition-shadow',
         selected && 'border-foreground/40 shadow-md',

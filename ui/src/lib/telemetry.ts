@@ -12,6 +12,7 @@ import {
   type WorkflowListItem,
   type WorkflowPage,
 } from './api'
+import type { Run } from './graph'
 import { keys } from './queries'
 
 type NodeStatus = ExecutionDetail['nodes'][number]['status']
@@ -126,6 +127,7 @@ export function applyFrame(qc: QueryClient, f: Frame) {
       if (f.status === 'SUCCESS') bumpStats(qc, 'succeeded')
       if (f.status === 'FAILED') bumpStats(qc, 'failed')
       setLastRun(qc, f.workflowId, (w) => w.lastExecution && { ...w.lastExecution, status: f.status })
+      void qc.invalidateQueries({ queryKey: ['executions', 'lastRun', f.workflowId] }) // inspector panes
       qc.setQueriesData<Pages>(
         { queryKey: ['executions', 'list'] },
         (d) =>
@@ -144,6 +146,52 @@ export function applyFrame(qc: QueryClient, f: Frame) {
       return
   }
 }
+
+/** The canvas overlay: one execution's node states, keyed by node id. */
+export type Overlay = { executionId?: string; mode?: string; runs: Record<string, Run> }
+
+/** A stored execution as an overlay (a replay); live frames for it then keep folding in. */
+export const replayOverlay = (e: ExecutionDetail): Overlay => ({
+  executionId: e.id,
+  mode: e.mode,
+  runs: Object.fromEntries(
+    e.nodes.map((n) => [
+      n.nodeId,
+      { status: n.status, durationMs: n.durationMs, items: n.itemCount, error: n.error },
+    ]),
+  ),
+})
+
+/**
+ * Folds a frame into the overlay. With `workflowId`, every new run of that workflow (any mode)
+ * replaces it; otherwise only frames of `o.executionId` count.
+ */
+export function foldOverlay(o: Overlay, f: Frame, workflowId?: string): Overlay {
+  if (f.type === 'EXECUTION_STARTED')
+    return workflowId && f.workflowId === workflowId
+      ? { executionId: f.executionId, mode: f.mode, runs: {} }
+      : o
+  if (!('executionId' in f) || f.executionId !== o.executionId) return o
+  if (f.type === 'NODE_RUNNING') return { ...o, runs: { ...o.runs, [f.nodeId]: { status: 'RUNNING' } } }
+  if (f.type === 'NODE_COMPLETED' || f.type === 'NODE_FAILED')
+    return {
+      ...o,
+      runs: {
+        ...o.runs,
+        [f.nodeId]: {
+          status: f.status,
+          durationMs: f.durationMs,
+          ports: f.itemCount,
+          error: f.error || null,
+        },
+      },
+    }
+  return o
+}
+
+const frameListeners = new Set<(f: Frame) => void>()
+/** Every frame as it arrives, after the Query cache has it. Returns an unsubscribe. */
+export const onFrame = (l: (f: Frame) => void) => (frameListeners.add(l), () => void frameListeners.delete(l))
 
 export const backoff = (attempt: number) => Math.min(30_000, 500 * 2 ** attempt) * (0.5 + Math.random() / 2)
 
@@ -175,7 +223,9 @@ export function startTelemetry(qc: QueryClient) {
     }
     ws.onmessage = (e) => {
       arm()
-      applyFrame(qc, JSON.parse(String(e.data)) as Frame)
+      const f = JSON.parse(String(e.data)) as Frame
+      applyFrame(qc, f)
+      for (const l of frameListeners) l(f)
     }
     ws.onclose = () => {
       clearTimeout(watchdog)

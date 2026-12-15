@@ -89,6 +89,8 @@ export const api = {
     request<Workflow>('POST', `/workflows/${enc(id)}/${active ? 'activate' : 'deactivate'}`),
   saveWorkflow: (id: string, version: number, definition: Definition) =>
     request<Workflow>('PUT', `/workflows/${enc(id)}`, { body: { version, definition } }),
+  listenWebhookTest: (id: string) =>
+    request<Ok<'listenWebhookTest'>>('POST', `/workflows/${enc(id)}/webhook-test`),
   runWorkflow: (id: string) => request<Ok<'runWorkflow'>>('POST', `/workflows/${enc(id)}/run`),
   executions: (query: Query<'listExecutions'> = {}) =>
     request<ExecutionPage>('GET', '/executions', { query }),

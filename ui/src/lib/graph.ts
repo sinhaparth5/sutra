@@ -6,8 +6,14 @@ import type { Definition, ExecutionStatus, NodeType } from './api'
 
 export type DefNode = Definition['nodes'][number]
 export type DefEdge = Definition['edges'][number]
-/** Overlay from a run: ring colour and duration. Fed by the live overlay (#51). */
-export type Run = { status: ExecutionStatus | 'SKIPPED'; durationMs?: number }
+/** A node's state in the overlaid run: live frames carry per-port counts, stored runs only the total. */
+export type Run = {
+  status: ExecutionStatus | 'SKIPPED'
+  durationMs?: number
+  ports?: Record<string, number>
+  items?: number
+  error?: string | null
+}
 export type FlowNode = Node<{ def: DefNode; run?: Run }, 'sutra'>
 export type FlowEdge = Edge<{ count?: number }, 'sutra'>
 export type Types = ReadonlyMap<string, NodeType>
@@ -95,6 +101,18 @@ export function connectError(
     }
   }
   return null
+}
+
+/** Items the run sent down this edge, or undefined while unknown. */
+export function edgeCount(e: FlowEdge, edges: FlowEdge[], runs: Record<string, Run>) {
+  const r = runs[e.source]
+  const port = e.sourceHandle ?? 'main'
+  if (r?.ports) return r.ports[port] ?? 0
+  // ponytail: a stored run keeps only the node's total, so it labels a source with one wired port;
+  // per-port counts in node_runs if replays of If/Switch need them.
+  return edges.every((x) => x.source !== e.source || (x.sourceHandle ?? 'main') === port)
+    ? r?.items
+    : undefined
 }
 
 const edgeId = (e: DefEdge) => `${e.source}:${e.sourcePort ?? 'main'}->${e.target}:${e.targetPort ?? 0}`

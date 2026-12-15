@@ -1,6 +1,6 @@
 import '@xyflow/react/style.css'
 
-import { useBlocker } from '@tanstack/react-router'
+import { Link, useBlocker } from '@tanstack/react-router'
 import {
   Background,
   BackgroundVariant,
@@ -16,7 +16,7 @@ import {
   type OnConnectEnd,
   type XYPosition,
 } from '@xyflow/react'
-import { Keyboard, Plus, Save } from 'lucide-react'
+import { Copy, Keyboard, Play, Plus, Radio, Save, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { Inspector } from '@/components/editor/inspector'
@@ -25,12 +25,13 @@ import { NodePalette } from '@/components/editor/node-palette'
 import { Shortcuts } from '@/components/editor/shortcuts'
 import { WorkflowEdge, WorkflowNode } from '@/components/editor/workflow-node'
 import { Button } from '@/components/ui/button'
-import type { NodeType, Workflow } from '@/lib/api'
+import { api, type ExecutionDetail, type NodeType, type Workflow } from '@/lib/api'
 import { setCrumb } from '@/lib/crumb'
 import {
   connectError,
   copyText,
   DRAG_TYPE,
+  edgeCount,
   flowEdge,
   newNode,
   layout,
@@ -44,6 +45,8 @@ import {
   type FlowNode,
 } from '@/lib/graph'
 import { usePins, useRunWorkflow, useSaveWorkflow } from '@/lib/queries'
+import { foldOverlay, onFrame, replayOverlay, type Overlay } from '@/lib/telemetry'
+import { toast } from 'sonner'
 
 const nodeTypes = { sutra: WorkflowNode }
 const edgeTypes = { sutra: WorkflowEdge }
@@ -59,7 +62,14 @@ const snapshot = (w: Workflow) => {
   return { ...f, json: JSON.stringify(toDefinition(w.definition, f.nodes, f.edges)) }
 }
 
-export function Editor(props: { workflow: Workflow; types: NodeType[] }) {
+type Props = {
+  workflow: Workflow
+  types: NodeType[]
+  /** Read-only replay of this execution (it keeps updating while it runs). */
+  replay?: ExecutionDetail
+}
+
+export function Editor(props: Props) {
   return (
     <ReactFlowProvider>
       <Canvas {...props} />
@@ -67,7 +77,8 @@ export function Editor(props: { workflow: Workflow; types: NodeType[] }) {
   )
 }
 
-function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) {
+function Canvas({ workflow, types, replay }: Props) {
+  const ro = !!replay
   const typeMap = useMemo(() => new Map(types.map((t) => [t.type, t])), [types])
   const pins = usePins(workflow.id).data
   const pinned = useMemo(() => new Set(Object.keys(pins ?? {})), [pins])
@@ -83,6 +94,40 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
   const { screenToFlowPosition, fitView } = useReactFlow()
   const save = useSaveWorkflow(workflow.id)
   const run = useRunWorkflow(workflow.id)
+  const [listening, setListening] = useState<Listening>()
+
+  // Live overlay: the editor follows every new run of this workflow, a replay only its execution.
+  const [overlay, setOverlay] = useState<Overlay>(() => (replay ? replayOverlay(replay) : { runs: {} }))
+  const latest = useRef(overlay)
+  useEffect(
+    () =>
+      onFrame((f) => {
+        const next = foldOverlay(latest.current, f, ro ? undefined : workflow.id)
+        if (next === latest.current) return
+        latest.current = next
+        setOverlay(next)
+        // A test run's failure opens the failed node's inspector, whose output pane shows the error.
+        if (!ro && f.type === 'NODE_FAILED' && (next.mode === 'manual' || next.mode === 'test'))
+          setInspecting(f.nodeId)
+      }),
+    [ro, workflow.id],
+  )
+  const shownNodes = useMemo(
+    () =>
+      nodes.map((n) => {
+        const r = overlay.runs[n.id]
+        return r ? { ...n, data: { ...n.data, run: r } } : n
+      }),
+    [nodes, overlay],
+  )
+  const shownEdges = useMemo(
+    () =>
+      edges.map((e) => {
+        const count = edgeCount(e, edges, overlay.runs)
+        return count === undefined ? e : { ...e, data: { ...e.data, count } }
+      }),
+    [edges, overlay],
+  )
 
   const current = useMemo(
     () => toDefinition(workflow.definition, nodes, edges),
@@ -132,6 +177,12 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
           () => {},
         )
       : run.mutate()
+  const listen = () =>
+    (dirty ? save.mutateAsync({ version: workflow.version, definition: current }) : Promise.resolve())
+      .then(() => api.listenWebhookTest(workflow.id))
+      .then(setListening, (e: Error) =>
+        toast.error('Could not listen for test events', { description: e.message }),
+      )
   const autoLayout = () => {
     setNodes((ns) => layout(ns, edges, GRID))
     requestAnimationFrame(() => void fitView({ maxZoom: 1, duration: 200 }))
@@ -160,6 +211,7 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
 
   // Re-bound every render so handlers see current state; cheap next to a render.
   useEffect(() => {
+    if (ro) return
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || typing(e.target)) return
       const mod = e.metaKey || e.ctrlKey
@@ -202,6 +254,7 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
   })
 
   useEffect(() => setCrumb({ title: current.name, dirty }), [current.name, dirty])
+  const hasWebhook = nodes.some((n) => n.data.def.type === 'webhookTrigger' && !n.data.def.disabled)
   useEffect(() => () => setCrumb(null), [])
   useBlocker({
     shouldBlockFn: () => !confirm('Discard unsaved changes to this workflow?'),
@@ -279,7 +332,7 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
           ref={wrapper}
           className="relative h-[calc(100svh-3.5rem)]"
           onDragOver={(e) => {
-            if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
+            if (ro || !e.dataTransfer.types.includes(DRAG_TYPE)) return
             e.preventDefault()
             e.dataTransfer.dropEffect = 'move'
           }}
@@ -291,8 +344,8 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
           }}
         >
           <ReactFlow
-            nodes={nodes}
-            edges={edges}
+            nodes={shownNodes}
+            edges={shownEdges}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             onNodesChange={onNodesChange}
@@ -300,10 +353,12 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
             onConnect={onConnect}
             onConnectEnd={onConnectEnd}
             isValidConnection={(c) => !connectError(c, edges)}
-            onNodeDoubleClick={(_, n) => setInspecting(n.id)}
+            onNodeDoubleClick={(_, n) => !ro && setInspecting(n.id)}
+            nodesDraggable={!ro}
+            nodesConnectable={!ro}
             zoomOnDoubleClick={false}
             // The inspector's buttons sit outside the canvas, but xyflow listens on the document.
-            deleteKeyCode={inspected ? null : ['Backspace', 'Delete']}
+            deleteKeyCode={inspected || ro ? null : ['Backspace', 'Delete']}
             snapToGrid
             snapGrid={[GRID, GRID]}
             fitView
@@ -314,34 +369,59 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
             <Background variant={BackgroundVariant.Dots} gap={GRID} size={1.2} />
             <Controls showInteractive={false} />
             <MiniMap pannable zoomable className="!rounded-lg !border" />
-            <Panel position="top-left" className="flex items-center gap-2">
-              <Button variant="outline" onClick={() => setPalette((p) => !p)}>
-                <Plus />
-                Add node
-              </Button>
-              <Button
-                disabled={!dirty || save.isPending}
-                onClick={() => save.mutate({ version: workflow.version, definition: current })}
-              >
-                <Save />
-                {save.isPending ? 'Saving…' : dirty ? 'Save' : 'Saved'}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Keyboard shortcuts"
-                onClick={() => setHelp(true)}
-              >
-                <Keyboard />
-              </Button>
-            </Panel>
+            {ro ? (
+              <Panel position="top-left" className="flex items-center gap-2">
+                <Button variant="outline" asChild>
+                  <Link to="/workflows/$workflowId" params={{ workflowId: workflow.id }}>
+                    Open in editor
+                  </Link>
+                </Button>
+              </Panel>
+            ) : (
+              <Panel position="top-left" className="flex items-center gap-2">
+                <Button variant="outline" onClick={() => setPalette((p) => !p)}>
+                  <Plus />
+                  Add node
+                </Button>
+                <Button
+                  disabled={!dirty || save.isPending}
+                  onClick={() => save.mutate({ version: workflow.version, definition: current })}
+                >
+                  <Save />
+                  {save.isPending ? 'Saving…' : dirty ? 'Save' : 'Saved'}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Keyboard shortcuts"
+                  onClick={() => setHelp(true)}
+                >
+                  <Keyboard />
+                </Button>
+                <Button variant="outline" disabled={run.isPending} onClick={testRun}>
+                  <Play />
+                  Test workflow
+                </Button>
+                {hasWebhook && (
+                  <Button variant="outline" onClick={() => void listen()}>
+                    <Radio />
+                    Listen for test event
+                  </Button>
+                )}
+              </Panel>
+            )}
+            {listening && (
+              <Panel position="top-center">
+                <TestListener listening={listening} onClose={() => setListening(undefined)} />
+              </Panel>
+            )}
             {palette && (
               <Panel position="top-right">
                 <NodePalette types={types} onPick={(t) => add(t)} onClose={() => setPalette(false)} />
               </Panel>
             )}
           </ReactFlow>
-          {nodes.length === 0 && !palette && (
+          {nodes.length === 0 && !palette && !ro && (
             <div className="pointer-events-none absolute inset-0 grid place-items-center">
               <div className="pointer-events-auto flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card/80 p-8 text-center">
                 <p className="text-sm text-muted-foreground">Every workflow starts with a trigger.</p>
@@ -380,5 +460,48 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
         </div>
       </PinsContext>
     </TypesContext>
+  )
+}
+
+type Listening = Awaited<ReturnType<typeof api.listenWebhookTest>>
+
+/** The test webhook URLs with copy buttons and the seconds left in the 120 s window. */
+function TestListener({ listening, onClose }: { listening: Listening; onClose: () => void }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const left = Math.max(0, Math.round((Date.parse(listening.expiresAt) - now) / 1000))
+  return (
+    <div role="status" className="flex flex-col gap-1.5 rounded-lg border bg-card p-3 text-sm shadow-md">
+      <div className="flex items-center gap-2">
+        <Radio className={left ? 'size-4 animate-pulse text-primary' : 'size-4 text-muted-foreground'} />
+        <span className="font-medium">
+          {left ? `Listening for a test event · ${left}s` : 'Stopped listening'}
+        </span>
+        <Button variant="ghost" size="icon" className="ml-auto size-6" aria-label="Close" onClick={onClose}>
+          <X />
+        </Button>
+      </div>
+      {listening.webhooks.map((w) => {
+        const url = location.origin + w.path
+        return (
+          <div key={w.triggerId} className="flex items-center gap-2 font-mono text-xs">
+            <span className="text-muted-foreground">{w.methods.join(', ')}</span>
+            <span>{url}</span>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-6"
+              aria-label={`Copy ${url}`}
+              onClick={() => void navigator.clipboard.writeText(url).then(() => toast.success('Copied'))}
+            >
+              <Copy />
+            </Button>
+          </div>
+        )
+      })}
+    </div>
   )
 }
