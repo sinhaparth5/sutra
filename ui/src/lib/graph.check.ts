@@ -1,0 +1,86 @@
+// Run: pnpm dlx --allow-build=esbuild tsx src/lib/graph.check.ts
+import type { Definition, NodeType } from './api'
+import { connectError, inputsOf, newNode, outputsOf, toDefinition, toFlow, type DefNode } from './graph'
+
+const ok = (cond: boolean, what: string) => {
+  if (!cond) throw new Error(`graph check failed: ${what}`)
+}
+const eq = (a: unknown, b: unknown, what: string) =>
+  ok(JSON.stringify(a) === JSON.stringify(b), `${what}: ${JSON.stringify(a)}`)
+
+const t = (type: string, o: Partial<NodeType> = {}): NodeType => ({
+  type,
+  trigger: false,
+  inputs: 1,
+  outputs: ['main'],
+  casePorts: false,
+  parameters: {},
+  ...o,
+})
+const n = (type: string, o: Partial<DefNode> = {}) => ({
+  ...newNode(type, [], { x: 0, y: 0 }).data.def,
+  ...o,
+})
+
+// Ports
+const sw = t('switch', { outputs: ['fallback'], casePorts: true })
+eq(outputsOf(n('if'), t('if', { outputs: ['true', 'false'] })), ['true', 'false'], 'if ports')
+eq(outputsOf(n('switch', { parameters: { rules: [{}, {}] } }), sw), ['case_0', 'case_1'], 'switch rules')
+eq(
+  outputsOf(n('switch', { parameters: { rules: [{}], fallback: true } }), sw),
+  ['case_0', 'fallback'],
+  'switch fallback',
+)
+eq(
+  outputsOf(n('switch', { parameters: { mode: 'expression' } }), sw, ['case_2']),
+  ['case_0', 'case_1', 'case_2', 'case_3'],
+  'switch expression',
+)
+eq(outputsOf(n('code', { onError: 'errorPort' }), t('code')), ['main', 'error'], 'error port')
+eq(outputsOf(n('code'), t('code'), ['gone']), ['main', 'gone'], 'stale port kept')
+eq(
+  [inputsOf(t('merge', { inputs: -1 })), inputsOf(t('merge', { inputs: -1 }), [0, 1])],
+  [2, 3],
+  'merge inputs',
+)
+eq(inputsOf(t('manualTrigger', { inputs: 0 })), 0, 'trigger inputs')
+
+// Connections: a → b → c
+const es = [
+  { source: 'a', target: 'b', sourceHandle: 'main', targetHandle: '0' },
+  { source: 'b', target: 'c', sourceHandle: 'true', targetHandle: '0' },
+]
+eq(connectError({ source: 'c', target: 'a' }, es), 'That would create a loop', 'cycle')
+eq(connectError({ source: 'b', target: 'b' }, es), 'A node cannot connect to itself', 'self loop')
+eq(
+  connectError({ source: 'a', target: 'b', sourceHandle: 'main', targetHandle: '0' }, es),
+  'Already connected',
+  'duplicate',
+)
+eq(
+  connectError({ source: 'a', target: 'c', sourceHandle: 'main', targetHandle: '0' }, es),
+  null,
+  'diamond ok',
+)
+
+// Round trip keeps everything the backend stores; positions are rounded to integers.
+const def: Definition = {
+  version: 1,
+  name: 'rt',
+  maxConcurrency: 2,
+  nodes: [
+    { ...n('manualTrigger'), id: 'a', name: 'A', position: { x: 10, y: 20 } },
+    { ...n('if'), id: 'b', name: 'B', position: { x: 300, y: 20 } },
+  ],
+  edges: [{ source: 'a', sourcePort: 'main', target: 'b', targetPort: 0 }],
+}
+const f = toFlow(def)
+eq(toDefinition(def, f.nodes, f.edges), def, 'round trip')
+f.nodes[0]!.position = { x: 10.6, y: 19.4 }
+eq(toDefinition(def, f.nodes, f.edges).nodes[0]!.position, { x: 11, y: 19 }, 'rounded position')
+
+// New nodes get unique names and the required parameters.
+eq(newNode('if', ['If', 'If 2'], { x: 0, y: 0 }).data.def.name, 'If 3', 'unique name')
+ok('conditions' in (newNode('if', [], { x: 0, y: 0 }).data.def.parameters ?? {}), 'if has conditions')
+
+console.log('graph ok')

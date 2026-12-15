@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 
-import { Page } from '@/components/page'
-import { nodeTypesQuery, workflowQuery } from '@/lib/queries'
+import { Editor } from '@/components/editor/editor'
+import { nodeTypesQuery, useNodeTypes, useWorkflow, workflowQuery } from '@/lib/queries'
 
 export const Route = createFileRoute('/workflows/$workflowId')({
   loader: ({ context, params }) =>
@@ -12,6 +12,9 @@ export const Route = createFileRoute('/workflows/$workflowId')({
   head: () => ({ meta: [{ title: 'Workflow · sutra' }] }),
   component: function WorkflowPage() {
     const { workflowId } = Route.useParams()
-    return <Page title="Workflow" description={workflowId} />
+    const { data: workflow } = useWorkflow(workflowId)
+    const { data: types } = useNodeTypes()
+    // The loader filled both queries; key by id so switching workflows starts a fresh canvas.
+    return workflow && types && <Editor key={workflowId} workflow={workflow} types={types} />
   },
 })

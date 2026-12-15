@@ -1,0 +1,156 @@
+import type { Edge, Node } from '@xyflow/react'
+import { createContext } from 'react'
+
+import type { Definition, ExecutionStatus, NodeType } from './api'
+
+export type DefNode = Definition['nodes'][number]
+export type DefEdge = Definition['edges'][number]
+/** Overlay from a run: ring colour and duration. Fed by the live overlay (#51). */
+export type Run = { status: ExecutionStatus | 'SKIPPED'; durationMs?: number }
+export type FlowNode = Node<{ def: DefNode; run?: Run }, 'sutra'>
+export type FlowEdge = Edge<{ count?: number }, 'sutra'>
+export type Types = ReadonlyMap<string, NodeType>
+/** Node-type catalog for the canvas's nodes, so 200 nodes share one lookup. */
+export const TypesContext = createContext<Types>(new Map())
+
+/** dataTransfer type for dragging a palette item onto the canvas. */
+export const DRAG_TYPE = 'application/x-sutra-node'
+
+export const groups = ['Triggers', 'Flow', 'Data', 'Actions'] as const
+export type Group = (typeof groups)[number]
+
+const meta: Record<string, { label: string; group: Group; params?: Record<string, unknown> }> = {
+  manualTrigger: { label: 'Manual trigger', group: 'Triggers' },
+  scheduleTrigger: { label: 'Schedule', group: 'Triggers', params: { cron: '0 * * * *' } },
+  webhookTrigger: { label: 'Webhook', group: 'Triggers', params: { method: 'POST', path: 'hook' } },
+  if: { label: 'If', group: 'Flow', params: { combine: 'and', conditions: [] } },
+  switch: { label: 'Switch', group: 'Flow', params: { mode: 'rules', rules: [{ conditions: [] }] } },
+  merge: { label: 'Merge', group: 'Flow', params: { mode: 'append' } },
+  setFields: { label: 'Set fields', group: 'Data', params: { fields: [] } },
+  code: { label: 'Code', group: 'Data', params: { code: 'return items' } },
+  httpRequest: { label: 'HTTP request', group: 'Actions', params: { method: 'GET', url: '' } },
+  executeCommand: { label: 'Execute command', group: 'Actions', params: { command: '' } },
+  respondToWebhook: { label: 'Respond to webhook', group: 'Actions' },
+}
+export const labelOf = (type: string) => meta[type]?.label ?? type
+export const groupOf = (type: string) => meta[type]?.group ?? 'Actions'
+
+const caseIndex = (port: string) => (/^case_(\d+)$/.test(port) ? Number(port.slice(5)) : -1)
+
+/**
+ * Output ports in display order: the type's outputs, `case_0..N` for a switch (one per rule, or in
+ * expression mode one past the highest wired case), `error` with onError=errorPort, and any port an
+ * edge still uses so a stale edge stays visible instead of vanishing.
+ */
+export function outputsOf(node: DefNode, type: NodeType | undefined, used: string[] = []): string[] {
+  const p = node.parameters ?? {}
+  let outs = type?.outputs ?? []
+  if (node.type === 'switch' && !p.fallback) outs = outs.filter((o) => o !== 'fallback')
+  if (type?.casePorts) {
+    const n =
+      p.mode === 'expression'
+        ? Math.max(0, ...used.map(caseIndex)) + 2
+        : Array.isArray(p.rules)
+          ? p.rules.length
+          : 0
+    outs = [...Array.from({ length: n }, (_, i) => `case_${i}`), ...outs]
+  }
+  if (node.onError === 'errorPort') outs = [...outs, 'error']
+  return [...new Set([...outs, ...used])]
+}
+
+/** Input handles: fixed by the type, or for merge (-1) one more than the highest wired. */
+export const inputsOf = (type: NodeType | undefined, used: number[] = []) =>
+  !type ? 1 : type.inputs >= 0 ? type.inputs : Math.max(0, ...used) + 2
+
+/** Why this connection is refused, or null. Mirrors the backend validator (core/validate.cpp). */
+export function connectError(
+  c: { source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null },
+  edges: Pick<FlowEdge, 'source' | 'target' | 'sourceHandle' | 'targetHandle'>[],
+): string | null {
+  if (c.source === c.target) return 'A node cannot connect to itself'
+  if (
+    edges.some(
+      (e) =>
+        e.source === c.source &&
+        e.target === c.target &&
+        (e.sourceHandle ?? 'main') === (c.sourceHandle ?? 'main') &&
+        (e.targetHandle ?? '0') === (c.targetHandle ?? '0'),
+    )
+  )
+    return 'Already connected'
+  // A path target → … → source would close a loop.
+  const seen = new Set([c.target])
+  const stack = [c.target]
+  while (stack.length) {
+    const at = stack.pop()!
+    if (at === c.source) return 'That would create a loop'
+    for (const e of edges) {
+      if (e.source !== at || seen.has(e.target)) continue
+      seen.add(e.target)
+      stack.push(e.target)
+    }
+  }
+  return null
+}
+
+const edgeId = (e: DefEdge) => `${e.source}:${e.sourcePort ?? 'main'}->${e.target}:${e.targetPort ?? 0}`
+
+export function toFlow(def: Definition): { nodes: FlowNode[]; edges: FlowEdge[] } {
+  return {
+    nodes: def.nodes.map(({ position, ...n }, i) => ({
+      id: n.id,
+      type: 'sutra',
+      position: { x: position?.x ?? i * 280, y: position?.y ?? 0 },
+      data: { def: n },
+    })),
+    edges: def.edges.map((e) => ({
+      id: edgeId(e),
+      type: 'sutra',
+      source: e.source,
+      target: e.target,
+      sourceHandle: e.sourcePort ?? 'main',
+      targetHandle: String(e.targetPort ?? 0),
+    })),
+  }
+}
+
+export function toDefinition(base: Definition, nodes: FlowNode[], edges: FlowEdge[]): Definition {
+  return {
+    ...base,
+    nodes: nodes.map((n) => ({
+      ...n.data.def,
+      position: { x: Math.round(n.position.x), y: Math.round(n.position.y) },
+    })),
+    edges: edges.map((e) => ({
+      source: e.source,
+      sourcePort: e.sourceHandle ?? 'main',
+      target: e.target,
+      targetPort: Number(e.targetHandle ?? 0),
+    })),
+  }
+}
+
+export const flowEdge = (e: DefEdge): FlowEdge =>
+  toFlow({ version: 1, name: '', nodes: [], edges: [e] }).edges[0]!
+
+/** A fresh node with a unique name (the backend rejects duplicates) and the required parameters. */
+export function newNode(type: string, taken: Iterable<string>, position: { x: number; y: number }): FlowNode {
+  const names = new Set(taken)
+  const base = labelOf(type)
+  let name = base
+  for (let i = 2; names.has(name); i++) name = `${base} ${i}`
+  const def: DefNode = {
+    id: crypto.randomUUID(),
+    name,
+    type,
+    typeVersion: 1,
+    parameters: structuredClone(meta[type]?.params ?? {}),
+    disabled: false,
+    retryOnFail: false,
+    maxTries: 3,
+    timeoutMs: 0,
+    onError: 'stop',
+  }
+  return { id: def.id, type: 'sutra', position, data: { def } }
+}

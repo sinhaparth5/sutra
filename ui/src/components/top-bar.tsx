@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { SidebarTrigger } from '@/components/ui/sidebar'
+import { useCrumb } from '@/lib/crumb'
 import { findNav } from '@/lib/nav'
 import { useCreateWorkflow } from '@/lib/queries'
 import { useTelemetry, type Connection } from '@/lib/telemetry'
@@ -37,6 +38,7 @@ export function TopBar() {
   const create = useCreateWorkflow()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const current = findNav(pathname)
+  const crumb = useCrumb()
   const conn = pill[useTelemetry()]
   const parts = fmt.formatToParts(useClock())
   const part = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
@@ -53,6 +55,17 @@ export function TopBar() {
             <Link to={current.item.to} className="font-medium text-foreground">
               {current.item.title}
             </Link>
+          </>
+        )}
+        {crumb && (
+          <>
+            <ChevronRight className="size-3.5" />
+            <span className="max-w-64 truncate font-medium text-foreground">{crumb.title}</span>
+            {crumb.dirty && (
+              <span title="Unsaved changes" className="size-1.5 rounded-full bg-warning">
+                <span className="sr-only">Unsaved changes</span>
+              </span>
+            )}
           </>
         )}
       </nav>
