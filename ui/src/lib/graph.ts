@@ -1,3 +1,4 @@
+import dagre from '@dagrejs/dagre'
 import type { Edge, Node } from '@xyflow/react'
 import { createContext } from 'react'
 
@@ -135,9 +136,13 @@ export const flowEdge = (e: DefEdge): FlowEdge =>
   toFlow({ version: 1, name: '', nodes: [], edges: [e] }).edges[0]!
 
 /** A fresh node with a unique name (the backend rejects duplicates) and the required parameters. */
-export function newNode(type: string, taken: Iterable<string>, position: { x: number; y: number }): FlowNode {
+export function newNode(
+  type: string,
+  taken: Iterable<string>,
+  position: { x: number; y: number },
+  base = labelOf(type),
+): FlowNode {
   const names = new Set(taken)
-  const base = labelOf(type)
   let name = base
   for (let i = 2; names.has(name); i++) name = `${base} ${i}`
   const def: DefNode = {
@@ -153,4 +158,63 @@ export function newNode(type: string, taken: Iterable<string>, position: { x: nu
     onError: 'stop',
   }
   return { id: def.id, type: 'sutra', position, data: { def } }
+}
+
+/** The selected nodes and the edges among them, as a definition for the clipboard. */
+export function copyText(base: Definition, nodes: FlowNode[], edges: FlowEdge[]): string | null {
+  const ids = new Set(nodes.filter((n) => n.selected).map((n) => n.id))
+  if (!ids.size) return null
+  const def = toDefinition(
+    base,
+    nodes.filter((n) => ids.has(n.id)),
+    edges.filter((e) => ids.has(e.source) && ids.has(e.target)),
+  )
+  return JSON.stringify({ version: 1, name: def.name, nodes: def.nodes, edges: def.edges }, null, 2)
+}
+
+/** Clipboard text back into fresh nodes (new ids, unique names, offset) and their edges; null if it isn't a definition. */
+export function pasteFlow(text: string, taken: Iterable<string>, offset = 40) {
+  let def: Partial<Definition> | null
+  try {
+    def = JSON.parse(text) as Partial<Definition> | null
+  } catch {
+    return null
+  }
+  if (!Array.isArray(def?.nodes) || !def.nodes.every((n) => typeof n?.type === 'string')) return null
+  const names = new Set(taken)
+  const ids = new Map<string, string>()
+  const nodes = def.nodes.map(({ position, ...n }) => {
+    const fresh = newNode(
+      n.type,
+      names,
+      { x: (position?.x ?? 0) + offset, y: (position?.y ?? 0) + offset },
+      typeof n.name === 'string' ? n.name : undefined,
+    )
+    const d = fresh.data.def
+    names.add(d.name)
+    ids.set(n.id, d.id)
+    return { ...fresh, data: { def: { ...d, ...n, id: d.id, name: d.name } } }
+  })
+  const edges = (Array.isArray(def.edges) ? def.edges : []).flatMap((e) => {
+    const source = ids.get(e?.source)
+    const target = ids.get(e?.target)
+    return source && target ? [flowEdge({ ...e, source, target })] : []
+  })
+  return { nodes, edges }
+}
+
+/** Left→right dagre layout snapped to `grid`; triggers, having no inputs, land in the first column. */
+export function layout(nodes: FlowNode[], edges: FlowEdge[], grid = 20): FlowNode[] {
+  const g = new dagre.graphlib.Graph()
+  g.setGraph({ rankdir: 'LR', nodesep: 40, ranksep: 100 })
+  g.setDefaultEdgeLabel(() => ({}))
+  for (const n of nodes)
+    g.setNode(n.id, { width: n.measured?.width ?? 224, height: n.measured?.height ?? 64 })
+  for (const e of edges) g.setEdge(e.source, e.target)
+  dagre.layout(g)
+  const snap = (v: number) => Math.round(v / grid) * grid
+  return nodes.map((n) => {
+    const p = g.node(n.id)
+    return { ...n, position: { x: snap(p.x - p.width / 2), y: snap(p.y - p.height / 2) } }
+  })
 }

@@ -6,6 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 
 import { api, ApiError, type Definition, type ExecutionFilter, type Workflow, type WorkflowPage } from './api'
@@ -105,6 +106,22 @@ export function useSetActive() {
       void qc.invalidateQueries({ queryKey: keys.stats })
       void qc.invalidateQueries({ queryKey: ['schedules'] })
     },
+  })
+}
+
+/** Starts a test run of the saved definition; the toast links to the execution. */
+export function useRunWorkflow(id: string) {
+  const navigate = useNavigate()
+  return useMutation({
+    mutationFn: () => api.runWorkflow(id),
+    onError: (err) => toast.error('Could not start run', { description: err.message }),
+    onSuccess: ({ executionId }) =>
+      toast.success('Test run started', {
+        action: {
+          label: 'View',
+          onClick: () => void navigate({ to: '/executions/$executionId', params: { executionId } }),
+        },
+      }),
   })
 }
 

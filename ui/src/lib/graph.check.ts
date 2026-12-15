@@ -1,6 +1,17 @@
 // Run: pnpm dlx --allow-build=esbuild tsx src/lib/graph.check.ts
 import type { Definition, NodeType } from './api'
-import { connectError, inputsOf, newNode, outputsOf, toDefinition, toFlow, type DefNode } from './graph'
+import {
+  connectError,
+  copyText,
+  inputsOf,
+  layout,
+  newNode,
+  outputsOf,
+  pasteFlow,
+  toDefinition,
+  toFlow,
+  type DefNode,
+} from './graph'
 
 const ok = (cond: boolean, what: string) => {
   if (!cond) throw new Error(`graph check failed: ${what}`)
@@ -82,5 +93,39 @@ eq(toDefinition(def, f.nodes, f.edges).nodes[0]!.position, { x: 11, y: 19 }, 'ro
 // New nodes get unique names and the required parameters.
 eq(newNode('if', ['If', 'If 2'], { x: 0, y: 0 }).data.def.name, 'If 3', 'unique name')
 ok('conditions' in (newNode('if', [], { x: 0, y: 0 }).data.def.parameters ?? {}), 'if has conditions')
+
+// Copy takes the selection and only its inner edges; paste re-ids, renames and offsets.
+const g = toFlow(def)
+eq(copyText(def, g.nodes, g.edges), null, 'nothing selected')
+g.nodes[1]!.selected = true
+const one = JSON.parse(copyText(def, g.nodes, g.edges)!) as Definition
+eq([one.nodes.length, one.edges.length], [1, 0], 'copy drops edges leaving the selection')
+g.nodes[0]!.selected = true
+const p = pasteFlow(copyText(def, g.nodes, g.edges)!, ['A', 'B'])!
+eq(
+  p.nodes.map((x) => x.data.def.name),
+  ['A 2', 'B 2'],
+  'pasted names unique',
+)
+ok(
+  p.nodes.every((x) => x.id !== 'a' && x.id !== 'b' && x.id === x.data.def.id),
+  'pasted ids fresh',
+)
+eq(p.nodes[1]!.position, { x: 340, y: 60 }, 'pasted offset')
+eq([p.edges[0]!.source, p.edges[0]!.target], [p.nodes[0]!.id, p.nodes[1]!.id], 'pasted edge remapped')
+eq(p.nodes[1]!.data.def.parameters, def.nodes[1]!.parameters, 'pasted params kept')
+eq(pasteFlow('hello', []), null, 'not json')
+eq(pasteFlow('{"nodes":[{}]}', []), null, 'not a definition')
+
+// Layout runs left→right on the grid: trigger first, its successor further right.
+const l = layout(
+  toFlow({ ...def, nodes: def.nodes.map((x) => ({ ...x, position: { x: 0, y: 0 } })) }).nodes,
+  g.edges,
+)
+ok(l[0]!.position.x < l[1]!.position.x, 'trigger left of if')
+ok(
+  l.every((x) => x.position.x % 20 === 0 && x.position.y % 20 === 0),
+  'layout on grid',
+)
 
 console.log('graph ok')

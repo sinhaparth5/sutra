@@ -9,9 +9,9 @@ export type Execution = Schemas['Execution']
 export type ExecutionStatus = Schemas['ExecutionStatus']
 export type NodeType = Schemas['NodeType']
 
-type Ok<Op extends keyof operations> = operations[Op]['responses'] extends {
-  200: { content: { 'application/json': infer T } }
-}
+type Ok<Op extends keyof operations> = operations[Op]['responses'] extends
+  | { 200: { content: { 'application/json': infer T } } }
+  | { 202: { content: { 'application/json': infer T } } }
   ? T
   : never
 type Query<Op extends keyof operations> = NonNullable<operations[Op]['parameters']['query']>
@@ -86,6 +86,7 @@ export const api = {
     request<Workflow>('POST', `/workflows/${enc(id)}/${active ? 'activate' : 'deactivate'}`),
   saveWorkflow: (id: string, version: number, definition: Definition) =>
     request<Workflow>('PUT', `/workflows/${enc(id)}`, { body: { version, definition } }),
+  runWorkflow: (id: string) => request<Ok<'runWorkflow'>>('POST', `/workflows/${enc(id)}/run`),
   executions: (query: Query<'listExecutions'> = {}) =>
     request<ExecutionPage>('GET', '/executions', { query }),
   execution: (id: string) => request<ExecutionDetail>('GET', `/executions/${enc(id)}`),

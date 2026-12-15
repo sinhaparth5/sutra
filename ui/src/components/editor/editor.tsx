@@ -16,31 +16,39 @@ import {
   type OnConnectEnd,
   type XYPosition,
 } from '@xyflow/react'
-import { Plus, Save } from 'lucide-react'
+import { Keyboard, Plus, Save } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { NodePalette } from '@/components/editor/node-palette'
+import { Shortcuts } from '@/components/editor/shortcuts'
 import { WorkflowEdge, WorkflowNode } from '@/components/editor/workflow-node'
 import { Button } from '@/components/ui/button'
 import type { NodeType, Workflow } from '@/lib/api'
 import { setCrumb } from '@/lib/crumb'
 import {
   connectError,
+  copyText,
   DRAG_TYPE,
   flowEdge,
   newNode,
+  layout,
   outputsOf,
+  pasteFlow,
   toDefinition,
   toFlow,
   TypesContext,
   type FlowEdge,
   type FlowNode,
 } from '@/lib/graph'
-import { useSaveWorkflow } from '@/lib/queries'
+import { useRunWorkflow, useSaveWorkflow } from '@/lib/queries'
 
 const nodeTypes = { sutra: WorkflowNode }
 const edgeTypes = { sutra: WorkflowEdge }
 const GRID = 20
+
+/** Typing in a field (inputs, Monaco's textarea, contenteditable) keeps its own keys. */
+const typing = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
 
 /** The definition as the canvas would save it, for the dirty check. */
 const snapshot = (w: Workflow) => {
@@ -63,10 +71,12 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>(initial.edges)
   const [saved, setSaved] = useState({ version: workflow.version, json: initial.json })
   const [palette, setPalette] = useState(false)
+  const [help, setHelp] = useState(false)
   const [tip, setTip] = useState<{ x: number; y: number; text: string }>()
   const wrapper = useRef<HTMLDivElement>(null)
-  const { screenToFlowPosition } = useReactFlow()
+  const { screenToFlowPosition, fitView } = useReactFlow()
   const save = useSaveWorkflow(workflow.id)
+  const run = useRunWorkflow(workflow.id)
 
   const current = useMemo(
     () => toDefinition(workflow.definition, nodes, edges),
@@ -86,6 +96,104 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
       setEdges(next.edges)
     }
   }
+
+  // Undo history of whole definitions, recorded when a change settles (not on every drag frame).
+  // ponytail: snapshots of the full JSON, capped at 100; diff-based history if workflows get huge.
+  const history = useRef({ stack: [json], at: 0 })
+  const dragging = nodes.some((n) => n.dragging)
+  useEffect(() => {
+    const h = history.current
+    if (dragging || json === h.stack[h.at]) return
+    h.stack = [...h.stack.slice(0, h.at + 1), json].slice(-100)
+    h.at = h.stack.length - 1
+  }, [json, dragging])
+  const travel = (step: number) => {
+    const h = history.current
+    const at = h.at + step
+    if (at < 0 || at >= h.stack.length) return
+    h.at = at
+    const f = toFlow(JSON.parse(h.stack[at]!) as Workflow['definition'])
+    setNodes(f.nodes)
+    setEdges(f.edges)
+  }
+
+  const saveNow = () => dirty && save.mutate({ version: workflow.version, definition: current })
+  // The engine runs the stored definition, so unsaved edits are saved first.
+  const testRun = () =>
+    dirty
+      ? save.mutateAsync({ version: workflow.version, definition: current }).then(
+          () => run.mutate(),
+          () => {},
+        )
+      : run.mutate()
+  const autoLayout = () => {
+    setNodes((ns) => layout(ns, edges, GRID))
+    requestAnimationFrame(() => void fitView({ maxZoom: 1, duration: 200 }))
+  }
+  const toggleDisabled = () =>
+    setNodes((ns) =>
+      ns.map((n) =>
+        n.selected
+          ? { ...n, data: { ...n.data, def: { ...n.data.def, disabled: !n.data.def.disabled } } }
+          : n,
+      ),
+    )
+  const paste = (text: string) => {
+    const p = pasteFlow(
+      text,
+      nodes.map((n) => n.data.def.name),
+    )
+    if (!p?.nodes.length) return false
+    setNodes((ns) => [
+      ...ns.map((n) => (n.selected ? { ...n, selected: false } : n)),
+      ...p.nodes.map((n) => ({ ...n, selected: true })),
+    ])
+    setEdges((es) => [...es, ...p.edges])
+    return true
+  }
+
+  // Re-bound every render so handlers see current state; cheap next to a render.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || typing(e.target)) return
+      const mod = e.metaKey || e.ctrlKey
+      const key = e.key.toLowerCase()
+      const act = (f: () => unknown) => {
+        e.preventDefault()
+        f()
+      }
+      if (mod && key === 's') act(saveNow)
+      else if (mod && key === 'enter') act(testRun)
+      else if (mod && key === 'z') act(() => travel(e.shiftKey ? 1 : -1))
+      else if (mod && key === 'y') act(() => travel(1))
+      else if (mod || e.altKey) return
+      // Single keys only on the canvas, so Tab still moves focus through the rest of the app.
+      else if (e.target !== document.body && !wrapper.current?.contains(e.target as Node)) return
+      else if (key === 'tab' && !e.shiftKey) act(() => setPalette(true))
+      else if (key === 'l' && e.shiftKey) act(autoLayout)
+      else if (key === 'd' && !e.shiftKey) act(toggleDisabled)
+      else if (e.key === '?') act(() => setHelp(true))
+    }
+    const onCopy = (e: ClipboardEvent) => {
+      if (typing(e.target) || document.getSelection()?.toString()) return
+      const text = copyText(workflow.definition, nodes, edges)
+      if (!text) return
+      e.clipboardData?.setData('text/plain', text)
+      e.preventDefault()
+    }
+    const onPaste = (e: ClipboardEvent) => {
+      if (typing(e.target)) return
+      if (paste(e.clipboardData?.getData('text/plain') ?? '')) e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('copy', onCopy)
+    window.addEventListener('paste', onPaste)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('copy', onCopy)
+      window.removeEventListener('paste', onPaste)
+    }
+  })
 
   useEffect(() => setCrumb({ title: current.name, dirty }), [current.name, dirty])
   useEffect(() => () => setCrumb(null), [])
@@ -181,6 +289,7 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
           onConnect={onConnect}
           onConnectEnd={onConnectEnd}
           isValidConnection={(c) => !connectError(c, edges)}
+          deleteKeyCode={['Backspace', 'Delete']}
           snapToGrid
           snapGrid={[GRID, GRID]}
           fitView
@@ -203,6 +312,9 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
               <Save />
               {save.isPending ? 'Saving…' : dirty ? 'Save' : 'Saved'}
             </Button>
+            <Button variant="ghost" size="icon" aria-label="Keyboard shortcuts" onClick={() => setHelp(true)}>
+              <Keyboard />
+            </Button>
           </Panel>
           {palette && (
             <Panel position="top-right">
@@ -221,6 +333,7 @@ function Canvas({ workflow, types }: { workflow: Workflow; types: NodeType[] }) 
             </div>
           </div>
         )}
+        <Shortcuts open={help} onOpenChange={setHelp} />
         {tip && (
           <div
             role="alert"
