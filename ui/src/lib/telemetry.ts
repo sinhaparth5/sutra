@@ -1,7 +1,15 @@
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 
-import { apiToken, type ExecutionDetail, type ExecutionPage, type ExecutionStatus } from './api'
+import {
+  apiToken,
+  type Execution,
+  type ExecutionDetail,
+  type ExecutionFilter,
+  type ExecutionPage,
+  type ExecutionStatus,
+  type Stats,
+} from './api'
 import { keys } from './queries'
 
 type NodeStatus = ExecutionDetail['nodes'][number]['status']
@@ -38,15 +46,47 @@ const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.del
 export const useTelemetry = () => useSyncExternalStore(subscribe, () => connection)
 
 const resync = (qc: QueryClient) =>
-  qc.invalidateQueries({ queryKey: ['executions'] }, { cancelRefetch: false })
+  Promise.all(
+    [['executions'], keys.stats].map((queryKey) =>
+      qc.invalidateQueries({ queryKey }, { cancelRefetch: false }),
+    ),
+  )
+
+type Pages = InfiniteData<ExecutionPage>
+const bumpStats = (qc: QueryClient, k: 'executions' | 'succeeded' | 'failed') =>
+  qc.setQueryData<Stats>(keys.stats, (s) => s && { ...s, [k]: s[k] + 1 })
 
 /** Folds one frame into the Query cache. Exported for telemetry.check.ts. */
 export function applyFrame(qc: QueryClient, f: Frame) {
   switch (f.type) {
-    case 'EXECUTION_STARTED':
-      // ponytail: refetch lists on every start; patch them in place if runs/s ever makes this chatty.
-      void qc.invalidateQueries({ queryKey: ['executions', 'list'] }, { cancelRefetch: false })
+    case 'EXECUTION_STARTED': {
+      // Prepended in place rather than refetched, so a burst of runs costs no requests.
+      const row: Execution = {
+        id: f.executionId,
+        workflowId: f.workflowId || null,
+        mode: f.mode as Execution['mode'],
+        status: 'RUNNING',
+        startedAt: f.serverTime,
+        finishedAt: null,
+        error: null,
+        retryOf: null,
+      }
+      const fits = (x: ExecutionFilter = {}) =>
+        (!x.workflowId || x.workflowId === f.workflowId) && (!x.status || x.status === 'RUNNING')
+      qc.setQueriesData<Pages>(
+        {
+          queryKey: ['executions', 'list'],
+          predicate: (q) => fits(q.queryKey[2] as ExecutionFilter | undefined),
+        },
+        (d) => {
+          const [first, ...rest] = d?.pages ?? []
+          if (!d || !first || d.pages.some((p) => p.items.some((x) => x.id === row.id))) return d
+          return { ...d, pages: [{ ...first, items: [row, ...first.items] }, ...rest] }
+        },
+      )
+      bumpStats(qc, 'executions')
       return
+    }
     case 'NODE_RUNNING':
       qc.setQueryData<ExecutionDetail>(keys.execution(f.executionId), (e) => e && { ...e, status: 'RUNNING' })
       return
@@ -69,7 +109,9 @@ export function applyFrame(qc: QueryClient, f: Frame) {
     case 'EXECUTION_FINISHED': {
       const patch = { status: f.status, error: f.error || null, finishedAt: f.serverTime }
       qc.setQueryData<ExecutionDetail>(keys.execution(f.executionId), (e) => e && { ...e, ...patch })
-      qc.setQueriesData<InfiniteData<ExecutionPage>>(
+      if (f.status === 'SUCCESS') bumpStats(qc, 'succeeded')
+      if (f.status === 'FAILED') bumpStats(qc, 'failed')
+      qc.setQueriesData<Pages>(
         { queryKey: ['executions', 'list'] },
         (d) =>
           d && {

@@ -279,6 +279,7 @@ std::span<const Api::Route> Api::routes() {
       {"POST", "/workflows/{id}/webhook-test", &Api::listen_webhook_test},
       {"POST", "/workflows/{id}/run", &Api::run_workflow},
       {"GET", "/schedules", &Api::list_schedules},
+      {"GET", "/stats", &Api::get_stats},
       {"GET", "/executions", &Api::list_executions},
       {"GET", "/executions/{id}", &Api::read_execution},
       {"GET", "/executions/{id}/nodes/{nodeId}", &Api::read_node_run},

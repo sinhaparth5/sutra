@@ -159,6 +159,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/stats': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Dashboard counters over executions started in the last 24 hours */
+    get: operations['getStats']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/executions': {
     parameters: {
       query?: never
@@ -732,6 +749,37 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
+  getStats: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The counters */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /**
+             * Format: date-time
+             * @description now - 24h
+             */
+            since: string
+            activeWorkflows: number
+            /** @description started since `since` */
+            executions: number
+            succeeded: number
+            failed: number
+          }
         }
       }
     }

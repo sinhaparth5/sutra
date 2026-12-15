@@ -18,6 +18,7 @@ export const keys = {
   execution: (id: string) => ['executions', id] as const,
   nodeTypes: ['node-types'] as const,
   schedules: (from?: string, to?: string) => ['schedules', from, to] as const,
+  stats: ['stats'] as const,
 }
 
 // ponytail: first 200 workflows only; make it infinite like executions once someone has more.
@@ -39,12 +40,17 @@ export const nodeTypesQuery = () =>
 export const schedulesQuery = (from?: string, to?: string) =>
   queryOptions({ queryKey: keys.schedules(from, to), queryFn: () => api.schedules({ from, to }) })
 
+// Frames keep the counts current; the refetch only lets runs older than 24 h drop out.
+export const statsQuery = () =>
+  queryOptions({ queryKey: keys.stats, queryFn: api.stats, refetchInterval: 60_000 })
+
 export const useWorkflows = () => useQuery(workflowsQuery())
 export const useWorkflow = (id: string) => useQuery(workflowQuery(id))
 export const useExecutions = (filter?: ExecutionFilter) => useInfiniteQuery(executionsQuery(filter))
 export const useExecution = (id: string) => useQuery(executionQuery(id))
 export const useNodeTypes = () => useQuery(nodeTypesQuery())
 export const useSchedules = (from?: string, to?: string) => useQuery(schedulesQuery(from, to))
+export const useStats = () => useQuery(statsQuery())
 
 /** Saves optimistically; on a 409 rolls back and offers to load the newer version. */
 export function useSaveWorkflow(id: string) {

@@ -195,6 +195,25 @@ paths:
           headers: { Retry-After: { schema: { type: integer } } }
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
+  /stats:
+    get:
+      summary: Dashboard counters over executions started in the last 24 hours
+      operationId: getStats
+      responses:
+        "200":
+          description: The counters
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [since, activeWorkflows, executions, succeeded, failed]
+                properties:
+                  since: { type: string, format: date-time, description: now - 24h }
+                  activeWorkflows: { type: integer }
+                  executions: { type: integer, description: started since `since`, any status }
+                  succeeded: { type: integer }
+                  failed: { type: integer }
+
   /executions:
     get:
       summary: List executions, newest first

@@ -1,7 +1,8 @@
 // Run: pnpm dlx --allow-build=esbuild tsx src/lib/telemetry.check.ts
 import { QueryClient, type InfiniteData } from '@tanstack/react-query'
 
-import type { ExecutionDetail, ExecutionPage } from './api'
+import type { ExecutionDetail, ExecutionPage, Stats } from './api'
+import { duration, relative } from './format'
 import { keys } from './queries'
 import { applyFrame, backoff } from './telemetry'
 
@@ -62,4 +63,42 @@ same(list.pages[0]!.items[0]!.status, 'SUCCESS')
 applyFrame(qc, { ...ids, executionId: 'e2', type: 'NODE_RUNNING', nodeId: 't' })
 ok(qc.getQueryData(keys.execution('e2')) === undefined, 'e2 created')
 ok(backoff(0) <= 500 && backoff(20) <= 30_000 && backoff(20) >= 15_000, 'backoff')
+
+// EXECUTION_STARTED: prepended to lists it fits, once, and counted; no refetch.
+const other = keys.executions({ workflowId: 'w9' })
+qc.setQueryData<InfiniteData<ExecutionPage>>(other, {
+  pages: [{ items: [], nextCursor: null }],
+  pageParams: [undefined],
+})
+qc.setQueryData<Stats>(keys.stats, { since: at, activeWorkflows: 1, executions: 1, succeeded: 1, failed: 0 })
+const started = { ...ids, executionId: 'e3', type: 'EXECUTION_STARTED', mode: 'cron' } as const
+applyFrame(qc, started)
+applyFrame(qc, started)
+const top = qc.getQueryData<InfiniteData<ExecutionPage>>(keys.executions())!.pages[0]!.items
+same(
+  top.map((x) => [x.id, x.status]),
+  [
+    ['e3', 'RUNNING'],
+    ['e1', 'SUCCESS'],
+  ],
+)
+same(qc.getQueryData<InfiniteData<ExecutionPage>>(other)!.pages[0]!.items, [])
+ok(qc.isFetching() === 0, 'refetched')
+applyFrame(qc, { ...ids, executionId: 'e3', type: 'EXECUTION_FINISHED', status: 'FAILED', error: 'x' })
+same(qc.getQueryData<Stats>(keys.stats), {
+  since: at,
+  activeWorkflows: 1,
+  executions: 3,
+  succeeded: 1,
+  failed: 1,
+})
+
+const t0 = Date.parse(at)
+same(duration({ startedAt: at, finishedAt: null }), '—')
+same(duration({ startedAt: at, finishedAt: '2026-12-14T10:00:01.750Z' }), '1.5 s')
+same(duration({ startedAt: at, finishedAt: '2026-12-14T10:02:05.250Z' }), '2m 5s')
+same(
+  relative(at, t0 + 120_000),
+  new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(-2, 'minute'),
+)
 console.log('telemetry ok')

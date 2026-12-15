@@ -93,6 +93,7 @@ class Api {
   ApiResponse delete_execution(const Req& rq);
   ApiResponse delete_workflow(const Req& rq);
   ApiResponse get_node_types(const Req& rq);
+  ApiResponse get_stats(const Req& rq);
   ApiResponse list_executions(const Req& rq);
   ApiResponse list_schedules(const Req& rq);
   ApiResponse list_workflows(const Req& rq);

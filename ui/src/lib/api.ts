@@ -20,6 +20,7 @@ export type ExecutionPage = Ok<'listExecutions'>
 export type ExecutionDetail = Ok<'getExecution'>
 export type ExecutionFilter = Omit<Query<'listExecutions'>, 'cursor'>
 export type Schedules = Ok<'listSchedules'>
+export type Stats = Ok<'getStats'>
 export type ErrorCode = Schemas['Error']['error']['code'] | 'network'
 
 /** Every failed call throws this: the server's error body, or `network` when there was none. */
@@ -82,5 +83,6 @@ export const api = {
   executions: (query: Query<'listExecutions'> = {}) =>
     request<ExecutionPage>('GET', '/executions', { query }),
   execution: (id: string) => request<ExecutionDetail>('GET', `/executions/${enc(id)}`),
+  stats: () => request<Stats>('GET', '/stats'),
   schedules: (query: Query<'listSchedules'> = {}) => request<Schedules>('GET', '/schedules', { query }),
 }

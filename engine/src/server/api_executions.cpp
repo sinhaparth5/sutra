@@ -1,6 +1,7 @@
-// Executions: list, detail, node runs, cancel, delete.
+// Executions: list, 24 h stats, detail, node runs, cancel, delete.
 #include "server/api.hpp"
 
+#include <chrono>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -32,6 +33,23 @@ ApiResponse Api::list_executions(const Req& rq) {
     items.push_back(execution_row(s));
   }
   return reply({{"items", items}, {"nextCursor", next}});
+}
+
+ApiResponse Api::get_stats(const Req&) {
+  const auto since = iso(std::chrono::floor<std::chrono::milliseconds>(
+      std::chrono::system_clock::now() - std::chrono::hours{24}));
+  auto r = db_.read();
+  auto s = r->query(
+      "SELECT (SELECT COUNT(*) FROM workflows WHERE active = 1), COUNT(*), "
+      "COUNT(*) FILTER (WHERE status = 'SUCCESS'), COUNT(*) FILTER (WHERE status = 'FAILED') "
+      "FROM executions WHERE started_at >= ?");
+  s.bind(since);
+  s.step();
+  return reply({{"since", since},
+                {"activeWorkflows", s.int64(0)},
+                {"executions", s.int64(1)},
+                {"succeeded", s.int64(2)},
+                {"failed", s.int64(3)}});
 }
 
 ApiResponse Api::read_execution(const Req& rq) {

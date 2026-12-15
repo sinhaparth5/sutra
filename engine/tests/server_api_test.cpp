@@ -12,6 +12,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -409,6 +410,46 @@ TEST_CASE("api: activating a scheduleTrigger workflow runs it on its cron", "[ap
 
   CHECK(s.call("POST", "/api/v1/workflows/" + id + "/deactivate").first == 200);
   CHECK(s.call("GET", "/api/v1/schedules").second["items"].empty());
+}
+
+TEST_CASE("api: stats count the last 24 hours", "[api]") {
+  Server s;
+  const json hourly{{"version", 1},
+                    {"name", "hourly"},
+                    {"nodes",
+                     {{{"id", "t"},
+                       {"name", "Tick"},
+                       {"type", "scheduleTrigger"},
+                       {"parameters", {{"cron", "0 0 * * * *"}}}}}},
+                    {"edges", json::array()}};
+  const std::string id = s.call("POST", "/api/v1/workflows", {{"definition", hourly}}).second["id"];
+  REQUIRE(s.call("POST", "/api/v1/workflows/" + id + "/activate").first == 200);
+  REQUIRE(s.call("POST", "/api/v1/workflows", {{"definition", workflow("idle")}}).first == 201);
+  const auto ago = [](int h) {
+    return std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::milliseconds>(
+                                        std::chrono::system_clock::now() - std::chrono::hours{h}));
+  };
+  s.writer
+      .submit([&](sutra::storage::Connection& c) {
+        for (const auto& [eid, status, at] : {std::tuple{"e1", "SUCCESS", ago(1)},
+                                              {"e2", "SUCCESS", ago(2)},
+                                              {"e3", "FAILED", ago(3)},
+                                              {"e4", "RUNNING", ago(0)},
+                                              {"e5", "FAILED", ago(25)}})
+          c.query(
+               "INSERT INTO executions(id, workflow_id, mode, status, started_at) "
+               "VALUES (?, ?, 'manual', ?, ?)")
+              .bind(eid, id, status, at)
+              .run();
+        return 0;
+      })
+      .get();
+  auto [st, stats] = s.call("GET", "/api/v1/stats");
+  REQUIRE(st == 200);
+  CHECK(stats["activeWorkflows"] == 1);
+  CHECK(stats["executions"] == 4);  // e5 is older than 24 h
+  CHECK(stats["succeeded"] == 2);
+  CHECK(stats["failed"] == 1);
 }
 
 namespace {
