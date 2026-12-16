@@ -1,0 +1,44 @@
+{
+  "credential": {
+    "email": "me@example.com",
+    "token": "atl_test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "projectKey": "ENG",
+    "summary": "Login broken"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": "10000",
+      "key": "ENG-24",
+      "self": "https://acme.atlassian.net/rest/api/2/issue/10000"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/rest/api/2/issue",
+    "headers": {
+      "authorization": "Basic bWVAZXhhbXBsZS5jb206YXRsX3Rlc3Q="
+    },
+    "body": {
+      "fields": {
+        "project": {
+          "key": "ENG"
+        },
+        "summary": "Login broken",
+        "issuetype": {
+          "name": "Task"
+        }
+      }
+    }
+  },
+  "items": [
+    {
+      "id": "10000",
+      "key": "ENG-24",
+      "self": "https://acme.atlassian.net/rest/api/2/issue/10000"
+    }
+  ]
+}

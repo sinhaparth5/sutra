@@ -1,0 +1,43 @@
+{
+  "credential": {
+    "token": "glpat-test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "project": "group/app",
+    "title": "Issues with auth",
+    "labels": "bug,auth"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": 84,
+      "iid": 14,
+      "project_id": 4,
+      "title": "Issues with auth",
+      "state": "opened",
+      "web_url": "https://gitlab.com/group/app/-/issues/14"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/projects/group%2Fapp/issues",
+    "headers": {
+      "authorization": "Bearer glpat-test"
+    },
+    "body": {
+      "title": "Issues with auth",
+      "labels": "bug,auth"
+    }
+  },
+  "items": [
+    {
+      "id": 84,
+      "iid": 14,
+      "project_id": 4,
+      "title": "Issues with auth",
+      "state": "opened",
+      "web_url": "https://gitlab.com/group/app/-/issues/14"
+    }
+  ]
+}

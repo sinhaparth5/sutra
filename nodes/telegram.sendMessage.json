@@ -1,0 +1,56 @@
+{
+  "$schema": "./schema.json",
+  "type": "telegram.sendMessage",
+  "displayName": "Telegram: send message",
+  "description": "Sends a text message from a bot.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#26A5E4\"/><text x=\"12\" y=\"16\" font-family=\"system-ui,sans-serif\" font-size=\"12\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#fff\">T</text></svg>",
+  "category": "Communication",
+  "credentialType": "telegramBotToken",
+  "parameters": [
+    {
+      "name": "chatId",
+      "type": "string",
+      "minLength": 1,
+      "required": true,
+      "description": "Chat id or @channelusername"
+    },
+    {
+      "name": "text",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "parseMode",
+      "type": "string",
+      "enum": [
+        "MarkdownV2",
+        "HTML",
+        "Markdown"
+      ]
+    },
+    {
+      "name": "disableNotification",
+      "type": "boolean"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://api.telegram.org"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/bot{{ $credential.token }}/sendMessage",
+    "auth": {
+      "type": "none"
+    },
+    "body": {
+      "chat_id": "{{ $parameter.chatId }}",
+      "text": "{{ $parameter.text }}",
+      "parse_mode": "{{ $parameter.parseMode }}",
+      "disable_notification": "{{ $parameter.disableNotification }}"
+    }
+  },
+  "output": "result"
+}

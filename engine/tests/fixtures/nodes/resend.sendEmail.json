@@ -1,0 +1,40 @@
+{
+  "credential": {
+    "token": "re_test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "from": "Acme <onboarding@resend.dev>",
+    "to": [
+      "delivered@resend.dev"
+    ],
+    "subject": "Hello",
+    "html": "<p>Hi</p>"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/emails",
+    "headers": {
+      "authorization": "Bearer re_test"
+    },
+    "body": {
+      "from": "Acme <onboarding@resend.dev>",
+      "to": [
+        "delivered@resend.dev"
+      ],
+      "subject": "Hello",
+      "html": "<p>Hi</p>"
+    }
+  },
+  "items": [
+    {
+      "id": "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"
+    }
+  ]
+}

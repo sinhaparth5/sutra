@@ -1,0 +1,52 @@
+{
+  "$schema": "./schema.json",
+  "type": "github.createComment",
+  "displayName": "GitHub: comment",
+  "description": "Comments on an issue or pull request.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#181717\"/><text x=\"12\" y=\"16\" font-family=\"system-ui,sans-serif\" font-size=\"10\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#fff\">GH</text></svg>",
+  "category": "Developer",
+  "credentialType": "githubToken",
+  "parameters": [
+    {
+      "name": "owner",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "repo",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "number",
+      "type": "integer",
+      "minimum": 1,
+      "required": true
+    },
+    {
+      "name": "body",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://api.github.com",
+      "description": "GitHub Enterprise: https://<host>/api/v3"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/repos/{{ encodeURIComponent($parameter.owner) }}/{{ encodeURIComponent($parameter.repo) }}/issues/{{ $parameter.number }}/comments",
+    "headers": {
+      "Accept": "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28"
+    },
+    "body": {
+      "body": "{{ $parameter.body }}"
+    }
+  }
+}

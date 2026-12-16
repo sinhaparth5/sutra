@@ -1,0 +1,60 @@
+{
+  "$schema": "./schema.json",
+  "type": "jira.createIssue",
+  "displayName": "Jira: create issue",
+  "description": "Creates an issue (Jira Cloud REST v2).",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#0052CC\"/><text x=\"12\" y=\"16\" font-family=\"system-ui,sans-serif\" font-size=\"12\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#fff\">J</text></svg>",
+  "category": "Developer",
+  "credentialType": "jiraApiToken",
+  "parameters": [
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "minLength": 1,
+      "required": true,
+      "description": "https://<site>.atlassian.net"
+    },
+    {
+      "name": "projectKey",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "summary",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "issueType",
+      "type": "string",
+      "default": "Task"
+    },
+    {
+      "name": "description",
+      "type": "string"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/rest/api/2/issue",
+    "auth": {
+      "type": "basic",
+      "user": "{{ $credential.email }}",
+      "password": "{{ $credential.token }}"
+    },
+    "body": {
+      "fields": {
+        "project": {
+          "key": "{{ $parameter.projectKey }}"
+        },
+        "summary": "{{ $parameter.summary }}",
+        "issuetype": {
+          "name": "{{ $parameter.issueType }}"
+        },
+        "description": "{{ $parameter.description }}"
+      }
+    }
+  }
+}

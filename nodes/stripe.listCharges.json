@@ -1,0 +1,47 @@
+{
+  "$schema": "./schema.json",
+  "type": "stripe.listCharges",
+  "displayName": "Stripe: list charges",
+  "description": "Lists charges, newest first, one item each.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#635BFF\"/><text x=\"12\" y=\"16\" font-family=\"system-ui,sans-serif\" font-size=\"12\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#fff\">S</text></svg>",
+  "category": "Finance",
+  "credentialType": "stripeSecretKey",
+  "parameters": [
+    {
+      "name": "customer",
+      "type": "string",
+      "description": "Only this customer's charges"
+    },
+    {
+      "name": "limit",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "default": 10
+    },
+    {
+      "name": "startingAfter",
+      "type": "string",
+      "description": "Charge id to continue after"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://api.stripe.com/v1"
+    }
+  ],
+  "request": {
+    "method": "GET",
+    "url": "{{ $parameter.baseUrl }}/charges",
+    "auth": {
+      "type": "bearer",
+      "token": "{{ $credential.token }}"
+    },
+    "query": {
+      "customer": "{{ $parameter.customer }}",
+      "limit": "{{ $parameter.limit }}",
+      "starting_after": "{{ $parameter.startingAfter }}"
+    }
+  },
+  "output": "data"
+}

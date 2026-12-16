@@ -1,0 +1,79 @@
+{
+  "$schema": "./schema.json",
+  "type": "cloudflare.updateDnsRecord",
+  "displayName": "Cloudflare: update DNS record",
+  "description": "Overwrites a DNS record by id.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#F38020\"/><text x=\"12\" y=\"16\" font-family=\"system-ui,sans-serif\" font-size=\"10\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#fff\">CF</text></svg>",
+  "category": "Infrastructure",
+  "credentialType": "cloudflareToken",
+  "parameters": [
+    {
+      "name": "zoneId",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "recordId",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "minLength": 1,
+      "required": true,
+      "description": "A, AAAA, CNAME, TXT, MX, ..."
+    },
+    {
+      "name": "name",
+      "type": "string",
+      "minLength": 1,
+      "required": true,
+      "description": "Record name, e.g. www.example.com"
+    },
+    {
+      "name": "content",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "ttl",
+      "type": "integer",
+      "default": 1,
+      "description": "Seconds; 1 means automatic"
+    },
+    {
+      "name": "proxied",
+      "type": "boolean"
+    },
+    {
+      "name": "comment",
+      "type": "string"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://api.cloudflare.com/client/v4"
+    }
+  ],
+  "request": {
+    "method": "PUT",
+    "url": "{{ $parameter.baseUrl }}/zones/{{ encodeURIComponent($parameter.zoneId) }}/dns_records/{{ encodeURIComponent($parameter.recordId) }}",
+    "auth": {
+      "type": "bearer",
+      "token": "{{ $credential.token }}"
+    },
+    "body": {
+      "type": "{{ $parameter.type }}",
+      "name": "{{ $parameter.name }}",
+      "content": "{{ $parameter.content }}",
+      "ttl": "{{ $parameter.ttl }}",
+      "proxied": "{{ $parameter.proxied }}",
+      "comment": "{{ $parameter.comment }}"
+    }
+  },
+  "output": "result"
+}

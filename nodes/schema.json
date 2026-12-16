@@ -11,7 +11,7 @@
     "type": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.]*$", "description": "Unique node type, e.g. github.createIssue" },
     "displayName": { "type": "string" },
     "description": { "type": "string" },
-    "icon": { "type": "string" },
+    "icon": { "type": "string", "description": "Inline SVG (<svg ...>) shown in the editor" },
     "category": { "type": "string" },
     "credentialType": { "type": "string", "description": "Vault credential type; adds a required `credential` parameter (a credential id) and authenticates the request with it" },
     "parameters": {
@@ -29,7 +29,7 @@
     },
     "request": {
       "type": "object",
-      "description": "httpRequest parameters, resolved with $parameter and $credential (and the usual $json, $node, ...). Null query/header/body entries are dropped. bodyType defaults to json when body is set; auth defaults to the credential.",
+      "description": "httpRequest parameters, resolved with $parameter and $credential (and the usual $json, $node, ...). Null object members in query, headers and body are dropped, at any depth. bodyType defaults to json when body is set; auth defaults to the credential.",
       "required": ["url"],
       "properties": {
         "method": { "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] },
@@ -44,12 +44,14 @@
       "required": ["type"],
       "properties": {
         "type": { "enum": ["cursor", "page", "linkHeader"] },
-        "param": { "type": "string", "description": "Query parameter that carries the cursor or page number" },
+        "param": { "type": "string", "description": "Query parameter (or body key, with in: body) that carries the cursor or page number" },
+        "in": { "enum": ["query", "body"], "description": "Where param goes: the query (default) or the JSON body" },
         "next": { "type": "string", "description": "cursor: path of the next cursor in the response body; null or \"\" ends" },
         "start": { "type": "integer", "description": "page: first page number (default 1); an empty page ends" },
         "maxPages": { "type": "integer", "minimum": 1, "description": "Default 100" }
       }
     },
-    "output": { "type": "string", "description": "Path in the response body (data.items, $.results); an array becomes one item per element. Default: the whole body" }
+    "output": { "type": "string", "description": "Path in the response body (data.items, $.results); an array becomes one item per element. Default: the whole body" },
+    "errorPath": { "type": "string", "description": "Path in the response body that holds an error on a 2xx (Slack: error, GraphQL: errors); anything but null, false or [] fails the node" }
   }
 }

@@ -1,0 +1,48 @@
+{
+  "credential": {
+    "token": "xoxb-test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "channels": [
+        {
+          "id": "C012AB3CD",
+          "name": "general",
+          "is_channel": true
+        },
+        {
+          "id": "C061EG9T2",
+          "name": "random",
+          "is_channel": true
+        }
+      ],
+      "response_metadata": {
+        "next_cursor": ""
+      }
+    }
+  },
+  "request": {
+    "method": "GET",
+    "target": "/conversations.list?exclude_archived=true&limit=200&types=public_channel",
+    "headers": {
+      "authorization": "Bearer xoxb-test"
+    }
+  },
+  "items": [
+    {
+      "id": "C012AB3CD",
+      "name": "general",
+      "is_channel": true
+    },
+    {
+      "id": "C061EG9T2",
+      "name": "random",
+      "is_channel": true
+    }
+  ]
+}

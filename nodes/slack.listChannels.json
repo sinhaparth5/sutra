@@ -1,0 +1,48 @@
+{
+  "$schema": "./schema.json",
+  "type": "slack.listChannels",
+  "displayName": "Slack: list channels",
+  "description": "Lists conversations, one item each, following every page.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#4A154B\"/><text x=\"12\" y=\"16\" font-family=\"system-ui,sans-serif\" font-size=\"10\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#fff\">SL</text></svg>",
+  "category": "Communication",
+  "credentialType": "slackToken",
+  "parameters": [
+    {
+      "name": "types",
+      "type": "string",
+      "default": "public_channel",
+      "description": "public_channel, private_channel, mpim, im (comma-separated)"
+    },
+    {
+      "name": "excludeArchived",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://slack.com/api"
+    }
+  ],
+  "request": {
+    "method": "GET",
+    "url": "{{ $parameter.baseUrl }}/conversations.list",
+    "auth": {
+      "type": "bearer",
+      "token": "{{ $credential.token }}"
+    },
+    "query": {
+      "types": "{{ $parameter.types }}",
+      "exclude_archived": "{{ $parameter.excludeArchived }}",
+      "limit": 200
+    }
+  },
+  "pagination": {
+    "type": "cursor",
+    "param": "cursor",
+    "next": "response_metadata.next_cursor",
+    "maxPages": 50
+  },
+  "output": "channels",
+  "errorPath": "error"
+}

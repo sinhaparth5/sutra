@@ -1,0 +1,60 @@
+{
+  "credential": {
+    "token": "secret_test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "databaseId": "d9824bdc",
+    "filter": {
+      "property": "Done",
+      "checkbox": {
+        "equals": false
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "object": "list",
+      "results": [
+        {
+          "object": "page",
+          "id": "a1"
+        },
+        {
+          "object": "page",
+          "id": "b2"
+        }
+      ],
+      "next_cursor": null,
+      "has_more": false
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/databases/d9824bdc/query",
+    "headers": {
+      "authorization": "Bearer secret_test",
+      "notion-version": "2022-06-28"
+    },
+    "body": {
+      "filter": {
+        "property": "Done",
+        "checkbox": {
+          "equals": false
+        }
+      },
+      "page_size": 100
+    }
+  },
+  "items": [
+    {
+      "object": "page",
+      "id": "a1"
+    },
+    {
+      "object": "page",
+      "id": "b2"
+    }
+  ]
+}

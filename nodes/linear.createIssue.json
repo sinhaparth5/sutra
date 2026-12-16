@@ -1,0 +1,63 @@
+{
+  "$schema": "./schema.json",
+  "type": "linear.createIssue",
+  "displayName": "Linear: create issue",
+  "description": "Creates an issue in a team.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#5E6AD2\"/><text x=\"12\" y=\"16\" font-family=\"system-ui,sans-serif\" font-size=\"12\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#fff\">L</text></svg>",
+  "category": "Developer",
+  "credentialType": "linearApiKey",
+  "parameters": [
+    {
+      "name": "teamId",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "title",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "description",
+      "type": "string",
+      "description": "Markdown"
+    },
+    {
+      "name": "priority",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4,
+      "description": "0 none, 1 urgent ... 4 low"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://api.linear.app"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/graphql",
+    "auth": {
+      "type": "none"
+    },
+    "headers": {
+      "Authorization": "{{ $credential.token }}"
+    },
+    "body": {
+      "query": "mutation IssueCreate($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { id identifier title url } } }",
+      "variables": {
+        "input": {
+          "teamId": "{{ $parameter.teamId }}",
+          "title": "{{ $parameter.title }}",
+          "description": "{{ $parameter.description }}",
+          "priority": "{{ $parameter.priority }}"
+        }
+      }
+    }
+  },
+  "output": "data.issueCreate.issue",
+  "errorPath": "errors"
+}

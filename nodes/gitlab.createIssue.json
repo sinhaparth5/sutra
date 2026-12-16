@@ -1,0 +1,52 @@
+{
+  "$schema": "./schema.json",
+  "type": "gitlab.createIssue",
+  "displayName": "GitLab: create issue",
+  "description": "Opens an issue in a project.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#FC6D26\"/><text x=\"12\" y=\"16\" font-family=\"system-ui,sans-serif\" font-size=\"10\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#fff\">GL</text></svg>",
+  "category": "Developer",
+  "credentialType": "gitlabToken",
+  "parameters": [
+    {
+      "name": "project",
+      "type": "string",
+      "minLength": 1,
+      "required": true,
+      "description": "Project id or path, e.g. group/app"
+    },
+    {
+      "name": "title",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "description",
+      "type": "string"
+    },
+    {
+      "name": "labels",
+      "type": "string",
+      "description": "Comma-separated"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://gitlab.com/api/v4",
+      "description": "Self-managed: https://<host>/api/v4"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/projects/{{ encodeURIComponent($parameter.project) }}/issues",
+    "auth": {
+      "type": "bearer",
+      "token": "{{ $credential.token }}"
+    },
+    "body": {
+      "title": "{{ $parameter.title }}",
+      "description": "{{ $parameter.description }}",
+      "labels": "{{ $parameter.labels }}"
+    }
+  }
+}

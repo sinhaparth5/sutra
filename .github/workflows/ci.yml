@@ -38,6 +38,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: find engine -name '*.cpp' -o -name '*.hpp' | xargs pipx run clang-format==21.1.8 --dry-run --Werror
+      - name: node manifests match nodes/schema.json
+        run: ls nodes/*.json | grep -v '/schema.json$' | xargs pipx run check-jsonschema --schemafile nodes/schema.json
 
   engine:
     needs: ui

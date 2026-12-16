@@ -1,0 +1,58 @@
+{
+  "$schema": "./schema.json",
+  "type": "slack.postMessage",
+  "displayName": "Slack: post message",
+  "description": "Posts a message to a channel or thread.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#4A154B\"/><text x=\"12\" y=\"16\" font-family=\"system-ui,sans-serif\" font-size=\"10\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#fff\">SL</text></svg>",
+  "category": "Communication",
+  "credentialType": "slackToken",
+  "parameters": [
+    {
+      "name": "channel",
+      "type": "string",
+      "minLength": 1,
+      "required": true,
+      "description": "Channel id or name"
+    },
+    {
+      "name": "text",
+      "type": "string",
+      "minLength": 1,
+      "required": true,
+      "description": "Fallback text when blocks are set"
+    },
+    {
+      "name": "threadTs",
+      "type": "string",
+      "description": "Reply in this thread"
+    },
+    {
+      "name": "blocks",
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "Block Kit blocks"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://slack.com/api"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/chat.postMessage",
+    "auth": {
+      "type": "bearer",
+      "token": "{{ $credential.token }}"
+    },
+    "body": {
+      "channel": "{{ $parameter.channel }}",
+      "text": "{{ $parameter.text }}",
+      "thread_ts": "{{ $parameter.threadTs }}",
+      "blocks": "{{ $parameter.blocks }}"
+    }
+  },
+  "errorPath": "error"
+}

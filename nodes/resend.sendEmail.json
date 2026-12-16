@@ -1,0 +1,66 @@
+{
+  "$schema": "./schema.json",
+  "type": "resend.sendEmail",
+  "displayName": "Resend: send email",
+  "description": "Sends an email.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#000000\"/><text x=\"12\" y=\"16\" font-family=\"system-ui,sans-serif\" font-size=\"12\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#fff\">R</text></svg>",
+  "category": "Communication",
+  "credentialType": "resendApiKey",
+  "parameters": [
+    {
+      "name": "from",
+      "type": "string",
+      "minLength": 1,
+      "required": true,
+      "description": "Name <you@yourdomain.com>"
+    },
+    {
+      "name": "to",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      },
+      "required": true
+    },
+    {
+      "name": "subject",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "html",
+      "type": "string"
+    },
+    {
+      "name": "text",
+      "type": "string"
+    },
+    {
+      "name": "replyTo",
+      "type": "string"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://api.resend.com"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/emails",
+    "auth": {
+      "type": "bearer",
+      "token": "{{ $credential.token }}"
+    },
+    "body": {
+      "from": "{{ $parameter.from }}",
+      "to": "{{ $parameter.to }}",
+      "subject": "{{ $parameter.subject }}",
+      "html": "{{ $parameter.html }}",
+      "text": "{{ $parameter.text }}",
+      "reply_to": "{{ $parameter.replyTo }}"
+    }
+  }
+}

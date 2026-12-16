@@ -1,0 +1,54 @@
+{
+  "credential": {
+    "token": "cf_test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "zoneId": "023e105f4ecef8ad9ca31a8372d0c353",
+    "recordId": "372e67954025e0ba6aaa6d586b9e0b59",
+    "type": "A",
+    "name": "www.example.com",
+    "content": "198.51.100.4",
+    "proxied": false
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "errors": [],
+      "messages": [],
+      "result": {
+        "id": "372e67954025e0ba6aaa6d586b9e0b59",
+        "type": "A",
+        "name": "www.example.com",
+        "content": "198.51.100.4",
+        "proxied": false,
+        "ttl": 1
+      }
+    }
+  },
+  "request": {
+    "method": "PUT",
+    "target": "/zones/023e105f4ecef8ad9ca31a8372d0c353/dns_records/372e67954025e0ba6aaa6d586b9e0b59",
+    "headers": {
+      "authorization": "Bearer cf_test"
+    },
+    "body": {
+      "type": "A",
+      "name": "www.example.com",
+      "content": "198.51.100.4",
+      "ttl": 1,
+      "proxied": false
+    }
+  },
+  "items": [
+    {
+      "id": "372e67954025e0ba6aaa6d586b9e0b59",
+      "type": "A",
+      "name": "www.example.com",
+      "content": "198.51.100.4",
+      "proxied": false,
+      "ttl": 1
+    }
+  ]
+}

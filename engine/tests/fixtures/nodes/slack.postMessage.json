@@ -1,0 +1,44 @@
+{
+  "credential": {
+    "token": "xoxb-test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "channel": "C123ABC456",
+    "text": "Hello world"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "channel": "C123ABC456",
+      "ts": "1503435956.000247",
+      "message": {
+        "text": "Hello world",
+        "type": "message"
+      }
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/chat.postMessage",
+    "headers": {
+      "authorization": "Bearer xoxb-test"
+    },
+    "body": {
+      "channel": "C123ABC456",
+      "text": "Hello world"
+    }
+  },
+  "items": [
+    {
+      "ok": true,
+      "channel": "C123ABC456",
+      "ts": "1503435956.000247",
+      "message": {
+        "text": "Hello world",
+        "type": "message"
+      }
+    }
+  ]
+}

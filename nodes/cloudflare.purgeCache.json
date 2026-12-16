@@ -1,0 +1,70 @@
+{
+  "$schema": "./schema.json",
+  "type": "cloudflare.purgeCache",
+  "displayName": "Cloudflare: purge cache",
+  "description": "Purges everything, or the given files, tags, hosts or prefixes.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#F38020\"/><text x=\"12\" y=\"16\" font-family=\"system-ui,sans-serif\" font-size=\"10\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#fff\">CF</text></svg>",
+  "category": "Infrastructure",
+  "credentialType": "cloudflareToken",
+  "parameters": [
+    {
+      "name": "zoneId",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "purgeEverything",
+      "type": "boolean"
+    },
+    {
+      "name": "files",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "tags",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "hosts",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "prefixes",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://api.cloudflare.com/client/v4"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/zones/{{ encodeURIComponent($parameter.zoneId) }}/purge_cache",
+    "auth": {
+      "type": "bearer",
+      "token": "{{ $credential.token }}"
+    },
+    "body": {
+      "purge_everything": "{{ $parameter.purgeEverything }}",
+      "files": "{{ $parameter.files }}",
+      "tags": "{{ $parameter.tags }}",
+      "hosts": "{{ $parameter.hosts }}",
+      "prefixes": "{{ $parameter.prefixes }}"
+    }
+  },
+  "output": "result"
+}

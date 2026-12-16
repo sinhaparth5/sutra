@@ -1,0 +1,65 @@
+{
+  "$schema": "./schema.json",
+  "type": "anthropic.createMessage",
+  "displayName": "Anthropic: create message",
+  "description": "Sends messages to Claude and returns its reply.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#D97757\"/><text x=\"12\" y=\"16\" font-family=\"system-ui,sans-serif\" font-size=\"12\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#fff\">A</text></svg>",
+  "category": "AI",
+  "credentialType": "anthropicApiKey",
+  "parameters": [
+    {
+      "name": "model",
+      "type": "string",
+      "minLength": 1,
+      "required": true,
+      "description": "e.g. claude-opus-5-5"
+    },
+    {
+      "name": "messages",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object"
+      },
+      "required": true,
+      "description": "[{\"role\": \"user\", \"content\": \"...\"}]"
+    },
+    {
+      "name": "system",
+      "type": "string"
+    },
+    {
+      "name": "maxTokens",
+      "type": "integer",
+      "minimum": 1,
+      "default": 1024
+    },
+    {
+      "name": "temperature",
+      "type": "number"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://api.anthropic.com"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/v1/messages",
+    "auth": {
+      "type": "none"
+    },
+    "headers": {
+      "x-api-key": "{{ $credential.token }}",
+      "anthropic-version": "2023-06-01"
+    },
+    "body": {
+      "model": "{{ $parameter.model }}",
+      "max_tokens": "{{ $parameter.maxTokens }}",
+      "messages": "{{ $parameter.messages }}",
+      "system": "{{ $parameter.system }}",
+      "temperature": "{{ $parameter.temperature }}"
+    }
+  }
+}

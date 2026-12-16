@@ -1,0 +1,59 @@
+{
+  "credential": {
+    "token": "secret_test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "databaseId": "d9824bdc",
+    "properties": {
+      "Name": {
+        "title": [
+          {
+            "text": {
+              "content": "Tuscan kale"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "object": "page",
+      "id": "59833787-2cf9-4fdf-8782-e53db20768a5",
+      "url": "https://www.notion.so/Tuscan-kale-598337872cf94fdf8782e53db20768a5"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/pages",
+    "headers": {
+      "authorization": "Bearer secret_test",
+      "notion-version": "2022-06-28"
+    },
+    "body": {
+      "parent": {
+        "database_id": "d9824bdc"
+      },
+      "properties": {
+        "Name": {
+          "title": [
+            {
+              "text": {
+                "content": "Tuscan kale"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "items": [
+    {
+      "object": "page",
+      "id": "59833787-2cf9-4fdf-8782-e53db20768a5",
+      "url": "https://www.notion.so/Tuscan-kale-598337872cf94fdf8782e53db20768a5"
+    }
+  ]
+}

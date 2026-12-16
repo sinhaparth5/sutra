@@ -1,0 +1,45 @@
+{
+  "credential": {
+    "token": "123:ABC"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "chatId": "42",
+    "text": "Hi"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "result": {
+        "message_id": 7,
+        "chat": {
+          "id": 42,
+          "type": "private"
+        },
+        "date": 1734300000,
+        "text": "Hi"
+      }
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/bot123:ABC/sendMessage",
+    "headers": {},
+    "body": {
+      "chat_id": "42",
+      "text": "Hi"
+    }
+  },
+  "items": [
+    {
+      "message_id": 7,
+      "chat": {
+        "id": 42,
+        "type": "private"
+      },
+      "date": 1734300000,
+      "text": "Hi"
+    }
+  ]
+}

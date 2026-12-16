@@ -1,0 +1,44 @@
+{
+  "credential": {
+    "token": "ghp_test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "owner": "octocat",
+    "repo": "Hello-World"
+  },
+  "response": {
+    "status": 200,
+    "body": [
+      {
+        "number": 1347,
+        "state": "open",
+        "title": "Amazing new feature"
+      },
+      {
+        "number": 1348,
+        "state": "open",
+        "title": "Fix typo"
+      }
+    ]
+  },
+  "request": {
+    "method": "GET",
+    "target": "/repos/octocat/Hello-World/pulls?per_page=100&state=open",
+    "headers": {
+      "authorization": "Bearer ghp_test"
+    }
+  },
+  "items": [
+    {
+      "number": 1347,
+      "state": "open",
+      "title": "Amazing new feature"
+    },
+    {
+      "number": 1348,
+      "state": "open",
+      "title": "Fix typo"
+    }
+  ]
+}

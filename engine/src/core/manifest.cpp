@@ -52,6 +52,21 @@ std::string next_link(std::string_view link) {
   return "";
 }
 
+// Drops null object members at any depth, so unset optional parameters disappear.
+void prune(json& v) {
+  if (v.is_object()) {
+    for (auto it = v.begin(); it != v.end();)
+      if (it->is_null()) {
+        it = v.erase(it);
+      } else {
+        prune(*it);
+        ++it;
+      }
+  } else if (v.is_array()) {
+    for (auto& x : v) prune(x);
+  }
+}
+
 Outputs run_manifest(const json& m, NodeContext& ctx, std::stop_token stop) {
   Outputs out{{"main", {}}};
   const Items none;
@@ -77,6 +92,8 @@ Outputs run_manifest(const json& m, NodeContext& ctx, std::stop_token stop) {
   const auto kind = pag.value("type", "");
   const auto output = m.value("output", "");
   const auto max_pages = pag.value("maxPages", 100);
+  const auto where = pag.value("in", "query");  // where the cursor or page number goes
+  const auto error_path = m.value("errorPath", "");
 
   for (std::size_t i = 0; i < in.size(); ++i) {
     json params = defaults;
@@ -85,18 +102,21 @@ Outputs run_manifest(const json& m, NodeContext& ctx, std::stop_token stop) {
     request.define("$parameter", params);
     json req = request.resolve(m["request"], in[i], i, "request");
     for (const char* k : {"query", "headers", "body"})  // unset optional parameters drop out
-      if (req.contains(k) && req[k].is_object())
-        for (auto it = req[k].begin(); it != req[k].end();)
-          it = it->is_null() ? req[k].erase(it) : std::next(it);
+      if (req.contains(k)) prune(req[k]);
     if (!req.contains("bodyType")) req["bodyType"] = req.contains("body") ? "json" : "none";
     if (!ctype.empty() && !req.contains("auth"))
       req["auth"] = {{"type", "credential"}, {"credential", cred_id}};
     req["fullResponse"] = true;
     auto page = pag.value("start", 1);
-    if (kind == "page") req["query"][pag["param"].get<std::string>()] = page;
+    if (kind == "page") req[where][pag["param"].get<std::string>()] = page;
 
     for (int n = 1;; ++n) {
       const json res = http_send(req, ctx, stop);
+      if (!error_path.empty())  // APIs that answer 200 with an error (Slack, GraphQL)
+        if (const json e = select(res["body"], error_path);
+            !e.is_null() && e != false && e != json::array())
+          throw std::runtime_error(m["type"].get<std::string>() + ": " +
+                                   (e.is_string() ? e.get<std::string>() : e.dump()));
       const json sel = select(res["body"], output);
       const auto push = [&](const json& v) {
         Item o;
@@ -113,10 +133,10 @@ Outputs run_manifest(const json& m, NodeContext& ctx, std::stop_token stop) {
       if (kind == "cursor") {
         const json c = select(res["body"], pag["next"].get<std::string>());
         if (c.is_null() || c == "") break;
-        req["query"][pag["param"].get<std::string>()] = c;
+        req[where][pag["param"].get<std::string>()] = c;
       } else if (kind == "page") {
         if (!sel.is_array() || sel.empty()) break;
-        req["query"][pag["param"].get<std::string>()] = ++page;
+        req[where][pag["param"].get<std::string>()] = ++page;
       } else {  // linkHeader: the next URL carries its own query
         const auto next = next_link(res["headers"].value("link", ""));
         if (next.empty()) break;
@@ -166,8 +186,8 @@ std::string_view intern(const std::string& s) {
 NodeSpec manifest_spec(const json& m) {
   if (!m.is_object()) bad("a manifest is a JSON object");
   static const std::set<std::string, std::less<>> kKeys = {
-      "$schema",        "type",       "displayName", "description", "icon",  "category",
-      "credentialType", "parameters", "request",     "pagination",  "output"};
+      "$schema",        "type",       "displayName", "description", "icon",   "category",
+      "credentialType", "parameters", "request",     "pagination",  "output", "errorPath"};
   for (const auto& [k, _] : m.items())
     if (!kKeys.contains(k)) bad("unknown key \"" + k + "\"");
   const auto str = [&](const char* k, bool required = false) {
@@ -180,7 +200,8 @@ NodeSpec manifest_spec(const json& m) {
   };
   const auto type = str("type", true);
   if (!identifier(type, true)) bad("type must be letters, digits, _ and . (github.createIssue)");
-  for (const char* k : {"displayName", "description", "icon", "category", "output"}) str(k);
+  for (const char* k : {"displayName", "description", "icon", "category", "output", "errorPath"})
+    str(k);
   const auto ctype = str("credentialType");
 
   NodeType t{.type = intern(type), .outputs = {"main"}};
@@ -232,6 +253,8 @@ NodeSpec manifest_spec(const json& m) {
       bad("pagination.param must be a string");
     if (kind == "cursor" && !(pg.contains("next") && pg["next"].is_string()))
       bad("pagination.next must be a string (path of the next cursor in the response)");
+    if (pg.contains("in") && pg["in"] != "query" && pg["in"] != "body")
+      bad("pagination.in must be query or body");
     if (pg.contains("maxPages") && !(pg["maxPages"].is_number_integer() && pg["maxPages"] >= 1))
       bad("pagination.maxPages must be an integer >= 1");
   }

@@ -1,0 +1,78 @@
+{
+  "credential": {
+    "token": "sk-test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "model": "gpt-4o-mini",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Say hi"
+      }
+    ],
+    "temperature": 0
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "chatcmpl-123",
+      "object": "chat.completion",
+      "model": "gpt-4o-mini",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "Hi!"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 9,
+        "completion_tokens": 2,
+        "total_tokens": 11
+      }
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/chat/completions",
+    "headers": {
+      "authorization": "Bearer sk-test"
+    },
+    "body": {
+      "model": "gpt-4o-mini",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Say hi"
+        }
+      ],
+      "temperature": 0
+    }
+  },
+  "items": [
+    {
+      "id": "chatcmpl-123",
+      "object": "chat.completion",
+      "model": "gpt-4o-mini",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "Hi!"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 9,
+        "completion_tokens": 2,
+        "total_tokens": 11
+      }
+    }
+  ]
+}

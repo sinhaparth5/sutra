@@ -1,0 +1,49 @@
+{
+  "$schema": "./schema.json",
+  "type": "discord.sendWebhookMessage",
+  "displayName": "Discord: send webhook message",
+  "description": "Posts to a channel through its webhook URL (the credential).",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#5865F2\"/><text x=\"12\" y=\"16\" font-family=\"system-ui,sans-serif\" font-size=\"12\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#fff\">D</text></svg>",
+  "category": "Communication",
+  "credentialType": "discordWebhook",
+  "parameters": [
+    {
+      "name": "content",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "username",
+      "type": "string",
+      "description": "Overrides the webhook's name"
+    },
+    {
+      "name": "avatarUrl",
+      "type": "string"
+    },
+    {
+      "name": "embeds",
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $credential.url }}",
+    "query": {
+      "wait": true
+    },
+    "auth": {
+      "type": "none"
+    },
+    "body": {
+      "content": "{{ $parameter.content }}",
+      "username": "{{ $parameter.username }}",
+      "avatar_url": "{{ $parameter.avatarUrl }}",
+      "embeds": "{{ $parameter.embeds }}"
+    }
+  }
+}

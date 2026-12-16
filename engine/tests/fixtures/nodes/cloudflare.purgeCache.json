@@ -1,0 +1,40 @@
+{
+  "credential": {
+    "token": "cf_test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "zoneId": "023e105f4ecef8ad9ca31a8372d0c353",
+    "files": [
+      "https://example.com/app.js"
+    ]
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "errors": [],
+      "messages": [],
+      "result": {
+        "id": "023e105f4ecef8ad9ca31a8372d0c353"
+      }
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/zones/023e105f4ecef8ad9ca31a8372d0c353/purge_cache",
+    "headers": {
+      "authorization": "Bearer cf_test"
+    },
+    "body": {
+      "files": [
+        "https://example.com/app.js"
+      ]
+    }
+  },
+  "items": [
+    {
+      "id": "023e105f4ecef8ad9ca31a8372d0c353"
+    }
+  ]
+}

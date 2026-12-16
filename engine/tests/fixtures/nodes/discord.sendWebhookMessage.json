@@ -1,0 +1,35 @@
+{
+  "credential": {
+    "url": "http://mock/api/webhooks/123/tok"
+  },
+  "parameters": {
+    "content": "Deploy finished",
+    "username": "sutra"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "1100000000000000000",
+      "type": 0,
+      "content": "Deploy finished",
+      "channel_id": "990000000000000000"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/api/webhooks/123/tok?wait=true",
+    "headers": {},
+    "body": {
+      "content": "Deploy finished",
+      "username": "sutra"
+    }
+  },
+  "items": [
+    {
+      "id": "1100000000000000000",
+      "type": 0,
+      "content": "Deploy finished",
+      "channel_id": "990000000000000000"
+    }
+  ]
+}

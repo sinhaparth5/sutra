@@ -1,0 +1,61 @@
+{
+  "$schema": "./schema.json",
+  "type": "openai.chatCompletion",
+  "displayName": "OpenAI: chat completion",
+  "description": "Chat completion on OpenAI or any OpenAI-compatible server (set baseUrl).",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#10A37F\"/><text x=\"12\" y=\"16\" font-family=\"system-ui,sans-serif\" font-size=\"10\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#fff\">AI</text></svg>",
+  "category": "AI",
+  "credentialType": "openaiApiKey",
+  "parameters": [
+    {
+      "name": "model",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "messages",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object"
+      },
+      "required": true,
+      "description": "[{\"role\": \"user\", \"content\": \"...\"}]"
+    },
+    {
+      "name": "temperature",
+      "type": "number"
+    },
+    {
+      "name": "maxTokens",
+      "type": "integer",
+      "minimum": 1
+    },
+    {
+      "name": "responseFormat",
+      "type": "object",
+      "description": "e.g. {\"type\": \"json_object\"}"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://api.openai.com/v1"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/chat/completions",
+    "auth": {
+      "type": "bearer",
+      "token": "{{ $credential.token }}"
+    },
+    "body": {
+      "model": "{{ $parameter.model }}",
+      "messages": "{{ $parameter.messages }}",
+      "temperature": "{{ $parameter.temperature }}",
+      "max_tokens": "{{ $parameter.maxTokens }}",
+      "response_format": "{{ $parameter.responseFormat }}"
+    }
+  }
+}

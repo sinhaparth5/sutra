@@ -13,8 +13,10 @@ echo "$out" | grep -q 'cycle through nodes: A, B, C' || fail "cycle nodes not na
 "$sutra" validate "$fx/cycle.json" --json | grep -q '"valid": false' || fail "--json output"
 "$sutra" validate >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 64 ] || fail "no file exited $rc, want 64"
-"$sutra" validate --manifest "$fx/../../../nodes/github.createIssue.json" >/dev/null ||
-  fail "github.createIssue.json should be a valid manifest"
+for m in "$fx"/../../../nodes/*.json; do
+  case "$m" in */schema.json) continue ;; esac
+  "$sutra" validate --manifest "$m" >/dev/null || fail "$m should be a valid manifest"
+done
 out=$("$sutra" validate --manifest "$fx/if-merge.json"); rc=$?
 [ "$rc" -eq 1 ] || fail "a workflow as a manifest exited $rc, want 1"
 echo "$out" | grep -q 'unknown key' || fail "manifest error not reported: $out"

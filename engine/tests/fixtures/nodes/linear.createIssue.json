@@ -1,0 +1,50 @@
+{
+  "credential": {
+    "token": "lin_api_test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "teamId": "9cfb482a",
+    "title": "New exception"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "data": {
+        "issueCreate": {
+          "success": true,
+          "issue": {
+            "id": "e7b1a2c3",
+            "identifier": "ENG-123",
+            "title": "New exception",
+            "url": "https://linear.app/acme/issue/ENG-123"
+          }
+        }
+      }
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "authorization": "lin_api_test"
+    },
+    "body": {
+      "query": "mutation IssueCreate($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { id identifier title url } } }",
+      "variables": {
+        "input": {
+          "teamId": "9cfb482a",
+          "title": "New exception"
+        }
+      }
+    }
+  },
+  "items": [
+    {
+      "id": "e7b1a2c3",
+      "identifier": "ENG-123",
+      "title": "New exception",
+      "url": "https://linear.app/acme/issue/ENG-123"
+    }
+  ]
+}

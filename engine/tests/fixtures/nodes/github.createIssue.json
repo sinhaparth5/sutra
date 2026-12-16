@@ -1,0 +1,46 @@
+{
+  "credential": {
+    "token": "ghp_test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "owner": "octocat",
+    "repo": "Hello-World",
+    "title": "Found a bug",
+    "labels": [
+      "bug"
+    ]
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": 1,
+      "number": 1347,
+      "title": "Found a bug",
+      "state": "open",
+      "html_url": "https://github.com/octocat/Hello-World/issues/1347"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/repos/octocat/Hello-World/issues",
+    "headers": {
+      "authorization": "Bearer ghp_test"
+    },
+    "body": {
+      "title": "Found a bug",
+      "labels": [
+        "bug"
+      ]
+    }
+  },
+  "items": [
+    {
+      "id": 1,
+      "number": 1347,
+      "title": "Found a bug",
+      "state": "open",
+      "html_url": "https://github.com/octocat/Hello-World/issues/1347"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "./schema.json",
+  "type": "stripe.createCustomer",
+  "displayName": "Stripe: create customer",
+  "description": "Creates a customer.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#635BFF\"/><text x=\"12\" y=\"16\" font-family=\"system-ui,sans-serif\" font-size=\"12\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#fff\">S</text></svg>",
+  "category": "Finance",
+  "credentialType": "stripeSecretKey",
+  "parameters": [
+    {
+      "name": "email",
+      "type": "string"
+    },
+    {
+      "name": "name",
+      "type": "string"
+    },
+    {
+      "name": "description",
+      "type": "string"
+    },
+    {
+      "name": "phone",
+      "type": "string"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://api.stripe.com/v1"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/customers",
+    "auth": {
+      "type": "bearer",
+      "token": "{{ $credential.token }}"
+    },
+    "bodyType": "form-urlencoded",
+    "body": {
+      "email": "{{ $parameter.email }}",
+      "name": "{{ $parameter.name }}",
+      "description": "{{ $parameter.description }}",
+      "phone": "{{ $parameter.phone }}"
+    }
+  }
+}

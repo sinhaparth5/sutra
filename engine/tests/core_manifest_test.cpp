@@ -157,6 +157,22 @@ TEST_CASE("manifest: cursor, page and link-header pagination split by the output
           json::object());
   REQUIRE(r);
   CHECK(values(r).size() == 1);
+
+  // in: body puts the cursor into the JSON body (Notion's start_cursor).
+  test::MockServer body{[](const auto& req, auto& res) {
+    res.body() = json::parse(req.body()).contains("after") ? R"({"items":[2],"next":null})"
+                                                           : R"({"items":[1],"next":"x"})";
+  }};
+  r = run(
+      manifest_spec({{"type", "t.body"},
+                     {"request", {{"method", "POST"}, {"url", body.url()}, {"body", {{"q", 1}}}}},
+                     {"pagination",
+                      {{"type", "cursor"}, {"in", "body"}, {"param", "after"}, {"next", "next"}}},
+                     {"output", "items"}}),
+      json::object());
+  REQUIRE(r);
+  CHECK(values(r) == json{{{"data", 1}}, {{"data", 2}}});
+  CHECK(json::parse(body.seen()[1].body()) == json{{"q", 1}, {"after", "x"}});
 }
 
 TEST_CASE("manifest: malformed manifests are rejected with the reason") {
@@ -215,4 +231,58 @@ TEST_CASE("manifest: custom-nodes are loaded at boot; bad ones skipped, collisio
   write("zz.json", R"({"type":"httpRequest","request":{"url":"https://x"}})");
   CHECK_THROWS_WITH(load_custom_nodes(dir), ContainsSubstring("httpRequest already exists"));
   fs::remove_all(dir);
+}
+
+// Each built-in manifest replays engine/tests/fixtures/nodes/<type>.json: the request it must
+// send and the documented response the mock returns. "http://mock" stands for the mock's URL.
+TEST_CASE("manifest: every built-in node passes its recorded fixture") {
+  json fx;
+  test::MockServer srv{[&](const auto&, auto& res) {
+    res.result(fx["response"]["status"].get<unsigned>());
+    res.body() = fx["response"]["body"].dump();
+  }};
+  REQUIRE(embedded_manifests().size() >= 20);
+  for (const auto& [file, text] : embedded_manifests()) {
+    const auto m = json::parse(text);
+    const auto type = m["type"].get<std::string>();
+    INFO(type);
+    CHECK(m.value("icon", "").starts_with("<svg"));
+    CHECK(m.contains("credentialType"));
+    std::ifstream in{fs::path{SUTRA_FIXTURES_DIR} / "nodes" / (type + ".json")};
+    REQUIRE(in);
+    std::string raw{std::istreambuf_iterator<char>{in}, {}};
+    for (std::size_t at; (at = raw.find("http://mock")) != std::string::npos;)
+      raw.replace(at, 11, srv.url());
+    fx = json::parse(raw);
+    auto params = fx["parameters"];
+    params["credential"] = "c1";
+    const auto before = srv.seen().size();
+    const auto r = run(*builtin_registry().find(type), params, {Item{}},
+                       vault({{"type", m["credentialType"]}, {"data", fx["credential"]}}));
+    REQUIRE(r);
+    json items = json::array();
+    for (const auto& i : r->at("main")) items.push_back(i.json);
+    CHECK(items == fx["items"]);
+
+    const auto seen = srv.seen();
+    REQUIRE(seen.size() == before + 1);
+    const auto& req = seen.back();
+    const auto& want = fx["request"];
+    CHECK(want["method"] == std::string{req.method_string()});
+    CHECK(want["target"] == std::string{req.target()});
+    for (const auto& [k, v] : want["headers"].items()) CHECK(v == std::string{req[k]});
+    if (want.contains("body")) CHECK(body_of(req) == want["body"]);
+    if (want.contains("bodyText")) CHECK(want["bodyText"] == req.body());
+  }
+
+  SECTION("errorPath turns a 200 with an error into a node error") {
+    fx = {
+        {"response", {{"status", 200}, {"body", {{"ok", false}, {"error", "channel_not_found"}}}}}};
+    const auto r =
+        run(*builtin_registry().find("slack.postMessage"),
+            {{"credential", "c1"}, {"baseUrl", srv.url()}, {"channel", "C1"}, {"text", "t"}},
+            {Item{}}, vault({{"type", "slackToken"}, {"data", {{"token", "x"}}}}));
+    REQUIRE_FALSE(r);
+    CHECK_THAT(r.error().message, ContainsSubstring("slack.postMessage: channel_not_found"));
+  }
 }

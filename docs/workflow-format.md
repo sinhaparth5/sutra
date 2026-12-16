@@ -140,9 +140,12 @@ Types such as `github.createIssue` come from declarative JSON manifests: the one
 ```
 
 - `parameters`: the JSON Schema of each parameter (what `/node-types` serves and the editor renders), plus `name`, `required` and `default`. With `credentialType`, the node also takes a required `credential` parameter: the id of a credential of that type.
-- `request`: `httpRequest` parameters, resolved per input item. Besides the usual bindings it sees `$parameter` (the node's resolved parameters, with defaults) and `$credential` (the credential's decrypted data; the node's own parameters cannot see it). `query`, `headers` and `body` entries that resolve to `null` are dropped, so unset optional parameters disappear. `bodyType` defaults to `json` when there is a `body`; `auth` defaults to the credential, applied as in `httpRequest` (OAuth2 refresh and 401 retry included).
-- `pagination`: `cursor` puts the value at path `next` of each response into query parameter `param` until it is `null` or `""`; `page` counts `param` up from `start` (1) until a page selects no items; `linkHeader` follows `Link: <…>; rel="next"`. At most `maxPages` (100) requests per input item.
+- `request`: `httpRequest` parameters, resolved per input item. Besides the usual bindings it sees `$parameter` (the node's resolved parameters, with defaults) and `$credential` (the credential's decrypted data; the node's own parameters cannot see it). `null` members of `query`, `headers` and `body` objects are dropped at any depth, so unset optional parameters disappear. `bodyType` defaults to `json` when there is a `body`; `auth` defaults to the credential, applied as in `httpRequest` (OAuth2 refresh and 401 retry included); service tokens set it themselves, e.g. `{"type": "bearer", "token": "{{ $credential.token }}"}`.
+- `pagination`: `cursor` puts the value at path `next` of each response into query parameter `param` until it is `null` or `""`; `page` counts `param` up from `start` (1) until a page selects no items; `"in": "body"` puts `param` in the JSON body instead of the query; `linkHeader` follows `Link: <…>; rel="next"`. At most `maxPages` (100) requests per input item.
 - `output`: a dot path into the response body (`data.items`, `$.results.0`); an array becomes one item per element, a scalar `{data: …}`. Default: the whole body, one item.
+- `errorPath`: for APIs that answer `200` with an error (Slack `error`, GraphQL `errors`): a value there other than `null`, `false` or `[]` fails the node.
+
+The built-in manifests are listed in [integrations.md](integrations.md).
 
 ## Edge
 
@@ -182,7 +185,7 @@ A port that emits zero items marks its edges **skipped** (see design doc §3, *E
 | `url` | required | `http` or `https` only, also for redirects. |
 | `query`, `headers` | `{}` | Objects; query values are URL-encoded and appended. |
 | `bodyType` | `none` | `json` (sends `body`), `form-urlencoded` / `multipart` (fields of `body`), `raw` (`body` as text, with `contentType`). |
-| `auth` | `{"type": "none"}` | `basic` (`user`, `password`), `bearer` (`token`) or `credential` (`credential`: a vault credential id; `bearerToken`, `githubToken`, `oauth2`, `httpBasic`, `httpHeader`; an `oauth2` token is refreshed when due and once more after a 401). Needs `sutra serve`. |
+| `auth` | `{"type": "none"}` | `basic` (`user`, `password`), `bearer` (`token`) or `credential` (`credential`: a vault credential id; `bearerToken`, `githubToken`, `oauth2`, `httpBasic`, `httpHeader`; the service types in [integrations.md](integrations.md) are for manifest nodes; an `oauth2` token is refreshed when due and once more after a 401). Needs `sutra serve`. |
 | `timeoutMs` | `0` | Whole request; `0` = none. |
 | `followRedirects` | `true` | Up to 10 hops. |
 | `responseFormat` | `json` | `json`, `text`, or `binary` (base64 in `data`). A non-object body is wrapped as `{"data": …}`. |

@@ -1,0 +1,37 @@
+{
+  "credential": {
+    "token": "ghp_test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "owner": "octocat",
+    "repo": "Hello-World",
+    "number": 1347,
+    "body": "Me too"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": 1,
+      "body": "Me too",
+      "html_url": "https://github.com/octocat/Hello-World/issues/1347#issuecomment-1"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/repos/octocat/Hello-World/issues/1347/comments",
+    "headers": {
+      "authorization": "Bearer ghp_test"
+    },
+    "body": {
+      "body": "Me too"
+    }
+  },
+  "items": [
+    {
+      "id": 1,
+      "body": "Me too",
+      "html_url": "https://github.com/octocat/Hello-World/issues/1347#issuecomment-1"
+    }
+  ]
+}

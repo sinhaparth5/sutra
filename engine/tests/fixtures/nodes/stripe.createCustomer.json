@@ -1,0 +1,35 @@
+{
+  "credential": {
+    "token": "sk_test_123"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "email": "jenny@example.com",
+    "name": "Jenny Rosen"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "cus_NffrFeUfNV2Hib",
+      "object": "customer",
+      "email": "jenny@example.com",
+      "name": "Jenny Rosen"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/customers",
+    "headers": {
+      "authorization": "Bearer sk_test_123"
+    },
+    "bodyText": "email=jenny%40example.com&name=Jenny%20Rosen"
+  },
+  "items": [
+    {
+      "id": "cus_NffrFeUfNV2Hib",
+      "object": "customer",
+      "email": "jenny@example.com",
+      "name": "Jenny Rosen"
+    }
+  ]
+}
