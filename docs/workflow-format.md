@@ -2,7 +2,7 @@
 
 A workflow is a JSON object: a list of **nodes** and the **edges** that connect them. Every edge carries an ordered list of JSON items from one node's output port to another node's input.
 
-The same format is stored in `workflows.definition_json`, read by `sutra run` / `sutra validate`, produced by `sutra export` and sent by the editor.
+The same format is stored in `workflows.definition_json`, read by `sutra run` / `sutra validate`, sent by the editor, and kept under `workflows[].definition` in a `sutra export` backup.
 
 ```json
 {

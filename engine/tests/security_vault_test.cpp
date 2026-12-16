@@ -16,6 +16,7 @@
 #include "core/node_types.hpp"
 #include "core/queue.hpp"
 #include "core/workflow.hpp"
+#include "security/backup.hpp"
 #include "security/vault.hpp"
 #include "server/api.hpp"
 #include "storage/codec.hpp"
@@ -232,4 +233,66 @@ TEST_CASE("vault: stored node runs redact Authorization-like headers", "[securit
   const auto stored = v.node_runs();
   CHECK(stored.find("leak-me") == std::string::npos);
   CHECK(stored.find("kept") != std::string::npos);
+}
+
+TEST_CASE("vault: export strips credentials by default; passphrase export round-trips",
+          "[security]") {
+  using sutra::security::OnConflict;
+  Vault v;
+  const std::string cid =
+      v.call("POST", "/credentials",
+             {{"name", "gh"}, {"type", "githubToken"}, {"data", {{"token", std::string{kSecret}}}}})
+          .second["id"];
+  const json def{{"version", 1},
+                 {"name", "uses gh"},
+                 {"nodes",
+                  {{{"id", "t"}, {"name", "Start"}, {"type", "manualTrigger"}},
+                   {{"id", "g"},
+                    {"name", "Repo"},
+                    {"type", "github.listPullRequests"},
+                    {"parameters", {{"credential", cid}}}}}},
+                 {"edges", {{{"source", "t"}, {"target", "g"}}}}};
+  const std::string wid = v.call("POST", "/workflows", {{"definition", def}}).second["id"];
+
+  const auto exported = [&](const sutra::security::MasterKey* key, const std::string& wf = "") {
+    auto r = v.db.read();
+    return sutra::security::export_backup(*r, key, "hunter2", wf);
+  };
+  const auto plain = exported(nullptr);
+  CHECK(plain["workflows"].size() == 1);
+  CHECK_FALSE(plain.contains("credentials"));
+  CHECK(plain.dump().find(kSecret) == std::string::npos);
+  const auto sealed = exported(&v.key, wid);
+  CHECK(sealed.dump().find(kSecret) == std::string::npos);
+  CHECK_THROWS(exported(nullptr, "nope"));
+
+  // Into a fresh data dir under another master key.
+  Vault fresh;
+  const auto other = test_key(9);
+  const auto import = [&](const json& b, std::string_view pass, OnConflict on) {
+    sutra::security::ImportStats st;
+    fresh.writer
+        .submit([&](sutra::storage::Connection& c) {
+          st = sutra::security::import_backup(c, other, b, pass, on);
+          return 0u;
+        })
+        .get();
+    return st;
+  };
+  CHECK_THROWS_WITH(import(sealed, "", OnConflict::Fail), ContainsSubstring("passphrase"));
+  CHECK_THROWS_WITH(import(sealed, "wrong", OnConflict::Fail), ContainsSubstring("passphrase"));
+  const auto st = import(sealed, "hunter2", OnConflict::Fail);
+  CHECK((st.workflows == 1 && st.credentials == 1 && st.skipped == 0));
+  CHECK(fresh.call("GET", "/workflows/" + wid).second["definition"] ==
+        v.call("GET", "/workflows/" + wid).second["definition"]);
+  {
+    auto r = fresh.db.read();
+    CHECK(sutra::security::load_credential(*r, other, cid)["data"]["token"] == kSecret);
+  }
+
+  // Existing ids: fail rolls back everything, skip and overwrite do what they say.
+  CHECK_THROWS_WITH(import(plain, "", OnConflict::Fail), ContainsSubstring("already exists"));
+  CHECK(import(sealed, "hunter2", OnConflict::Skip).skipped == 2);
+  CHECK(import(plain, "", OnConflict::Overwrite).workflows == 1);
+  CHECK(fresh.call("GET", "/workflows/" + wid).second["version"] == 2);
 }

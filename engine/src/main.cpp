@@ -28,6 +28,7 @@
 #include "core/nodes.hpp"
 #include "core/queue.hpp"
 #include "core/validate.hpp"
+#include "security/backup.hpp"
 #include "security/master_key.hpp"
 #include "security/oauth2.hpp"
 #include "server/api.hpp"
@@ -39,7 +40,6 @@
 namespace {
 
 constexpr int kExitUsage = 64;  // EX_USAGE
-constexpr int kExitNotImplemented = 2;
 
 struct Command {
   std::string_view name, help;
@@ -50,7 +50,8 @@ constexpr Command kCommands[] = {
     {"run", "Run a workflow file once and print the result"},
     {"validate", "Check a workflow (or --manifest node manifest) file for errors"},
     {"keygen", "Generate a master key for the credential vault"},
-    {"export", "Export workflows from the data directory"},
+    {"export", "Back up workflows (and optionally credentials) to a JSON file"},
+    {"import", "Restore workflows and credentials from an export"},
 };
 
 void usage(std::FILE* out) {
@@ -58,33 +59,40 @@ void usage(std::FILE* out) {
   for (const auto& c : kCommands)
     std::fprintf(out, "  %-10.*s %.*s\n", static_cast<int>(c.name.size()), c.name.data(),
                  static_cast<int>(c.help.size()), c.help.data());
-  std::fprintf(out,
-               "\nserve options:\n"
-               "  --host <addr>   bind address (default 127.0.0.1)\n"
-               "  --port <n>      port (default 8080)\n"
-               "  --data <dir>    data directory (default ./sutra-data)\n"
-               "  --shutdown-timeout <s>  on SIGINT/SIGTERM, wait this long for running\n"
-               "                  executions before canceling them (default 30)\n"
-               "  --log-format <f>  pretty (default) | json\n"
-               "  --log-level <l>   debug | info (default) | warn | error\n"
-               "  env SUTRA_ENCRYPTION_KEY: master key (sutra keygen), else <data>/encryption.key\n"
-               "      (created 0600 on first start). Back it up: credentials need it.\n"
-               "  env SUTRA_EXECUTIONS_MAX_AGE_DAYS (14), SUTRA_EXECUTIONS_MAX_COUNT (10000):\n"
-               "      finished executions past either limit are deleted hourly\n"
-               "\nrun <file> [options]\n"
-               "  --data <dir>       data directory (default ./sutra-data)\n"
-               "  --no-persist       do not record the execution\n"
-               "  --input <file>     trigger items: a JSON object or array of objects\n"
-               "  --output <fmt>     json | pretty (default) | none\n"
-               "  --node <name>      print this node's items (default: the last node to finish)\n"
-               "  --timeout <s>      cancel the execution after s seconds\n"
-               "  --ca-file <file>   CA bundle for httpRequest\n"
-               "  exit 0 success, 1 failed, 2 invalid workflow, 64 usage, 130/143 interrupted\n"
-               "  custom nodes: <data>/custom-nodes/*.json, loaded at start (serve and run)\n"
-               "\nvalidate <file> [--json]\n"
-               "validate --manifest <file> [--json]   check a node manifest\n"
-               "  exit 0 valid, 1 invalid, 64 usage\n"
-               "\n  --version       print version\n  --help          show this help\n");
+  std::fprintf(
+      out,
+      "\nserve options:\n"
+      "  --host <addr>   bind address (default 127.0.0.1)\n"
+      "  --port <n>      port (default 8080)\n"
+      "  --data <dir>    data directory (default ./sutra-data)\n"
+      "  --shutdown-timeout <s>  on SIGINT/SIGTERM, wait this long for running\n"
+      "                  executions before canceling them (default 30)\n"
+      "  --log-format <f>  pretty (default) | json\n"
+      "  --log-level <l>   debug | info (default) | warn | error\n"
+      "  env SUTRA_ENCRYPTION_KEY: master key (sutra keygen), else <data>/encryption.key\n"
+      "      (created 0600 on first start). Back it up: credentials need it.\n"
+      "  env SUTRA_EXECUTIONS_MAX_AGE_DAYS (14), SUTRA_EXECUTIONS_MAX_COUNT (10000):\n"
+      "      finished executions past either limit are deleted hourly\n"
+      "\nrun <file> [options]\n"
+      "  --data <dir>       data directory (default ./sutra-data)\n"
+      "  --no-persist       do not record the execution\n"
+      "  --input <file>     trigger items: a JSON object or array of objects\n"
+      "  --output <fmt>     json | pretty (default) | none\n"
+      "  --node <name>      print this node's items (default: the last node to finish)\n"
+      "  --timeout <s>      cancel the execution after s seconds\n"
+      "  --ca-file <file>   CA bundle for httpRequest\n"
+      "  exit 0 success, 1 failed, 2 invalid workflow, 64 usage, 130/143 interrupted\n"
+      "  custom nodes: <data>/custom-nodes/*.json, loaded at start (serve and run)\n"
+      "\nvalidate <file> [--json]\n"
+      "validate --manifest <file> [--json]   check a node manifest\n"
+      "  exit 0 valid, 1 invalid, 64 usage\n"
+      "\nexport (--all | --workflow <id>) [-o <file>] [--data <dir>]\n"
+      "  --include-credentials --passphrase-file <f>  add credentials, encrypted with\n"
+      "                     scrypt(passphrase) + AES-256-GCM (default: stripped)\n"
+      "import <file> [--data <dir>] [--overwrite | --skip-existing] [--passphrase-file <f>]\n"
+      "  existing ids fail the whole import unless --overwrite or --skip-existing;\n"
+      "  restart serve to pick up imported active triggers\n"
+      "\n  --version       print version\n  --help          show this help\n");
 }
 
 int serve(std::span<char*> args) {
@@ -451,6 +459,84 @@ int run(std::span<char*> args) {
   }
 }
 
+// export and import. ponytail: one parser for both; flags only valid for the other are ignored.
+int backup(std::string_view cmd, std::span<char*> args) {
+  std::string data_dir = "./sutra-data", out_file, workflow, pass_file, file;
+  bool all = false, creds = false;
+  auto conflict = sutra::security::OnConflict::Fail;
+  for (std::size_t i = 0; i < args.size(); ++i) {
+    const std::string_view a = args[i];
+    std::string* value = a == "--data"              ? &data_dir
+                         : a == "-o"                ? &out_file
+                         : a == "--workflow"        ? &workflow
+                         : a == "--passphrase-file" ? &pass_file
+                                                    : nullptr;
+    if (value && i + 1 < args.size()) {
+      *value = args[++i];
+    } else if (a == "--all") {
+      all = true;
+    } else if (a == "--include-credentials") {
+      creds = true;
+    } else if (a == "--overwrite") {
+      conflict = sutra::security::OnConflict::Overwrite;
+    } else if (a == "--skip-existing") {
+      conflict = sutra::security::OnConflict::Skip;
+    } else if (cmd == "import" && file.empty() && !a.starts_with("-")) {
+      file = a;
+    } else {
+      std::fprintf(stderr, "sutra %.*s: unexpected argument %s\n", static_cast<int>(cmd.size()),
+                   cmd.data(), args[i]);
+      return kExitUsage;
+    }
+  }
+  if (cmd == "export" ? all == !workflow.empty() || creds == pass_file.empty() : file.empty()) {
+    std::fprintf(stderr, cmd == "export"
+                             ? "Usage: sutra export (--all | --workflow <id>) [-o <file>] "
+                               "[--include-credentials --passphrase-file <f>]\n"
+                             : "Usage: sutra import <file> [--overwrite | --skip-existing] "
+                               "[--passphrase-file <f>]\n");
+    return kExitUsage;
+  }
+  try {
+    std::string pass;
+    if (!pass_file.empty()) {
+      pass = read_file(pass_file).value_or("");
+      while (!pass.empty() && (pass.back() == '\n' || pass.back() == '\r')) pass.pop_back();
+      if (pass.empty()) throw std::runtime_error("empty or unreadable " + pass_file);
+    }
+    sutra::storage::Database db{data_dir, 1};
+    if (cmd == "export") {
+      std::unique_ptr<sutra::security::MasterKey> key;
+      if (creds) {
+        key = sutra::security::load_master_key(data_dir);
+        sutra::security::check_key(db.writer(), *key);
+      }
+      const auto j = sutra::security::export_backup(db.writer(), key.get(), pass, workflow);
+      const auto text = j.dump(2) + "\n";
+      if (out_file.empty()) {
+        std::fwrite(text.data(), 1, text.size(), stdout);
+      } else if (!(std::ofstream{out_file, std::ios::binary} << text)) {
+        throw std::runtime_error("cannot write " + out_file);
+      }
+      std::fprintf(stderr, "exported %zu workflow(s)%s\n", j["workflows"].size(),
+                   creds ? " and credentials" : ", credentials stripped");
+      return 0;
+    }
+    const auto text = read_file(file);
+    if (!text) throw std::runtime_error("cannot read " + file);
+    const auto key = sutra::security::load_master_key(data_dir);
+    sutra::security::check_key(db.writer(), *key);
+    const auto st = sutra::security::import_backup(db.writer(), *key, nlohmann::json::parse(*text),
+                                                   pass, conflict);
+    std::fprintf(stderr, "imported %d workflow(s), %d credential(s); skipped %d\n", st.workflows,
+                 st.credentials, st.skipped);
+    return 0;
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "sutra %.*s: %s\n", static_cast<int>(cmd.size()), cmd.data(), e.what());
+    return 1;
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -471,15 +557,10 @@ int main(int argc, char** argv) {
   if (cmd == "serve") return serve(args.subspan(1));
   if (cmd == "validate") return validate(args.subspan(1));
   if (cmd == "run") return run(args.subspan(1));
+  if (cmd == "export" || cmd == "import") return backup(cmd, args.subspan(1));
   if (cmd == "keygen") {
     std::printf("%s\n", sutra::security::keygen().c_str());
     return 0;
-  }
-  for (const auto& c : kCommands) {
-    if (c.name == cmd) {
-      std::fprintf(stderr, "sutra %s: not implemented yet\n", args[0]);
-      return kExitNotImplemented;
-    }
   }
   std::fprintf(stderr, "sutra: unknown command '%s'\n\n", args[0]);
   usage(stderr);
