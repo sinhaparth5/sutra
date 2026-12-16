@@ -11,7 +11,8 @@
     "format": "prettier --write src",
     "preview": "vite preview",
     "gen:api": "pnpm dlx --package=openapi-typescript@7.13.0 --package=typescript@5.9 openapi-typescript ../docs/api/openapi.yaml -o src/lib/api.gen.ts && prettier --write src/lib/api.gen.ts",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "e2e:gate": "playwright test -c playwright.gate.config.ts"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.5",

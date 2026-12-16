@@ -84,3 +84,33 @@ jobs:
         with:
           name: sutra-${{ matrix.cc }}-${{ matrix.preset }}
           path: build/${{ matrix.preset }}/sutra
+
+  # Phase 4 gate: the real binary (ASan build, UI embedded) driven by Playwright in headless Chromium.
+  e2e-gate:
+    needs: engine
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: ui/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - run: pnpm -C ui install --frozen-lockfile
+      - run: pnpm -C ui exec playwright install --with-deps chromium
+      - uses: actions/download-artifact@v4
+        with:
+          name: sutra-gcc-14-ci
+          path: bin
+      - run: chmod +x bin/sutra # artifacts drop the exec bit
+      - run: pnpm -C ui e2e:gate
+        env:
+          SUTRA_BIN: ${{ github.workspace }}/bin/sutra
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-gate-results # video + trace per failed test
+          path: ui/test-results
