@@ -385,7 +385,8 @@ int run_server(const ServerOptions& opts) {
       opts.threads ? opts.threads : std::max(1u, std::thread::hardware_concurrency());
   asio::io_context ioc{static_cast<int>(threads)};
 
-  tcp::acceptor acceptor{ioc};
+  // On a strand: accept handlers and close() run on different pool threads otherwise.
+  tcp::acceptor acceptor{asio::make_strand(ioc)};
   try {
     const tcp::endpoint ep{asio::ip::make_address(opts.host), opts.port};
     acceptor.open(ep.protocol());
@@ -400,7 +401,7 @@ int run_server(const ServerOptions& opts) {
   const auto port = acceptor.local_endpoint().port();
 
   std::stop_callback on_stop{opts.stop, [&] {
-                               asio::post(ioc, [&] {
+                               asio::post(acceptor.get_executor(), [&] {
                                  acceptor.close();
                                  ioc.stop();
                                });
@@ -408,8 +409,10 @@ int run_server(const ServerOptions& opts) {
   asio::signal_set signals{ioc, SIGINT, SIGTERM};
   signals.async_wait([&](beast::error_code, int) {
     log::info("shutting down");
-    acceptor.close();
-    ioc.stop();
+    asio::post(acceptor.get_executor(), [&] {
+      acceptor.close();
+      ioc.stop();
+    });
   });
 
   log::info(

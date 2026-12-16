@@ -4,6 +4,7 @@ CMakeFiles
 CMakeScripts
 Testing
 Makefile
+!benchmarks/Makefile
 cmake_install.cmake
 install_manifest.txt
 compile_commands.json
@@ -25,3 +26,5 @@ ui/node_modules/
 ui/dist/
 sutra-data/
 .cache/
+__pycache__/
+benchmarks/RESULTS.md.tmp

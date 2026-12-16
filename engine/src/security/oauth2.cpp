@@ -144,13 +144,19 @@ json OAuth2::credential(const std::string& id, std::string_view rejected) {
         save(id, d);  // persisted before any waiter sees the new token
       }
       p.set_value(c);
+    } catch (const std::exception& e) {
+      // Pass the message, not the exception: one exception object rethrown on
+      // ten threads is a data race on its refcount (TSAN), so each waiter throws its own.
+      p.set_value(json{{"refreshError", e.what()}});
     } catch (...) {
-      p.set_exception(std::current_exception());
+      p.set_value(json{{"refreshError", "OAUTH_REFRESH_FAILED: unknown error"}});
     }
     const std::scoped_lock lock{mu_};
     inflight_.erase(id);
   }
-  return f.get();
+  auto r = f.get();
+  if (r.contains("refreshError")) throw std::runtime_error(r["refreshError"].get<std::string>());
+  return r;
 }
 
 std::string OAuth2::auth_url(const std::string& id, const std::string& redirect_uri) {

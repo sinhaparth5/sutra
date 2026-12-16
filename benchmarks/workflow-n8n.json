@@ -1,0 +1,35 @@
+{
+  "id": "benchWorkflow0001",
+  "name": "bench",
+  "active": false,
+  "settings": {},
+  "nodes": [
+    {"id": "a0000000-0000-4000-8000-000000000001", "name": "Webhook", "type": "n8n-nodes-base.webhook",
+     "typeVersion": 2, "position": [0, 0], "webhookId": "a0000000-0000-4000-8000-0000000000ff",
+     "parameters": {"httpMethod": "POST", "path": "bench", "responseMode": "responseNode", "options": {}}},
+    {"id": "a0000000-0000-4000-8000-000000000002", "name": "Transform", "type": "n8n-nodes-base.set",
+     "typeVersion": 3.4, "position": [220, 0],
+     "parameters": {"assignments": {"assignments": [
+       {"id": "u", "name": "user", "type": "string", "value": "={{ $json.body.user }}"},
+       {"id": "t", "name": "total", "type": "number", "value": "={{ $json.body.qty * $json.body.price }}"}]},
+       "options": {}}},
+    {"id": "a0000000-0000-4000-8000-000000000003", "name": "Big order", "type": "n8n-nodes-base.if",
+     "typeVersion": 2, "position": [440, 0],
+     "parameters": {"conditions": {
+       "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict"},
+       "combinator": "and",
+       "conditions": [{"id": "c", "leftValue": "={{ $json.total }}", "rightValue": 100,
+                       "operator": {"type": "number", "operation": "gt"}}]},
+       "options": {}}},
+    {"id": "a0000000-0000-4000-8000-000000000004", "name": "Reply big", "type": "n8n-nodes-base.respondToWebhook",
+     "typeVersion": 1.1, "position": [660, -100], "parameters": {"respondWith": "firstIncomingItem", "options": {}}},
+    {"id": "a0000000-0000-4000-8000-000000000005", "name": "Reply small", "type": "n8n-nodes-base.respondToWebhook",
+     "typeVersion": 1.1, "position": [660, 100], "parameters": {"respondWith": "firstIncomingItem", "options": {}}}
+  ],
+  "connections": {
+    "Webhook": {"main": [[{"node": "Transform", "type": "main", "index": 0}]]},
+    "Transform": {"main": [[{"node": "Big order", "type": "main", "index": 0}]]},
+    "Big order": {"main": [[{"node": "Reply big", "type": "main", "index": 0}],
+                           [{"node": "Reply small", "type": "main", "index": 0}]]}
+  }
+}

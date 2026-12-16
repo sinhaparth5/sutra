@@ -1,0 +1,27 @@
+# Same limits for both; bench.py drives them one at a time.
+x-limits: &limits
+  cpus: 2
+  mem_limit: 1g
+
+services:
+  sutra:
+    <<: *limits
+    build: { context: .., args: { SUTRA_GIT_SHA: "${SUTRA_GIT_SHA:-bench}" } }
+    image: sutra:bench
+    ports: ["18080:8080"]
+    volumes: [sutra-data:/data]
+
+  n8n:
+    <<: *limits
+    image: n8nio/n8n:2.50.14
+    ports: ["15678:5678"]
+    environment:
+      DB_TYPE: sqlite            # same persistence as sutra
+      EXECUTIONS_MODE: regular   # queue mode off
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+    volumes: [n8n-data:/home/node/.n8n, .:/bench:ro]
+
+volumes:
+  sutra-data:
+  n8n-data:

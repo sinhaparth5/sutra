@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "name": "bench",
+  "nodes": [
+    {"id": "hook", "name": "Webhook", "type": "webhookTrigger",
+     "parameters": {"method": "POST", "path": "bench", "responseMode": "responseNode"}},
+    {"id": "set", "name": "Transform", "type": "setFields",
+     "parameters": {"keepOnlySet": true, "fields": [
+       {"name": "user", "value": "{{ $json.body.user }}"},
+       {"name": "total", "type": "number", "value": "{{ $json.body.qty * $json.body.price }}"}]}},
+    {"id": "if", "name": "Big order", "type": "if",
+     "parameters": {"combine": "and",
+       "conditions": [{"left": "{{ $json.total }}", "operator": "gt", "right": 100, "type": "number"}]}},
+    {"id": "big", "name": "Reply big", "type": "respondToWebhook",
+     "parameters": {"status": 200, "respondWith": "firstItem"}},
+    {"id": "small", "name": "Reply small", "type": "respondToWebhook",
+     "parameters": {"status": 200, "respondWith": "firstItem"}}
+  ],
+  "edges": [
+    {"source": "hook", "target": "set"},
+    {"source": "set", "target": "if"},
+    {"source": "if", "sourcePort": "true", "target": "big"},
+    {"source": "if", "sourcePort": "false", "target": "small"}
+  ]
+}
