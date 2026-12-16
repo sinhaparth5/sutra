@@ -167,8 +167,8 @@ struct Run {
                     std::vector<unsigned char> in, std::vector<unsigned char> out) {
     const auto& r = nodes[i].run;
     persist([exec = req.info.id, node = nodes[i].node->id, st = r.status, started_at, duration_ms,
-             count = item_count(r.outputs), in = std::move(in), out = std::move(out),
-             err = r.error, logs = r.logs](storage::Connection& c) {
+             count = item_count(r.outputs), in = std::move(in), out = std::move(out), err = r.error,
+             logs = r.logs](storage::Connection& c) {
       c.query(
            "INSERT INTO node_runs(execution_id, node_id, status, started_at, duration_ms, "
            "item_count, input_zst, output_zst, error, logs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
