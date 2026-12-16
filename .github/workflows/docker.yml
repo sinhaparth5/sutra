@@ -1,0 +1,52 @@
+name: Docker
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # ponytail: arm64 builds under QEMU (slow, vcpkg compiles everything); split into native
+      # ubuntu-24.04-arm + manifest merge if tag builds get too slow.
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: SUTRA_GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test and compressed size
+        run: |
+          img=ghcr.io/${{ github.repository }}:latest
+          docker run -d --name sutra -p 8080:8080 "$img"
+          for i in $(seq 30); do curl -fs localhost:8080/healthz && break; sleep 1; done
+          curl -fs --compressed localhost:8080/ | grep -q 'id="sutra"'
+          docker buildx imagetools inspect "$img" --raw | jq -r '.manifests[].digest' | while read -r d; do
+            size=$(docker buildx imagetools inspect "$img@$d" --raw | jq '[.layers[].size] | add')
+            echo "$d: $size bytes compressed" >> "$GITHUB_STEP_SUMMARY"
+            [ "$size" -lt 26214400 ] || { echo "image over 25 MiB compressed"; exit 1; }
+          done

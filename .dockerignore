@@ -1,0 +1,9 @@
+.git
+build
+sutra-data
+ui/node_modules
+ui/dist
+vcpkg_installed
+designs
+docs
+benchmarks

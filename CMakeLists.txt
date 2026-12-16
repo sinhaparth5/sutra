@@ -26,8 +26,10 @@ find_package(Catch2 3 CONFIG REQUIRED)
 find_package(qjs CONFIG REQUIRED)
 find_package(croncpp CONFIG REQUIRED)
 
-execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-                OUTPUT_VARIABLE SUTRA_GIT_SHA OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT SUTRA_GIT_SHA)  # -DSUTRA_GIT_SHA=<sha> where there is no .git (the Dockerfile)
+  execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+                  OUTPUT_VARIABLE SUTRA_GIT_SHA OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+endif()
 if(NOT SUTRA_GIT_SHA)
   set(SUTRA_GIT_SHA unknown)
 endif()
