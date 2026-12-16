@@ -293,6 +293,7 @@ std::span<const Api::Route> Api::routes() {
       {"POST", "/executions/{id}/cancel", &Api::cancel_execution},
       {"POST", "/executions/{id}/retry", &Api::retry_execution},
       {"DELETE", "/executions/{id}", &Api::delete_execution},
+      {"GET", "/credential-types", &Api::list_credential_types},
       {"GET", "/credentials", &Api::list_credentials},
       {"POST", "/credentials", &Api::create_credential},
       {"GET", "/credentials/{id}", &Api::read_credential},

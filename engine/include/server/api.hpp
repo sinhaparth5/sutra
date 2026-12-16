@@ -97,6 +97,7 @@ class Api {
   ApiResponse cancel_execution(const Req& rq);
   ApiResponse create_credential(const Req& rq);
   ApiResponse delete_credential(const Req& rq);
+  ApiResponse list_credential_types(const Req& rq);
   ApiResponse list_credentials(const Req& rq);
   ApiResponse read_credential(const Req& rq);
   ApiResponse test_credential(const Req& rq);

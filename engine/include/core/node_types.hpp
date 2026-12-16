@@ -28,7 +28,8 @@ struct NodeSpec {
   NodeType type;
   nlohmann::json schema;  // JSON Schema of `parameters`; drives the UI form renderer
   std::function<std::unique_ptr<NodeRunner>()> make;  // null until the node is implemented
-  // Manifest nodes: {displayName, icon, category, credentialType}, merged into schemas().
+  // {source: builtin|manifest|custom}, plus for manifest nodes {displayName, icon, category,
+  // credentialType}; merged into schemas().
   nlohmann::json meta = nlohmann::json::object();
 };
 

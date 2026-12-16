@@ -11,6 +11,8 @@ export type NodeType = Schemas['NodeType']
 export type NodeRun = Schemas['NodeRun']
 export type Preview = Ok<'previewExpression'>
 export type PinnedItems = Schemas['PinnedItems']
+export type Credential = Schemas['Credential']
+export type CredentialTypeInfo = Ok<'listCredentialTypes'>[number]
 
 type Ok<Op extends keyof operations> = operations[Op]['responses'] extends
   | { 200: { content: { 'application/json': infer T } } }
@@ -108,4 +110,14 @@ export const api = {
   unpin: (id: string, nodeId: string) => request<void>('DELETE', `/workflows/${enc(id)}/pins/${enc(nodeId)}`),
   stats: () => request<Stats>('GET', '/stats'),
   schedules: (query: Query<'listSchedules'> = {}) => request<Schedules>('GET', '/schedules', { query }),
+  credentialTypes: () => request<CredentialTypeInfo[]>('GET', '/credential-types'),
+  credentials: () => request<Credential[]>('GET', '/credentials'),
+  createCredential: (body: { name: string; type: string; data: Record<string, string> }) =>
+    request<Credential>('POST', '/credentials', { body }),
+  updateCredential: (id: string, body: { name: string; data: Record<string, string> }) =>
+    request<Credential>('PUT', `/credentials/${enc(id)}`, { body }),
+  deleteCredential: (id: string) => request<void>('DELETE', `/credentials/${enc(id)}`),
+  testCredential: (id: string) => request<Ok<'testCredential'>>('POST', `/credentials/${enc(id)}/test`),
+  oauth2AuthUrl: (credentialId: string, redirectUri: string) =>
+    request<Ok<'oauth2AuthUrl'>>('GET', '/oauth2/auth-url', { query: { credentialId, redirectUri } }),
 }

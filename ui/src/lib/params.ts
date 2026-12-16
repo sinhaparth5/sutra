@@ -7,6 +7,8 @@ export type Schema = {
   required?: string[]
   editor?: string
   minimum?: number
+  /** A manifest node's `credential`: the id of a credential of this type. */
+  credentialType?: string
 }
 
 export type Kind =

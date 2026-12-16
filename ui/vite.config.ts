@@ -44,6 +44,7 @@ export default defineConfig({
       '/api': { target: engine, ws: true },
       '/webhook': engine,
       '/webhook-test': engine,
+      '/oauth2': engine,
     },
   },
 })

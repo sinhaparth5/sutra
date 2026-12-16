@@ -189,11 +189,13 @@ std::map<std::string_view, Native> natives() {
   };
 }
 
-// Invalid manifest: logged and skipped (false). Type taken: throws.
-bool add_manifest(NodeRegistry& r, std::string_view file, std::string_view text) {
+// Invalid manifest: logged and skipped (false). Type taken: throws. source: manifest | custom.
+bool add_manifest(NodeRegistry& r, std::string_view file, std::string_view text,
+                  std::string_view source) {
   NodeSpec spec;
   try {
     spec = manifest_spec(json::parse(text));
+    spec.meta["source"] = source;
   } catch (const std::exception& e) {
     log::error("node manifest {} skipped: {}", file, e.what());
     return false;
@@ -242,9 +244,9 @@ NodeRegistry& registry() {
       r.add({.type = t,
              .schema = std::move(schema),
              .make = it != impl.end() ? it->second.make : nullptr,
-             .meta = json::object()});
+             .meta = {{"source", "builtin"}}});
     }
-    for (const auto& [file, text] : embedded_manifests()) add_manifest(r, file, text);
+    for (const auto& [file, text] : embedded_manifests()) add_manifest(r, file, text, "manifest");
     return r;
   }();
   return kRegistry;
@@ -263,7 +265,8 @@ void load_custom_nodes(const std::filesystem::path& dir) {
   for (const auto& f : files) {
     std::ifstream in{f, std::ios::binary};
     const std::string text{std::istreambuf_iterator<char>{in}, {}};
-    if (add_manifest(registry(), f.string(), text)) log::info("custom node {} loaded", f.string());
+    if (add_manifest(registry(), f.string(), text, "custom"))
+      log::info("custom node {} loaded", f.string());
   }
 }
 

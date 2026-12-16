@@ -3,6 +3,7 @@ import { Braces, Pin, PinOff, Plus, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
+import { CredentialDialog } from '@/components/credential-dialog'
 import { DataView } from '@/components/editor/data-view'
 import { Badge } from '@/components/ui/badge'
 
@@ -15,7 +16,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { api, type NodeRun, type NodeType, type PinnedItems } from '@/lib/api'
 import { labelOf, type DefNode } from '@/lib/graph'
 import { blank, isExpr, itemsOf, kindOf, labelize, segments, setKey, toExpr, type Schema } from '@/lib/params'
-import { useLastRun, usePins, usePreview, useSetPin } from '@/lib/queries'
+import { useCredentials, useLastRun, usePins, usePreview, useSetPin } from '@/lib/queries'
 
 const CodeEditor = lazy(() => import('./code-editor'))
 
@@ -427,6 +428,42 @@ function Select(props: {
   )
 }
 
+/** Credentials of `type` by name, or "Create new…" which opens the dialog with the type fixed. */
+function CredentialPicker(props: {
+  label: string
+  type: string
+  value: string
+  onChange: (id: string | undefined) => void
+}) {
+  const all = useCredentials().data ?? []
+  const [creating, setCreating] = useState(false)
+  const mine = all.filter((c) => c.type === props.type)
+  const NEW = '\0new'
+  return (
+    <>
+      <Select
+        label={props.label}
+        value={props.value}
+        options={[...mine.map((c) => c.id), NEW]}
+        names={{
+          ...Object.fromEntries(mine.map((c) => [c.id, c.name])),
+          [NEW]: `Create new ${props.type}…`,
+        }}
+        onChange={(v) => (v === NEW ? setCreating(true) : props.onChange(v))}
+      />
+      {props.value && !all.some((c) => c.id === props.value) && (
+        <p className="text-xs text-destructive">This credential no longer exists.</p>
+      )}
+      <CredentialDialog
+        open={creating}
+        type={props.type}
+        onOpenChange={setCreating}
+        onSaved={(c) => props.onChange(c.id)}
+      />
+    </>
+  )
+}
+
 type FieldProps = {
   label: string
   schema: Schema
@@ -445,6 +482,17 @@ function Field(p: FieldProps) {
   const expr = kind !== 'code' && (chosen || isExpr(p.value))
   const setExpr = setChosen
   const label = `${p.label}${p.required ? ' *' : ''}`
+  if (p.schema.credentialType)
+    return (
+      <Row label={label}>
+        <CredentialPicker
+          label={p.label}
+          type={p.schema.credentialType}
+          value={typeof p.value === 'string' ? p.value : ''}
+          onChange={p.onChange}
+        />
+      </Row>
+    )
   const toggle =
     kind === 'code' ? undefined : (
       <Button

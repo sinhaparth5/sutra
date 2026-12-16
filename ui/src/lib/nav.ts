@@ -3,6 +3,7 @@ import {
   History,
   KeyRound,
   LayoutDashboard,
+  Puzzle,
   Settings,
   Workflow,
   type LucideIcon,
@@ -25,6 +26,7 @@ export const nav: NavGroup[] = [
     label: 'Configuration',
     items: [
       { title: 'Credentials', to: '/credentials', icon: KeyRound },
+      { title: 'Integrations', to: '/integrations', icon: Puzzle },
       { title: 'Settings', to: '/settings', icon: Settings },
     ],
   },

@@ -30,6 +30,8 @@ export const keys = {
   nodeTypes: ['node-types'] as const,
   schedules: (from?: string, to?: string) => ['schedules', from, to] as const,
   stats: ['stats'] as const,
+  credentials: ['credentials'] as const,
+  credentialTypes: ['credential-types'] as const,
 }
 
 // ponytail: first 200 workflows only; make it infinite like executions once someone has more.
@@ -55,6 +57,10 @@ export const schedulesQuery = (from?: string, to?: string) =>
 export const statsQuery = () =>
   queryOptions({ queryKey: keys.stats, queryFn: api.stats, refetchInterval: 60_000 })
 
+export const credentialsQuery = () => queryOptions({ queryKey: keys.credentials, queryFn: api.credentials })
+export const credentialTypesQuery = () =>
+  queryOptions({ queryKey: keys.credentialTypes, queryFn: api.credentialTypes, staleTime: Infinity })
+
 export const useWorkflows = () => useQuery(workflowsQuery())
 export const useWorkflow = (id: string) => useQuery(workflowQuery(id))
 export const useExecutions = (filter?: ExecutionFilter) => useInfiniteQuery(executionsQuery(filter))
@@ -62,6 +68,35 @@ export const useExecution = (id: string) => useQuery(executionQuery(id))
 export const useNodeTypes = () => useQuery(nodeTypesQuery())
 export const useSchedules = (from?: string, to?: string) => useQuery(schedulesQuery(from, to))
 export const useStats = () => useQuery(statsQuery())
+export const useCredentials = () => useQuery(credentialsQuery())
+export const useCredentialTypes = () => useQuery(credentialTypesQuery())
+
+/** Create (no id) or update a credential, then refresh the list. */
+export function useSaveCredential() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...body
+    }: {
+      id?: string
+      name: string
+      type: string
+      data: Record<string, string>
+    }) => (id ? api.updateCredential(id, { name: body.name, data: body.data }) : api.createCredential(body)),
+    onError: (err) => toast.error('Could not save credential', { description: err.message }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.credentials }),
+  })
+}
+
+export function useDeleteCredential() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.deleteCredential,
+    onError: (err) => toast.error('Could not delete credential', { description: err.message }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.credentials }),
+  })
+}
 
 /** The node's input/output in the workflow's latest execution; null when that run didn't reach it. */
 export const useLastRun = (workflowId: string, nodeId: string | undefined) =>

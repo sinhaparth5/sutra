@@ -348,6 +348,98 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/credential-types': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Every credential type and its fields, for the create form */
+    get: operations['listCredentialTypes']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/credentials': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Every credential, secret fields masked */
+    get: operations['listCredentials']
+    put?: never
+    /** Create a credential; data is encrypted (AES-256-GCM) at rest */
+    post: operations['createCredential']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/credentials/{id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    /** One credential, secret fields masked */
+    get: operations['readCredential']
+    /** Rename or change fields; an omitted field (or one sent as ••••) keeps its value */
+    put: operations['updateCredential']
+    post?: never
+    /** Delete a credential */
+    delete: operations['deleteCredential']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/credentials/{id}/test': {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Check the credential decrypts and its secret fields are set; for oauth2, fetch or refresh a token if one is due */
+    post: operations['testCredential']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/oauth2/auth-url': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Start the authorization-code flow (PKCE S256) of an oauth2 credential. The returned URL carries a random state, single-use and valid 10 minutes, bound to the credential. The provider redirects to redirectUri, which serves GET /oauth2/callback (outside /api/v1, no token) and stores the tokens. */
+    get: operations['oauth2AuthUrl']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -456,6 +548,11 @@ export interface components {
     }
     NodeType: {
       type: string
+      /**
+       * @description native node, embedded nodes/*.json manifest, or one from <data>/custom-nodes
+       * @enum {unknown}
+       */
+      source: 'builtin' | 'manifest' | 'custom'
       trigger: boolean
       /** @description -1 = any number (merge) */
       inputs: number
@@ -517,6 +614,46 @@ export interface components {
         [key: string]: unknown
       }
     }[]
+    /**
+     * @description Fields (secret ones marked *): httpBasic user, password*; httpHeader name, value*; bearerToken token*; githubToken token*; oauth2 clientId, clientSecret*, authUrl, tokenUrl, scope, grantType (authorization_code or client_credentials), accessToken*, refreshToken*, expiresAt (unix seconds). An oauth2 token within 60 s of expiresAt, or answered with 401, is refreshed once (single-flight per credential) and stored; a failure is the node error OAUTH_REFRESH_FAILED. Service types for the built-in manifest nodes (docs/integrations.md): jiraApiToken email, token*; discordWebhook url*; the others token*.
+     * @enum {string}
+     */
+    CredentialType:
+      | 'httpBasic'
+      | 'httpHeader'
+      | 'bearerToken'
+      | 'githubToken'
+      | 'oauth2'
+      | 'gitlabToken'
+      | 'slackToken'
+      | 'discordWebhook'
+      | 'telegramBotToken'
+      | 'linearApiKey'
+      | 'notionToken'
+      | 'jiraApiToken'
+      | 'stripeSecretKey'
+      | 'cloudflareToken'
+      | 'resendApiKey'
+      | 'openaiApiKey'
+      | 'anthropicApiKey'
+    Credential: {
+      id: string
+      name: string
+      type: components['schemas']['CredentialType']
+      /** @description Workflows with a node that picks this credential (list and read only) */
+      usedBy?: {
+        id: string
+        name: string
+      }[]
+      /** @description Every field of the type; a set secret field reads "••••", an unset one "" */
+      data: {
+        [key: string]: string
+      }
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+    }
   }
   responses: {
     /** @description `invalid_json`, `bad_request` or `invalid_workflow` (details: diagnostics or `{path}`) */
@@ -539,6 +676,15 @@ export interface components {
     }
     /** @description `version_conflict`, `running` or `not_running` */
     Conflict: {
+      headers: {
+        [name: string]: unknown
+      }
+      content: {
+        'application/json': components['schemas']['Error']
+      }
+    }
+    /** @description `vault_unavailable`: no encryption key loaded */
+    VaultUnavailable: {
       headers: {
         [name: string]: unknown
       }
@@ -1217,6 +1363,217 @@ export interface operations {
         }
       }
       400: components['responses']['BadRequest']
+    }
+  }
+  listCredentialTypes: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Types in table order */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            type: components['schemas']['CredentialType']
+            fields: {
+              name: string
+              secret: boolean
+            }[]
+          }[]
+        }
+      }
+    }
+  }
+  listCredentials: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Credentials sorted by name */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Credential'][]
+        }
+      }
+      503: components['responses']['VaultUnavailable']
+    }
+  }
+  createCredential: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          name: string
+          type: components['schemas']['CredentialType']
+          data?: {
+            [key: string]: string
+          }
+        }
+      }
+    }
+    responses: {
+      /** @description The credential, masked */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Credential']
+        }
+      }
+      400: components['responses']['BadRequest']
+      503: components['responses']['VaultUnavailable']
+    }
+  }
+  readCredential: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The credential */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Credential']
+        }
+      }
+      404: components['responses']['NotFound']
+    }
+  }
+  updateCredential: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          name?: string
+          data?: {
+            [key: string]: string
+          }
+        }
+      }
+    }
+    responses: {
+      /** @description The credential, masked */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Credential']
+        }
+      }
+      400: components['responses']['BadRequest']
+      404: components['responses']['NotFound']
+    }
+  }
+  deleteCredential: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      404: components['responses']['NotFound']
+    }
+  }
+  testCredential: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The verdict */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            ok: boolean
+            message: string
+          }
+        }
+      }
+      404: components['responses']['NotFound']
+    }
+  }
+  oauth2AuthUrl: {
+    parameters: {
+      query: {
+        credentialId: string
+        /** @description <sutra origin>/oauth2/callback, as registered with the provider */
+        redirectUri: string
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Where to send the browser */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            url: string
+          }
+        }
+      }
+      400: components['responses']['BadRequest']
+      404: components['responses']['NotFound']
+      503: components['responses']['VaultUnavailable']
     }
   }
 }

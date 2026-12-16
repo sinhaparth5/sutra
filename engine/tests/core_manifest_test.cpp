@@ -57,6 +57,8 @@ TEST_CASE("manifest: embedded github.createIssue posts the issue to a mock GitHu
   const auto* spec = builtin_registry().find("github.createIssue");
   REQUIRE(spec);
   CHECK(builtin_registry().schemas().dump().contains(R"("displayName":"GitHub: create issue")"));
+  CHECK(spec->meta["source"] == "manifest");
+  CHECK(builtin_registry().find("httpRequest")->meta["source"] == "builtin");
 
   Item a, b;
   a.json = {{"n", 1}};
@@ -226,6 +228,7 @@ TEST_CASE("manifest: custom-nodes are loaded at boot; bad ones skipped, collisio
   REQUIRE(it != all.end());
   CHECK((*it)["displayName"] == "Acme: ping");
   CHECK((*it)["category"] == "Acme");
+  CHECK((*it)["source"] == "custom");
 
   fs::remove(dir / "acme.ping.json");  // loaded already: would collide first
   write("zz.json", R"({"type":"httpRequest","request":{"url":"https://x"}})");

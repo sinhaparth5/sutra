@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <filesystem>
@@ -195,6 +196,17 @@ TEST_CASE("vault: credentials API masks secrets; HttpRequest authenticates with 
 
   CHECK(v.seen.find(kSecret) == std::string::npos);
   CHECK(v.node_runs().find(kSecret) == std::string::npos);
+
+  // usedBy names the workflow so the UI can warn before the delete.
+  CHECK(v.call("GET", "/credentials/" + id).second["usedBy"] ==
+        json::array({{{"id", wid}, {"name", "cred"}}}));
+  CHECK(v.call("GET", "/credentials").second[0]["usedBy"].size() == 1);
+  const auto types = v.call("GET", "/credential-types").second;
+  CHECK(std::ranges::any_of(types, [](const json& t) {
+    return t["type"] == "jiraApiToken" &&
+           t["fields"] == json::parse(R"([{"name":"email","secret":false},
+                                          {"name":"token","secret":true}])");
+  }));
 
   CHECK(v.call("DELETE", "/credentials/" + id).first == 204);
   CHECK(v.call("DELETE", "/credentials/" + id).first == 404);

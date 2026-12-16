@@ -45,7 +45,31 @@ json masked(json c, std::string_view created, std::string_view updated) {
   return c;
 }
 
+// Workflows whose nodes pick credential `id` (manifest nodes' `credential`, httpRequest's
+// auth.credential), so the UI can warn before a delete.
+// ponytail: one json_each scan of every definition per credential; index it if lists get slow.
+json used_by(storage::Connection& c, const std::string& id) {
+  auto s = c.query(
+      "SELECT DISTINCT w.id, w.name FROM workflows w, json_each(w.definition_json, '$.nodes') n "
+      "WHERE ? IN (json_extract(n.value, '$.parameters.credential'), "
+      "json_extract(n.value, '$.parameters.auth.credential')) ORDER BY w.name, w.id");
+  s.bind(id);
+  auto out = json::array();
+  while (s.step()) out.push_back({{"id", s.text(0)}, {"name", s.text(1)}});
+  return out;
+}
+
 }  // namespace
+
+ApiResponse Api::list_credential_types(const Req&) {
+  auto out = json::array();
+  for (const auto& t : security::credential_types()) {
+    auto fields = json::array();
+    for (const auto& f : t.fields) fields.push_back({{"name", f.name}, {"secret", f.secret}});
+    out.push_back({{"type", t.type}, {"fields", std::move(fields)}});
+  }
+  return reply(out);
+}
 
 const security::MasterKey& Api::vault_key() const {
   if (!key_) throw HttpError{503, "vault_unavailable", "no encryption key loaded"};
@@ -57,9 +81,11 @@ ApiResponse Api::list_credentials(const Req&) {
   auto r = db_.read();
   auto s = r->query("SELECT id, created_at, updated_at FROM credentials ORDER BY name, id");
   auto out = json::array();
-  while (s.step())
-    out.push_back(
-        masked(security::load_credential(*r, key, std::string{s.text(0)}), s.text(1), s.text(2)));
+  while (s.step()) {
+    const std::string id{s.text(0)};
+    out.push_back(masked(security::load_credential(*r, key, id), s.text(1), s.text(2)));
+    out.back()["usedBy"] = used_by(*r, id);
+  }
   return reply(out);
 }
 
@@ -69,7 +95,9 @@ ApiResponse Api::read_credential(const Req& rq) {
   auto s = r->query("SELECT created_at, updated_at FROM credentials WHERE id = ?");
   s.bind(rq.seg[1]);
   if (!s.step()) throw not_found("credential");
-  return reply(masked(security::load_credential(*r, key, rq.seg[1]), s.text(0), s.text(1)));
+  auto c = masked(security::load_credential(*r, key, rq.seg[1]), s.text(0), s.text(1));
+  c["usedBy"] = used_by(*r, rq.seg[1]);
+  return reply(c);
 }
 
 ApiResponse Api::create_credential(const Req& rq) {

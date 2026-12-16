@@ -456,6 +456,29 @@ paths:
                               triggerId: { type: string }
         "400": { $ref: "#/components/responses/BadRequest" }
 
+  /credential-types:
+    get:
+      summary: Every credential type and its fields, for the create form
+      operationId: listCredentialTypes
+      responses:
+        "200":
+          description: Types in table order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [type, fields]
+                  properties:
+                    type: { $ref: "#/components/schemas/CredentialType" }
+                    fields:
+                      type: array
+                      items:
+                        type: object
+                        required: [name, secret]
+                        properties: { name: { type: string }, secret: { type: boolean } }
+
   /credentials:
     get:
       summary: Every credential, secret fields masked
@@ -706,9 +729,12 @@ components:
 
     NodeType:
       type: object
-      required: [type, trigger, inputs, outputs, casePorts, parameters]
+      required: [type, trigger, inputs, outputs, casePorts, parameters, source]
       properties:
         type: { type: string }
+        source:
+          enum: [builtin, manifest, custom]
+          description: native node, embedded nodes/*.json manifest, or one from <data>/custom-nodes
         trigger: { type: boolean }
         inputs: { type: integer, description: "-1 = any number (merge)" }
         outputs: { type: array, items: { type: string } }
@@ -797,6 +823,13 @@ components:
         id: { type: string }
         name: { type: string }
         type: { $ref: "#/components/schemas/CredentialType" }
+        usedBy:
+          type: array
+          description: Workflows with a node that picks this credential (list and read only)
+          items:
+            type: object
+            required: [id, name]
+            properties: { id: { type: string }, name: { type: string } }
         data:
           type: object
           description: Every field of the type; a set secret field reads "••••", an unset one ""

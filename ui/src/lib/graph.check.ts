@@ -21,6 +21,7 @@ const eq = (a: unknown, b: unknown, what: string) =>
 
 const t = (type: string, o: Partial<NodeType> = {}): NodeType => ({
   type,
+  source: 'builtin',
   trigger: false,
   inputs: 1,
   outputs: ['main'],
