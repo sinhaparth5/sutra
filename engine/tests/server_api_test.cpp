@@ -41,8 +41,7 @@ struct Server {
   sutra::Executor executor{pool, sutra::builtin_registry(), &writer};
   sutra::ExecutionQueue queue;
   sutra::server::Api api;
-  explicit Server(std::string token = "", sutra::ExecutionQueue::Options q = {})
-      : queue{executor, &writer, q}, api{db, writer, queue, std::move(token)} {}
+  explicit Server(sutra::ExecutionQueue::Options q = {}) : queue{executor, &writer, q}, api{db, writer, queue} {}
   ~Server() {
     // Members are destroyed after this body; remove the directory last.
     std::error_code ec;
@@ -123,10 +122,6 @@ TEST_CASE("api: node types, routing and auth", "[api]") {
   CHECK(preview({{"expression", "{{ while(true){} }}"}}).second.contains("error"));
   CHECK(preview({{"expression", 1}}).first == 400);
 
-  Server locked{"s3cret"};
-  CHECK(locked.api.handle("GET", "/api/v1/node-types", "").status == 401);
-  CHECK(locked.api.handle("GET", "/api/v1/node-types", "", "Bearer wrong").status == 401);
-  CHECK(locked.api.handle("GET", "/api/v1/node-types", "", "Bearer s3cret").status == 200);
 }
 
 TEST_CASE("api: workflow CRUD with optimistic concurrency", "[api]") {
@@ -348,7 +343,7 @@ static json sleeper(std::string name, std::int64_t max_concurrency = 0) {
 }
 
 TEST_CASE("api: full execution queue sheds load with 429", "[api][queue]") {
-  Server s{"", {.capacity = 16, .runners = 1}};
+  Server s{{.capacity = 16, .runners = 1}};
   const std::string wid =
       s.call("POST", "/api/v1/workflows", {{"definition", sleeper("flood")}}).second["id"];
   const auto run = [&] { return s.call("POST", "/api/v1/workflows/" + wid + "/run"); };
@@ -389,7 +384,7 @@ TEST_CASE("api: full execution queue sheds load with 429", "[api][queue]") {
 }
 
 TEST_CASE("api: maxConcurrency holds runs in the queue", "[api][queue]") {
-  Server s{"", {.capacity = 8, .runners = 4}};
+  Server s{{.capacity = 8, .runners = 4}};
   const std::string wid =
       s.call("POST", "/api/v1/workflows", {{"definition", sleeper("one at a time", 1)}})
           .second["id"];
@@ -414,7 +409,7 @@ TEST_CASE("api: maxConcurrency holds runs in the queue", "[api][queue]") {
 }
 
 TEST_CASE("queue: drain lets running executions finish within the grace", "[api][queue]") {
-  Server s{"", {.capacity = 8, .runners = 2}};
+  Server s{{.capacity = 8, .runners = 2}};
   auto quick = sleeper("quick");
   quick["nodes"][1]["parameters"]["args"] = {"0.3"};
   const auto id = [&](const json& wf) -> std::string {

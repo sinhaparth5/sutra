@@ -39,7 +39,17 @@ inline HttpError not_found(std::string_view what) {
   return {404, "not_found", std::string{what} + " not found"};
 }
 
-inline ApiResponse reply(const json& j, unsigned status = 200) { return {status, j.dump()}; }
+inline ApiResponse reply(const json& j, unsigned status = 200) {
+  ApiResponse r;
+  r.status = status;
+  r.body = j.dump();
+  return r;
+}
+inline ApiResponse no_content() {
+  ApiResponse r;
+  r.status = 204;
+  return r;
+}
 
 std::string now_iso();
 std::string iso(SysMs t);

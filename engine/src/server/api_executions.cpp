@@ -185,7 +185,7 @@ ApiResponse Api::delete_execution(const Req& rq) {
     c.query("DELETE FROM executions WHERE id = ?").bind(rq.seg[1]).run();
     return 0u;
   });
-  return {204, ""};
+  return no_content();
 }
 
 std::size_t Api::recover() {

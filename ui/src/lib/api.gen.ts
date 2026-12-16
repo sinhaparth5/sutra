@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+  '/auth/login': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Exchange the admin password for a session cookie (rate limited per IP) */
+    post: operations['login']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/auth/logout': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** End the cookie's session */
+    post: operations['logout']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/node-types': {
     parameters: {
       query?: never
@@ -452,6 +486,8 @@ export interface components {
           | 'bad_request'
           | 'invalid_workflow'
           | 'unauthorized'
+          | 'forbidden'
+          | 'rate_limited'
           | 'not_found'
           | 'version_conflict'
           | 'running'
@@ -656,6 +692,15 @@ export interface components {
     }
   }
   responses: {
+    /** @description `unauthorized` (wrong password), `forbidden` (cross-origin) or `rate_limited` (see Retry-After) */
+    AuthError: {
+      headers: {
+        [name: string]: unknown
+      }
+      content: {
+        'application/json': components['schemas']['Error']
+      }
+    }
     /** @description `invalid_json`, `bad_request` or `invalid_workflow` (details: diagnostics or `{path}`) */
     BadRequest: {
       headers: {
@@ -711,6 +756,51 @@ export interface components {
 }
 export type $defs = Record<string, never>
 export interface operations {
+  login: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          password: string
+        }
+      }
+    }
+    responses: {
+      /** @description Logged in (Set-Cookie sutra_session; HttpOnly; SameSite=Strict), or auth is off */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      401: components['responses']['AuthError']
+      403: components['responses']['AuthError']
+      429: components['responses']['AuthError']
+    }
+  }
+  logout: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Logged out (Set-Cookie clears sutra_session) */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+    }
+  }
   listNodeTypes: {
     parameters: {
       query?: never

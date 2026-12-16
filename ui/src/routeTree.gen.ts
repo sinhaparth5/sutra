@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CredentialsRouteImport } from './routes/credentials'
 import { Route as IntegrationsRouteImport } from './routes/integrations'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as SchedulesRouteImport } from './routes/schedules'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ExecutionsIndexRouteImport } from './routes/executions/index'
@@ -32,6 +33,11 @@ const CredentialsRoute = CredentialsRouteImport.update({
 const IntegrationsRoute = IntegrationsRouteImport.update({
   id: '/integrations',
   path: '/integrations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SchedulesRoute = SchedulesRouteImport.update({
@@ -69,6 +75,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/credentials': typeof CredentialsRoute
   '/integrations': typeof IntegrationsRoute
+  '/login': typeof LoginRoute
   '/schedules': typeof SchedulesRoute
   '/settings': typeof SettingsRoute
   '/executions/$executionId': typeof ExecutionsExecutionIdRoute
@@ -80,6 +87,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/credentials': typeof CredentialsRoute
   '/integrations': typeof IntegrationsRoute
+  '/login': typeof LoginRoute
   '/schedules': typeof SchedulesRoute
   '/settings': typeof SettingsRoute
   '/executions/$executionId': typeof ExecutionsExecutionIdRoute
@@ -92,6 +100,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/credentials': typeof CredentialsRoute
   '/integrations': typeof IntegrationsRoute
+  '/login': typeof LoginRoute
   '/schedules': typeof SchedulesRoute
   '/settings': typeof SettingsRoute
   '/executions/$executionId': typeof ExecutionsExecutionIdRoute
@@ -105,6 +114,7 @@ export interface FileRouteTypes {
     | '/'
     | '/credentials'
     | '/integrations'
+    | '/login'
     | '/schedules'
     | '/settings'
     | '/executions/$executionId'
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
     | '/'
     | '/credentials'
     | '/integrations'
+    | '/login'
     | '/schedules'
     | '/settings'
     | '/executions/$executionId'
@@ -127,6 +138,7 @@ export interface FileRouteTypes {
     | '/'
     | '/credentials'
     | '/integrations'
+    | '/login'
     | '/schedules'
     | '/settings'
     | '/executions/$executionId'
@@ -139,6 +151,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CredentialsRoute: typeof CredentialsRoute
   IntegrationsRoute: typeof IntegrationsRoute
+  LoginRoute: typeof LoginRoute
   SchedulesRoute: typeof SchedulesRoute
   SettingsRoute: typeof SettingsRoute
   ExecutionsExecutionIdRoute: typeof ExecutionsExecutionIdRoute
@@ -168,6 +181,13 @@ declare module '@tanstack/react-router' {
       path: '/integrations'
       fullPath: '/integrations'
       preLoaderRoute: typeof IntegrationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/schedules': {
@@ -219,6 +239,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CredentialsRoute: CredentialsRoute,
   IntegrationsRoute: IntegrationsRoute,
+  LoginRoute: LoginRoute,
   SchedulesRoute: SchedulesRoute,
   SettingsRoute: SettingsRoute,
   ExecutionsExecutionIdRoute: ExecutionsExecutionIdRoute,

@@ -30,8 +30,14 @@ def dc(*args):
     return sh("docker", "compose", *args)
 
 
+TOKEN = ""  # sutra API token, set in setup()
+
+
 def http(url, body=None):
-    req = urllib.request.Request(url, data=body and body.encode(), headers={"content-type": "application/json"})
+    headers = {"content-type": "application/json"}
+    if TOKEN:
+        headers["authorization"] = f"Bearer {TOKEN}"
+    req = urllib.request.Request(url, data=body and body.encode(), headers=headers)
     with urllib.request.urlopen(req, timeout=5) as r:
         return json.loads(r.read() or "null")
 
@@ -55,6 +61,7 @@ def started_at(cid):
 
 
 def setup():
+    global TOKEN
     log("setup: build sutra, pull n8n, load the workflow into each")
     dc("down", "-v")
     dc("build", "sutra")
@@ -63,6 +70,7 @@ def setup():
     base = f"http://127.0.0.1:{s['port']}"
     dc("up", "-d", "sutra")
     wait_ready(base, s["ready"])
+    TOKEN = dc("run", "--rm", "--entrypoint", "/sutra", "sutra", "token", "create", "--data", "/data")
     wf = json.load(open(os.path.join(HERE, "workflow-sutra.json")))
     wid = http(base + "/api/v1/workflows", json.dumps({"definition": wf}))["id"]
     http(base + f"/api/v1/workflows/{wid}/activate", "{}")

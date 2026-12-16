@@ -1,0 +1,178 @@
+// #69 acceptance: single-user auth through Api::handle.
+// Callers below name only the fields that matter.
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <sstream>
+#include <string>
+
+#include <nlohmann/json.hpp>
+
+#include "core/node_types.hpp"
+#include "core/queue.hpp"
+#include "server/api.hpp"
+#include "server/auth.hpp"
+#include "storage/db.hpp"
+#include "storage/writer.hpp"
+
+using json = nlohmann::json;
+using sutra::server::Auth;
+using sutra::server::Caller;
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr std::string_view kPassword = "correct horse battery";
+
+struct Fixture {
+  fs::path dir =
+      fs::temp_directory_path() / ("sutra-auth-" + std::to_string(std::random_device{}()));
+  sutra::storage::Database db{dir};
+  sutra::storage::Writer writer{db.writer()};
+  sutra::WorkerPool pool{1};
+  sutra::Executor executor{pool, sutra::builtin_registry(), &writer};
+  sutra::ExecutionQueue queue{executor, &writer, {}};
+  Auth auth;
+  sutra::server::Api api{db, writer, queue, &auth};
+
+  explicit Fixture(Auth::Options o = {}) : auth{db, writer, std::move(o)} {}
+  ~Fixture() {
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+  }
+
+  sutra::server::ApiResponse login(std::string_view pw, std::string peer = "10.0.0.1") {
+    return api.handle("POST", "/api/v1/auth/login", json{{"password", pw}}.dump(),
+                      {.origin = "http://sutra.test", .host = "sutra.test", .peer = std::move(peer)});
+  }
+  std::string token() {
+    return writer.submit([](sutra::storage::Connection& c) { return Auth::create_token(c, "t"); })
+        .get()
+        .second;
+  }
+};
+
+// "sutra_session=<v>; Path=/; ..." -> "sutra_session=<v>"
+std::string cookie_of(const sutra::server::ApiResponse& r) {
+  return r.set_cookie.substr(0, r.set_cookie.find(';'));
+}
+
+}  // namespace
+
+TEST_CASE("auth: password hashes verify and differ per salt", "[auth]") {
+  const auto a = Auth::hash_password("hunter22"), b = Auth::hash_password("hunter22");
+  CHECK(a != b);
+  CHECK(a.starts_with("argon2id$m=19456,t=2$"));
+  CHECK(Auth::verify_password("hunter22", a));
+  CHECK_FALSE(Auth::verify_password("hunter23", a));
+  CHECK_FALSE(Auth::verify_password("hunter22", "garbage"));
+}
+
+TEST_CASE("auth: off until a password is set; then every route needs a session or token",
+          "[auth]") {
+  Fixture f;
+  CHECK(f.api.handle("GET", "/api/v1/workflows", "").status == 200);
+  CHECK_THROWS_AS(f.auth.set_password("short"), std::invalid_argument);
+  f.auth.set_password(kPassword);
+
+  for (const auto& route : sutra::server::Api::route_list()) {
+    if (route.starts_with("POST /auth/")) continue;
+    const auto sp = route.find(' ');
+    const auto method = route.substr(0, sp);
+    CHECK(f.api.handle(method, "/api/v1" + route.substr(sp + 1), "{}").status == 401);
+  }
+  CHECK(f.api.handle("GET", "/api/v1/nope", "").status == 401);  // unknown routes too
+
+  // Token: works, wrong one fails, revoked one fails on the next request.
+  const auto tok = f.token();
+  CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.authorization = "Bearer " + tok}).status ==
+        200);
+  CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.authorization = "Bearer sutra_nope"})
+            .status == 401);
+  std::string id;
+  f.writer.submit([&](sutra::storage::Connection& c) {
+           id = Auth::list_tokens(c).at(0).substr(0, Auth::list_tokens(c).at(0).find('\t'));
+           CHECK(Auth::revoke_token(c, id));
+         })
+      .get();
+  CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.authorization = "Bearer " + tok}).status ==
+        401);
+
+  // Session: login sets an HttpOnly SameSite=Strict cookie; logout invalidates it.
+  CHECK(f.login("wrong").status == 401);
+  const auto in = f.login(kPassword);
+  REQUIRE(in.status == 204);
+  CHECK(in.set_cookie.find("HttpOnly; SameSite=Strict") != std::string::npos);
+  CHECK(in.set_cookie.find("Secure") == std::string::npos);  // http origin
+  const auto c = cookie_of(in);
+  const Caller same{.cookie = c, .origin = "http://sutra.test", .host = "sutra.test"};
+  CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.cookie = c}).status == 200);
+  CHECK(f.api.handle("POST", "/api/v1/workflows/validate", "{}", same).status != 401);
+
+  // CSRF: a state-changing request with the cookie must come from our own origin.
+  Caller evil = same;
+  evil.origin = "https://evil.test";
+  CHECK(f.api.handle("POST", "/api/v1/workflows", "{}", evil).status == 403);
+  Caller none = same;
+  none.origin = "";
+  CHECK(f.api.handle("POST", "/api/v1/workflows", "{}", none).status == 403);
+
+  CHECK(f.api.handle("POST", "/api/v1/auth/logout", "", same).set_cookie.find("Max-Age=0") !=
+        std::string::npos);
+  CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.cookie = c}).status == 401);
+
+  // A changed password logs out every session.
+  const auto c2 = cookie_of(f.login(kPassword));
+  CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.cookie = c2}).status == 200);
+  f.auth.set_password("a different one");
+  CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.cookie = c2}).status == 401);
+}
+
+TEST_CASE("auth: the 6th bad login within a minute is refused before the hash is checked",
+          "[auth]") {
+  Fixture f;
+  f.auth.set_password(kPassword);
+  for (int i = 0; i < 5; ++i) CHECK(f.login("nope").status == 401);
+  const auto r = f.login(kPassword);  // right password, still refused
+  CHECK(r.status == 429);
+  CHECK(r.retry_after > 0);
+  CHECK(r.retry_after <= 60);
+  CHECK(f.login(kPassword, "10.0.0.2").status == 204);  // per IP
+}
+
+TEST_CASE("auth: only hashes reach the database", "[auth]") {
+  Fixture f;
+  f.auth.set_password(kPassword);
+  const auto tok = f.token();
+  const auto sid = cookie_of(f.login(kPassword)).substr(std::string{"sutra_session="}.size());
+  REQUIRE(sid.size() == 64);
+  std::stringstream all;  // sutra.db, -wal and -shm: wherever the rows landed
+  for (const auto& e : fs::directory_iterator{f.dir}) all << std::ifstream{e.path()}.rdbuf();
+  const auto bytes = all.str();
+  CHECK(bytes.find("argon2id$") != std::string::npos);  // the scan does see the rows
+  CHECK(bytes.find(kPassword) == std::string::npos);
+  CHECK(bytes.find(tok) == std::string::npos);
+  CHECK(bytes.find(sid) == std::string::npos);
+}
+
+TEST_CASE("auth: a trusted proxy's header logs in; untrusted peers cannot forge it", "[auth]") {
+  CHECK_THROWS_AS(Fixture({.proxy_header = "X-User", .trusted_proxies = {"10.0.0.0/33"}}),
+                  std::invalid_argument);
+  Fixture f{{.proxy_header = "X-User", .trusted_proxies = {"10.1.0.0/16", "::1"}}};
+  CHECK(f.auth.enabled());  // no password needed
+  CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.peer = "10.1.2.3", .proxy_user = "ann"})
+            .status == 200);
+  CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.peer = "::1", .proxy_user = "ann"}).status ==
+        200);
+  CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.peer = "10.2.0.1", .proxy_user = "ann"})
+            .status == 401);
+  CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.peer = "10.1.2.3"}).status == 401);
+  CHECK(f.api
+            .handle("POST", "/api/v1/workflows", "{}",
+                    {.origin = "https://evil.test", .host = "s", .peer = "10.1.2.3",
+                     .proxy_user = "ann"})
+            .status == 403);
+}

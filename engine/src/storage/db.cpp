@@ -213,6 +213,29 @@ CREATE TABLE credentials(
   updated_at TEXT
 );
 )sql",
+    // v7: single-user auth (#69). Only hashes: argon2id for the password, SHA-256 for session ids
+    // and API tokens.
+    R"sql(
+CREATE TABLE users(
+  id            INTEGER PRIMARY KEY,
+  name          TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  created_at    TEXT
+);
+CREATE TABLE sessions(
+  id           TEXT PRIMARY KEY,
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at   TEXT NOT NULL,
+  expires_at   TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL
+);
+CREATE TABLE tokens(
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  hash       TEXT NOT NULL UNIQUE,
+  created_at TEXT
+);
+)sql",
 };
 }  // namespace
 

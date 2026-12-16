@@ -1,3 +1,6 @@
+#include <termios.h>
+#include <unistd.h>
+
 #include <csignal>
 #include <ctime>
 
@@ -11,6 +14,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <mutex>
 #include <optional>
@@ -20,6 +24,7 @@
 #include <string_view>
 #include <thread>
 
+#include <boost/asio/ip/address.hpp>
 #include <nlohmann/json.hpp>
 
 #include "core/executor.hpp"
@@ -33,6 +38,7 @@
 #include "security/master_key.hpp"
 #include "security/oauth2.hpp"
 #include "server/api.hpp"
+#include "server/auth.hpp"
 #include "server/http_server.hpp"
 #include "server/telemetry.hpp"
 #include "storage/db.hpp"
@@ -52,6 +58,7 @@ constexpr Command kCommands[] = {
     {"validate", "Check a workflow (or --manifest node manifest) file for errors"},
     {"keygen", "Generate a master key for the credential vault"},
     {"node-types", "Print every node type's ports and parameter schema as JSON"},
+    {"token", "Create, list or revoke API tokens"},
     {"export", "Back up workflows (and optionally credentials) to a JSON file"},
     {"import", "Restore workflows and credentials from an export"},
 };
@@ -71,6 +78,10 @@ void usage(std::FILE* out) {
       "                  executions before canceling them (default 30)\n"
       "  --log-format <f>  pretty (default) | json\n"
       "  --log-level <l>   debug | info (default) | warn | error\n"
+      "  --trust-proxy-auth <header>  skip the login when a trusted proxy sets this header\n"
+      "  --trusted-proxy <cidr>       proxy address(es) to trust (repeatable)\n"
+      "  env SUTRA_ADMIN_PASSWORD: sets (or changes) the admin password; on a TTY with\n"
+      "      none stored, serve asks. Without one, serve only binds a loopback address.\n"
       "  env SUTRA_ENCRYPTION_KEY: master key (sutra keygen), else <data>/encryption.key\n"
       "      (created 0600 on first start). Back it up: credentials need it.\n"
       "  env SUTRA_EXECUTIONS_MAX_AGE_DAYS (14), SUTRA_EXECUTIONS_MAX_COUNT (10000):\n"
@@ -94,11 +105,87 @@ void usage(std::FILE* out) {
       "import <file> [--data <dir>] [--overwrite | --skip-existing] [--passphrase-file <f>]\n"
       "  existing ids fail the whole import unless --overwrite or --skip-existing;\n"
       "  restart serve to pick up imported active triggers\n"
+      "\ntoken create [--name <n>] | list | revoke <id>   [--data <dir>]\n"
+      "  API tokens for scripts: send Authorization: Bearer <token>\n"
       "\n  --version       print version\n  --help          show this help\n");
+}
+
+// Echo off while reading a line from the terminal.
+std::string ask_password(const char* prompt) {
+  std::fprintf(stderr, "%s", prompt);
+  termios old{};
+  tcgetattr(STDIN_FILENO, &old);
+  termios quiet = old;
+  quiet.c_lflag &= ~static_cast<tcflag_t>(ECHO);
+  tcsetattr(STDIN_FILENO, TCSAFLUSH, &quiet);
+  std::string line;
+  std::getline(std::cin, line);
+  tcsetattr(STDIN_FILENO, TCSAFLUSH, &old);
+  std::fprintf(stderr, "\n");
+  return line;
+}
+
+// First run: SUTRA_ADMIN_PASSWORD, else ask on a TTY (empty = none). A set env var also replaces a
+// stored password, which is how to reset a forgotten one.
+void bootstrap_auth(sutra::server::Auth& auth, const std::string& host) {
+  std::string pw = std::getenv("SUTRA_ADMIN_PASSWORD") ? std::getenv("SUTRA_ADMIN_PASSWORD") : "";
+  if (pw.empty() && !auth.has_password() && isatty(STDIN_FILENO)) {
+    pw = ask_password("Choose an admin password (empty for none, loopback only): ");
+    if (!pw.empty() && ask_password("Repeat it: ") != pw)
+      throw std::runtime_error("the passwords do not match");
+  }
+  if (!pw.empty()) auth.set_password(pw);
+  if (auth.enabled()) return;
+  boost::system::error_code ec;
+  if (!boost::asio::ip::make_address(host, ec).is_loopback() || ec)
+    throw std::runtime_error("refusing to listen on " + host +
+                             " without an admin password: set SUTRA_ADMIN_PASSWORD (or use "
+                             "--trust-proxy-auth behind an auth proxy)");
+  sutra::log::warn("no admin password: the API is open to anyone who can reach {}", host);
+}
+
+int token(std::span<char*> args) {
+  std::string data_dir = "./sutra-data", name, sub, id;
+  for (std::size_t i = 0; i < args.size(); ++i) {
+    const std::string_view a = args[i];
+    if ((a == "--data" || a == "--name") && i + 1 < args.size()) {
+      (a == "--data" ? data_dir : name) = args[++i];
+    } else if (sub.empty()) {
+      sub = a;
+    } else if (sub == "revoke" && id.empty()) {
+      id = a;
+    } else {
+      sub = "?";
+    }
+  }
+  if (sub != "create" && sub != "list" && !(sub == "revoke" && !id.empty())) {
+    std::fprintf(stderr,
+                 "Usage: sutra token create [--name <n>] | list | revoke <id>  [--data <dir>]\n");
+    return kExitUsage;
+  }
+  try {
+    sutra::storage::Database db{data_dir, 1};
+    auto& c = db.writer();
+    if (sub == "create") {
+      const auto [tid, tok] = sutra::server::Auth::create_token(c, name.empty() ? "cli" : name);
+      std::fprintf(stderr, "token %s created; it is shown only once:\n", tid.c_str());
+      std::printf("%s\n", tok.c_str());
+    } else if (sub == "list") {
+      for (const auto& line : sutra::server::Auth::list_tokens(c)) std::printf("%s\n", line.c_str());
+    } else if (!sutra::server::Auth::revoke_token(c, id)) {
+      std::fprintf(stderr, "sutra token: no token %s\n", id.c_str());
+      return 1;
+    }
+    return 0;
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "sutra token: %s\n", e.what());
+    return 1;
+  }
 }
 
 int serve(std::span<char*> args) {
   sutra::server::ServerOptions opts;
+  sutra::server::Auth::Options auth_opts;
   std::string data_dir = "./sutra-data", log_format = "pretty", log_level = "info";
   int grace_s = 30;
   for (std::size_t i = 0; i < args.size(); ++i) {
@@ -116,6 +203,10 @@ int serve(std::span<char*> args) {
       log_format = value;
     } else if (flag == "--log-level") {
       log_level = value;
+    } else if (flag == "--trust-proxy-auth") {
+      auth_opts.proxy_header = value;
+    } else if (flag == "--trusted-proxy") {
+      auth_opts.trusted_proxies.emplace_back(value);
     } else if (flag == "--shutdown-timeout") {
       const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), grace_s);
       if (ec != std::errc{} || end != value.data() + value.size() || grace_s < 0) {
@@ -155,9 +246,12 @@ int serve(std::span<char*> args) {
       return oauth.credential(id, rejected);
     };
     sutra::ExecutionQueue queue{executor, &writer, {}};
-    const char* token = std::getenv("SUTRA_API_TOKEN");
+    if (!auth_opts.proxy_header.empty() && auth_opts.trusted_proxies.empty())
+      throw std::runtime_error("--trust-proxy-auth needs at least one --trusted-proxy");
+    sutra::server::Auth auth{db, writer, auth_opts};
+    bootstrap_auth(auth, opts.host);
     std::optional<sutra::server::Api> api;
-    api.emplace(db, writer, queue, token ? token : "", key.get(), &oauth);
+    api.emplace(db, writer, queue, &auth, key.get(), &oauth);
     if (const auto n = api->recover())
       sutra::log::warn("{} execution(s) interrupted by the last shutdown", n);
     api->load_triggers();
@@ -562,6 +656,7 @@ int main(int argc, char** argv) {
   if (cmd == "validate") return validate(args.subspan(1));
   if (cmd == "run") return run(args.subspan(1));
   if (cmd == "export" || cmd == "import") return backup(cmd, args.subspan(1));
+  if (cmd == "token") return token(args.subspan(1));
   if (cmd == "node-types") {
     std::printf("%s\n", sutra::builtin_registry().schemas().dump(2).c_str());
     return 0;

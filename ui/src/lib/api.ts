@@ -42,9 +42,6 @@ export class ApiError extends Error {
   }
 }
 
-// ponytail: the token lives in localStorage until a settings screen sets it.
-export const apiToken = () => localStorage.getItem('sutra.token') ?? ''
-
 function url(path: string, query?: Record<string, string | number | undefined>) {
   const q = new URLSearchParams()
   for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined) q.set(k, String(v))
@@ -57,20 +54,21 @@ async function request<T>(
   path: string,
   opts: { query?: Record<string, string | number | undefined>; body?: unknown } = {},
 ): Promise<T> {
-  const token = apiToken()
   let res: Response
   try {
     res = await fetch(url(path, opts.query), {
       method,
       headers: {
         ...(opts.body === undefined ? {} : { 'Content-Type': 'application/json' }),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
     })
   } catch (e) {
     throw new ApiError(0, 'network', e instanceof Error ? e.message : 'network error')
   }
+  // The session cookie is missing or expired: log in, then come back here.
+  if (res.status === 401 && path !== '/auth/login' && location.pathname !== '/login')
+    location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`)
   if (res.status === 204) return undefined as T
   const body: unknown = await res.json().catch(() => undefined)
   if (res.ok) return body as T
@@ -81,6 +79,8 @@ async function request<T>(
 const enc = encodeURIComponent
 
 export const api = {
+  login: (password: string) => request<void>('POST', '/auth/login', { body: { password } }),
+  logout: () => request<void>('POST', '/auth/logout'),
   nodeTypes: () => request<Ok<'listNodeTypes'>>('GET', '/node-types'),
   workflows: (query: Query<'listWorkflows'> = {}) => request<WorkflowPage>('GET', '/workflows', { query }),
   workflow: (id: string) => request<Workflow>('GET', `/workflows/${enc(id)}`),

@@ -26,6 +26,9 @@ spec:
           ports:
             - {name: http, containerPort: 8080}
           env:
+            - name: SUTRA_ADMIN_PASSWORD  # required: sutra will not listen on 0.0.0.0 without one
+              valueFrom:
+                secretKeyRef: {name: sutra, key: SUTRA_ADMIN_PASSWORD}
             - name: SUTRA_ENCRYPTION_KEY  # unset: sutra keeps a generated key in /data/encryption.key
               valueFrom:
                 secretKeyRef: {name: sutra, key: SUTRA_ENCRYPTION_KEY, optional: true}

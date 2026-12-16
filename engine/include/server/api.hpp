@@ -16,6 +16,7 @@
 #include "scheduler/webhooks.hpp"
 #include "security/master_key.hpp"
 #include "security/oauth2.hpp"
+#include "server/auth.hpp"
 #include "storage/db.hpp"
 #include "storage/writer.hpp"
 
@@ -23,7 +24,9 @@ namespace sutra::server {
 
 struct ApiResponse {
   unsigned status = 200;
-  std::string body;  // JSON; empty for 204
+  std::string body;        // JSON; empty for 204
+  std::string set_cookie;  // a Set-Cookie value, or empty
+  int retry_after = 0;     // seconds for Retry-After with 429; 0 = the default
 };
 
 struct WebhookReply {
@@ -40,17 +43,22 @@ using WebhookDone = std::function<void(WebhookReply)>;
 // queries starve the acceptor.
 class Api {
  public:
-  // An empty token turns auth off; serve passes $SUTRA_API_TOKEN. Without a key the /credentials
+  // No auth (or one that is not enabled) leaves the API open. Without a key the /credentials
   // routes answer 503, without oauth the /oauth2 ones.
-  Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, std::string token = "",
+  Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, Auth* auth = nullptr,
       const security::MasterKey* key = nullptr, security::OAuth2* oauth = nullptr);
 
-  // target: path under /api/v1 plus query string. authorization: the Authorization header.
+  // target: path under /api/v1 plus query string. /auth/login and /auth/logout are public; every
+  // other route goes through Auth::check.
   ApiResponse handle(std::string_view method, std::string_view target, std::string_view body,
-                     std::string_view authorization = "");
+                     const Caller& caller = {});
 
-  // Whether `authorization` (an Authorization header value) passes; always true with no token.
-  bool authorized(std::string_view authorization) const;
+  // The /api/v1/ws upgrade's check (a WebSocket counts as unsafe: it must be same-origin).
+  Auth::Result authorize(const Caller& caller) const {
+    return auth_ ? auth_->check(caller, true) : Auth::Result{};
+  }
+  // The header a trusted proxy names the user in (--trust-proxy-auth), or empty.
+  std::string_view proxy_header() const { return auth_ ? auth_->proxy_header() : ""; }
 
   // /webhook/<workflow id>/<path> and /webhook-test/...: runs the matching webhookTrigger with
   // {headers, params, query, body}. `done` gets exactly one reply: maybe before this returns,
@@ -147,7 +155,7 @@ class Api {
   storage::Database& db_;
   storage::Writer& writer_;
   ExecutionQueue& queue_;
-  std::string token_;
+  Auth* auth_;
   const security::MasterKey* key_;
   security::OAuth2* oauth_;
   WebhookRouter router_;

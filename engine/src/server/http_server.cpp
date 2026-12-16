@@ -83,7 +83,20 @@ Response serve_asset(const Request& req, const Asset& a) {
   return res;
 }
 
-Response handle(const Request& req, const ServerOptions& opts) {
+// The views point into req, which must outlive the Caller.
+Caller caller(const Request& req, const tcp::socket& socket, std::string_view proxy_header) {
+  beast::error_code ec;
+  const auto peer = socket.remote_endpoint(ec);
+  return {.authorization = req[http::field::authorization],
+          .cookie = req[http::field::cookie],
+          .origin = req[http::field::origin],
+          .host = req[http::field::host],
+          .peer = ec ? "" : peer.address().to_string(),
+          .forwarded_for = req["X-Forwarded-For"],
+          .proxy_user = proxy_header.empty() ? std::string_view{} : std::string_view{req[proxy_header]}};
+}
+
+Response handle(const Request& req, const ServerOptions& opts, const tcp::socket& socket) {
   std::string_view path = req.target();
   path = path.substr(0, path.find('?'));
 
@@ -92,12 +105,14 @@ Response handle(const Request& req, const ServerOptions& opts) {
     if (!api)
       return text(req, http::status::not_found, "application/json",
                   R"({"error":{"code":"not_found","message":"no API","details":null}})");
-    auto r =
-        api->handle(req.method_string(), req.target(), req.body(), req[http::field::authorization]);
+    auto r = api->handle(req.method_string(), req.target(), req.body(),
+                         caller(req, socket, api->proxy_header()));
     auto res =
         text(req, static_cast<http::status>(r.status), "application/json", std::move(r.body));
     if (r.status == 401) res.set(http::field::www_authenticate, "Bearer");
-    if (r.status == 429 || r.status == 503) res.set(http::field::retry_after, "1");
+    if (r.status == 429 || r.status == 503)
+      res.set(http::field::retry_after, r.retry_after ? std::to_string(r.retry_after) : "1");
+    if (!r.set_cookie.empty()) res.set(http::field::set_cookie, r.set_cookie);
     return res;
   }
 
@@ -237,7 +252,7 @@ class WsSession : public std::enable_shared_from_this<WsSession> {
   bool writing_ = false, resync_ = false;
 };
 
-// Browsers cannot set headers on a WebSocket: ?token= stands in for the bearer header.
+// Scripts without header support can pass an API token as ?token= (browsers send the cookie).
 std::string ws_authorization(const Request& req) {
   std::string auth{req[http::field::authorization]};
   std::string_view t = req.target();
@@ -284,17 +299,23 @@ class Session : public std::enable_shared_from_this<Session> {
     if (opts_.api && is_webhook(path.substr(0, path.find('?')))) return on_webhook();
     if (opts_.api && opts_.telemetry && path.substr(0, path.find('?')) == "/api/v1/ws" &&
         websocket::is_upgrade(req_)) {
-      if (!opts_.api->authorized(ws_authorization(req_))) {
-        auto res = text(
-            req_, http::status::unauthorized, "application/json",
-            R"({"error":{"code":"unauthorized","message":"missing or wrong bearer token","details":null}})");
-        res.set(http::field::www_authenticate, "Bearer");
+      const auto bearer = ws_authorization(req_);
+      auto c = caller(req_, stream_.socket(), opts_.api->proxy_header());
+      c.authorization = bearer;
+      if (const auto a = opts_.api->authorize(c); a.status) {
+        auto res = text(req_, static_cast<http::status>(a.status), "application/json",
+                        nlohmann::json{{"error",
+                                        {{"code", a.status == 401 ? "unauthorized" : "forbidden"},
+                                         {"message", a.message},
+                                         {"details", nullptr}}}}
+                            .dump());
+        if (a.status == 401) res.set(http::field::www_authenticate, "Bearer");
         return send(std::make_shared<Response>(std::move(res)));
       }
       return std::make_shared<WsSession>(std::move(stream_), *opts_.telemetry)
           ->start(std::move(req_));
     }
-    send(std::make_shared<Response>(handle(req_, opts_)));
+    send(std::make_shared<Response>(handle(req_, opts_, stream_.socket())));
   }
 
   // The Api replies once, possibly from a runner thread: hop back onto this session's strand. A

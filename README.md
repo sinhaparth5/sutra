@@ -20,6 +20,8 @@ chmod +x sutra
 ./sutra serve        # editor at http://127.0.0.1:8080, data in ./sutra-data
 ```
 
+On first start, `serve` asks for an admin password. Press Enter to skip it on your own machine; without one, the API is open but only on `127.0.0.1`. If you set one, create a token with `./sutra token create` and add `-H "Authorization: Bearer $token"` to the `curl` calls below.
+
 Then, in a second terminal, add a cron workflow, activate it and look at its runs. This step needs `jq`:
 
 ```sh
@@ -41,10 +43,10 @@ The workflow fires every 10 seconds. You can also watch it in the editor under *
 **Docker:**
 
 ```sh
-docker run -p 8080:8080 -v sutra:/data ghcr.io/sinhaparth5/sutra
+docker run -p 8080:8080 -v sutra:/data -e SUTRA_ADMIN_PASSWORD=change-me-please ghcr.io/sinhaparth5/sutra
 ```
 
-The `executeCommand` node is off in the image; see [security](docs/security.md).
+The image listens on `0.0.0.0`, so it needs an admin password and won't start without one. The `executeCommand` node is off in the image; see [security](docs/security.md).
 
 **Kubernetes:**
 
@@ -52,7 +54,7 @@ The `executeCommand` node is off in the image; see [security](docs/security.md).
 kubectl apply -k deploy/k8s
 ```
 
-This creates a StatefulSet, a 1 GiB PVC at `/data`, a Service and an ingress-nginx Ingress. Set the host in `ingress.yaml`. An optional encryption key goes in `deploy/k8s/secret.example.yaml`.
+This creates a StatefulSet, a 1 GiB PVC at `/data`, a Service and an ingress-nginx Ingress. Set the host in `ingress.yaml`. Before applying, fill in `deploy/k8s/secret.example.yaml` (admin password, optional encryption key) and apply it.
 
 Keep the StatefulSet at `replicas: 1`. All state is one SQLite database with a single writer, so a second replica would either fail to mount the RWO volume or corrupt the database. See [design doc §7](docs/design/sutra.md#7-weakest-point).
 
@@ -66,13 +68,14 @@ Keep the StatefulSet at `replicas: 1`. All state is one SQLite database with a s
 | `sutra export --all` / `--workflow <id>` | Back up workflows; `--include-credentials --passphrase-file <f>` adds encrypted credentials. |
 | `sutra import <file> [--overwrite \| --skip-existing]` | Restore an export. |
 | `sutra keygen` | Print a new master key for `SUTRA_ENCRYPTION_KEY`. |
+| `sutra token create [--name n]` / `list` / `revoke <id>` | API tokens for scripts: `Authorization: Bearer <token>`. |
 | `sutra node-types` | Every node type's ports and parameter schema, as JSON. |
 
 `sutra --help` lists every option. Environment variables:
 
 | Variable | Default | Effect |
 |---|---|---|
-| `SUTRA_API_TOKEN` | unset | Require `Authorization: Bearer <token>` on the API and WebSocket. |
+| `SUTRA_ADMIN_PASSWORD` | unset | Sets or changes the admin password for the editor login. On a TTY with no password stored, `serve` asks instead. Without one, `serve` only binds loopback. |
 | `SUTRA_ENCRYPTION_KEY` | `<data>/encryption.key` | Master key for the credential vault. Back it up. |
 | `SUTRA_DISABLE_EXECUTE_COMMAND` | unset (`1` in Docker) | Turn off the `executeCommand` node. |
 | `SUTRA_EXPR_ENV_ALLOWLIST` | empty | Variables that expressions can read through `$env`. |

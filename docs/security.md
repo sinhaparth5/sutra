@@ -1,17 +1,26 @@
 # Security model
 
-sutra is a single-user, self-hosted engine. It trusts whoever can reach its API: anyone who can edit a workflow can make the server send HTTP requests and, unless turned off, run programs. Put it behind a reverse proxy with authentication before exposing it.
+sutra is a single-user, self-hosted engine. Anyone who can edit a workflow can make the server send HTTP requests and, unless turned off, run programs. So once it listens beyond loopback, the API needs a login.
 
 ## Who can reach what
 
 | Surface | Default | Protection |
 |---|---|---|
-| `/api/v1/*`, `/api/v1/ws` | open | Set `SUTRA_API_TOKEN`; every request then needs `Authorization: Bearer <token>` (WebSocket from a browser: `?token=<token>`). |
+| `/api/v1/*`, `/api/v1/ws` | login, once an admin password is set | A session cookie from the login page, or `Authorization: Bearer <token>` from `sutra token create`. See [Login](#login). |
 | `/webhook/*`, `/webhook-test/*` | open | Public by design. Per trigger: `headerAuth` (shared header) or `hmac` (HMAC-SHA256 of the body); see [workflow-format.md](workflow-format.md#webhooktrigger-parameters). |
 | `/healthz`, `/readyz`, `/metrics` | open | No secrets; block `/metrics` at the proxy if you mind. |
-| Editor UI (`/`) | open | Static files; the data it shows comes from the API above. |
+| Editor UI (`/`, `/login`) | open | Static files; the data it shows comes from the API above. |
+| `/oauth2/callback` | open | The single-use random `state` is the proof. |
 
-`sutra serve` binds `127.0.0.1` unless given `--host`. The Docker image binds `0.0.0.0`; publish its port only behind the proxy.
+## Login
+
+- **Admin password.** `SUTRA_ADMIN_PASSWORD` sets it at start; on a TTY with none stored, `serve` asks. Setting a different value later replaces the stored password and logs out every session, which is also how to reset a forgotten one. Only an argon2id hash is stored (19 MiB, 2 passes).
+- **Loopback only without it.** With no password, `serve` binds `127.0.0.1` with the API open and warns. Asked to bind anything else (`--host 0.0.0.0`, the Docker image), it exits with an error.
+- **Sessions.** `POST /api/v1/auth/login` sets `sutra_session`, an `HttpOnly; SameSite=Strict` cookie, plus `Secure` when the page is served over https. Sessions last 7 days from last use. Logging out, or changing the password, ends them at once. Only a SHA-256 of the session id is stored.
+- **API tokens.** `sutra token create --name ci` prints a token once; send it as `Authorization: Bearer <token>`. `sutra token list` and `sutra token revoke <id>` work on the data directory directly, so a revoke takes effect on the server's next request. Only a SHA-256 of each token is stored.
+- **CSRF.** A POST, PUT, PATCH or DELETE authenticated by cookie, and every WebSocket upgrade authenticated by cookie, must carry an `Origin` that matches `Host`. If your proxy rewrites `Host`, keep the original (nginx: `proxy_set_header Host $host`).
+- **Brute force.** Logins are rate limited per client IP. After 5 failures within 15 minutes, further attempts are refused for 1 minute without checking the password. The wait doubles with each further failure, up to about an hour. The count is in memory, per process.
+- **Reverse-proxy auth.** Behind an auth proxy (oauth2-proxy, Authelia and the like), `serve --trust-proxy-auth X-Forwarded-User --trusted-proxy 10.0.0.0/8` accepts any request from those addresses that carries the header, without a login. Headers from other addresses are ignored. From a trusted proxy, `X-Forwarded-For`'s last hop is used as the client IP for rate limiting. No admin password is needed in this mode.
 
 ## Credential vault
 

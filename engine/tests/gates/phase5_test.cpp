@@ -63,7 +63,7 @@ struct Server {
   sutra::WorkerPool pool{10};
   sutra::Executor executor{pool, sutra::builtin_registry(), &writer};
   sutra::ExecutionQueue queue{executor, &writer, {.capacity = 1024, .runners = 10}};
-  sutra::server::Api api{db, writer, queue, "", &key, &oauth};
+  sutra::server::Api api{db, writer, queue, nullptr, &key, &oauth};
   Server() {
     executor.credentials = [this](const std::string& id, std::string_view rejected) {
       return oauth.credential(id, rejected);

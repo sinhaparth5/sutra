@@ -5,15 +5,48 @@ info:
   description: |
     Management API served by `sutra serve` under `/api/v1`. JSON in and out; request bodies are
     limited to 16 MB (413). Every error is `{"error": {"code", "message", "details"}}`.
-    When `SUTRA_API_TOKEN` is set, every request needs `Authorization: Bearer <token>` (401).
+    Once an admin password is set (`SUTRA_ADMIN_PASSWORD`, see docs/security.md), every route
+    but `/auth/*` needs the `sutra_session` cookie from `POST /auth/login`, or
+    `Authorization: Bearer <token>` from `sutra token create` (401). Cookie-authenticated
+    POST/PUT/PATCH/DELETE must carry the page's own `Origin` (403).
     UI types: `pnpm -C ui gen:api` regenerates `ui/src/lib/api.gen.ts` from this file.
 servers:
   - url: /api/v1
 security:
   - bearer: []
+  - session: []
   - {}
 
 paths:
+  /auth/login:
+    post:
+      summary: Exchange the admin password for a session cookie (rate limited per IP)
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string }
+      responses:
+        "204":
+          description: Logged in (Set-Cookie sutra_session; HttpOnly; SameSite=Strict), or auth is off
+        "401": { $ref: "#/components/responses/AuthError" }
+        "403": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/AuthError" }
+
+  /auth/logout:
+    post:
+      summary: End the cookie's session
+      operationId: logout
+      security: []
+      responses:
+        "204": { description: Logged out (Set-Cookie clears sutra_session) }
+
   /node-types:
     get:
       summary: Node type catalog with each type's parameter JSON Schema
@@ -595,6 +628,7 @@ paths:
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
+    session: { type: apiKey, in: cookie, name: sutra_session }
 
   parameters:
     id: { name: id, in: path, required: true, schema: { type: string } }
@@ -614,6 +648,9 @@ components:
             properties: { definition: { $ref: "#/components/schemas/Definition" } }
 
   responses:
+    AuthError:
+      description: "`unauthorized` (wrong password), `forbidden` (cross-origin) or `rate_limited` (see Retry-After)"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     BadRequest:
       description: "`invalid_json`, `bad_request` or `invalid_workflow` (details: diagnostics or `{path}`)"
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -638,7 +675,7 @@ components:
           properties:
             code:
               type: string
-              enum: [invalid_json, bad_request, invalid_workflow, unauthorized, not_found,
+              enum: [invalid_json, bad_request, invalid_workflow, unauthorized, forbidden, rate_limited, not_found,
                      version_conflict, running, not_running, payload_too_large, busy, queue_full, internal]
             message: { type: string }
             details: {}

@@ -74,7 +74,7 @@ struct Vault {
   sutra::WorkerPool pool{2};
   sutra::Executor executor{pool, sutra::builtin_registry(), &writer};
   sutra::ExecutionQueue queue{executor, &writer, {}};
-  sutra::server::Api api{db, writer, queue, "", &key};
+  sutra::server::Api api{db, writer, queue, nullptr, &key};
   std::string seen;  // every response body, to scan for secrets
 
   Vault() {

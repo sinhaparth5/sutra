@@ -1,6 +1,6 @@
 # Live telemetry: `GET /api/v1/ws`
 
-A WebSocket that streams execution progress, so the editor never polls. With `SUTRA_API_TOKEN` set, send `Authorization: Bearer <token>` or, from a browser, `?token=<token>`.
+A WebSocket that streams execution progress, so the editor never polls. With auth on, the browser's session cookie authenticates it (the upgrade must carry the page's own `Origin`); scripts send `Authorization: Bearer <token>` or `?token=<token>`.
 
 ## Client → server
 

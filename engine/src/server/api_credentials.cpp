@@ -177,7 +177,7 @@ ApiResponse Api::delete_credential(const Req& rq) {
     s.step();
     return s.int64(0) ? 0u : 404u;
   });
-  return {204, ""};
+  return no_content();
 }
 
 // Decrypts the credential and checks its secret fields are filled in.

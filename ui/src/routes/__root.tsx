@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { HeadContent, Outlet, createRootRouteWithContext } from '@tanstack/react-router'
+import { HeadContent, Outlet, createRootRouteWithContext, useRouterState } from '@tanstack/react-router'
 import { lazy, Suspense, useState } from 'react'
 
 import { AppSidebar } from '@/components/app-sidebar'
@@ -33,6 +33,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootLayout() {
   const [searchOpen, setSearchOpen] = useState(false)
+  const bare = useRouterState({ select: (s) => s.location.pathname === '/login' })
+  if (bare)
+    return (
+      <>
+        <HeadContent />
+        <Outlet />
+      </>
+    )
   return (
     <TooltipProvider>
       <HeadContent />

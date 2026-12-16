@@ -159,7 +159,7 @@ ApiResponse Api::delete_workflow(const Req& rq) {
   scheduler_.set(rq.seg[1], {});
   router_.set(false, rq.seg[1], nullptr);
   router_.set(true, rq.seg[1], nullptr);
-  return {204, ""};
+  return no_content();
 }
 
 ApiResponse Api::toggle_workflow(const Req& rq) {
@@ -232,7 +232,7 @@ ApiResponse Api::delete_pin(const Req& rq) {
         .run();
     return 0u;
   });
-  return {204, ""};
+  return no_content();
 }
 
 ApiResponse Api::list_schedules(const Req& rq) {

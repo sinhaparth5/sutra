@@ -181,12 +181,12 @@ namespace {
 constexpr std::string_view kPrefix = "/api/v1";
 }  // namespace
 
-Api::Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, std::string token,
+Api::Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, Auth* auth,
          const security::MasterKey* key, security::OAuth2* oauth)
     : db_(db),
       writer_(writer),
       queue_(queue),
-      token_(std::move(token)),
+      auth_(auth),
       key_(key),
       oauth_(oauth),
       scheduler_([this](const std::string& w, const std::string& t) { fire_cron(w, t); }) {}
@@ -241,20 +241,40 @@ void Api::fire_cron(const std::string& workflow_id, const std::string& trigger_i
   }
 }
 
-bool Api::authorized(std::string_view authorization) const {
-  return token_.empty() || same(authorization, "Bearer " + token_);
-}
-
 ApiResponse Api::handle(std::string_view method, std::string_view target, std::string_view body,
-                        std::string_view authorization) {
+                        const Caller& caller) {
   const auto q = target.find('?');
   const auto path = target.substr(0, q);
   const auto query = q == target.npos ? std::string_view{} : target.substr(q + 1);
+  const auto denied = [](const Auth::Result& a) {
+    static constexpr std::string_view codes[] = {"unauthorized", "forbidden", "rate_limited"};
+    auto r = reply({{"error",
+                     {{"code", codes[a.status == 401 ? 0 : a.status == 403 ? 1 : 2]},
+                      {"message", a.message},
+                      {"details", nullptr}}}},
+                   a.status);
+    r.retry_after = a.retry_after;
+    return r;
+  };
   try {
-    if (!authorized(authorization))
-      throw HttpError{401, "unauthorized", "missing or wrong bearer token"};
+    if (method == "POST" && (path == "/api/v1/auth/login" || path == "/api/v1/auth/logout")) {
+      if (!auth_ || !auth_->enabled()) return {204, "", "", 0};
+      const auto a = path.ends_with("/login")
+                         ? auth_->login(caller, parse_body(body).value("password", ""))
+                         : auth_->logout(caller);
+      if (a.status) return denied(a);
+      return {204, "", a.set_cookie, 0};
+    }
+    std::string set_cookie;
+    if (auth_) {
+      auto a = auth_->check(caller, method != "GET" && method != "HEAD");
+      if (a.status) return denied(a);
+      set_cookie = std::move(a.set_cookie);
+    }
     if (!path.starts_with(kPrefix)) throw not_found("route");
-    return route(method, path.substr(kPrefix.size()), query, body);
+    auto r = route(method, path.substr(kPrefix.size()), query, body);
+    r.set_cookie = std::move(set_cookie);
+    return r;
   } catch (const HttpError& e) {
     return reply({{"error", {{"code", e.code}, {"message", e.what()}, {"details", e.details}}}},
                  e.status);
@@ -306,7 +326,7 @@ std::span<const Api::Route> Api::routes() {
 }
 
 std::vector<std::string> Api::route_list() {
-  std::vector<std::string> out;
+  std::vector<std::string> out{"POST /auth/login", "POST /auth/logout"};  // handled in handle()
   for (const auto& r : routes()) out.push_back(std::string{r.method} + " " + std::string{r.path});
   return out;
 }

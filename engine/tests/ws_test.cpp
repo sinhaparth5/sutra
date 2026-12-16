@@ -43,13 +43,23 @@ struct Daemon {
   sutra::Executor executor{pool, sutra::builtin_registry(), &writer,
                            [this](const sutra::Event& e) { telemetry.publish(e); }};
   sutra::ExecutionQueue queue{executor, &writer, {}};
-  sutra::server::Api api;
+  sutra::server::Auth auth{db, writer};
+  sutra::server::Api api{db, writer, queue, &auth};
+  std::string token;  // with a password: an API token
   std::stop_source stop;
   sutra::server::ServerOptions opts;
   std::uint16_t port = 0;
   std::jthread server;
 
-  explicit Daemon(std::string token = "") : api{db, writer, queue, std::move(token)} {
+  explicit Daemon(bool locked = false) {
+    if (locked) {
+      auth.set_password("correct horse");
+      token = writer
+                  .submit([](sutra::storage::Connection& c) {
+                    return sutra::server::Auth::create_token(c, "test").second;
+                  })
+                  .get();
+    }
     opts.port = 0;
     opts.threads = 2;
     opts.api = &api;
@@ -199,10 +209,10 @@ TEST_CASE("ws: a stalled client drops frames, never blocks the publisher", "[api
   CHECK(frames < kEvents);
 }
 
-TEST_CASE("ws: the API token guards the socket, also as ?token=", "[api][ws]") {
-  Daemon d{"s3cret"};
+TEST_CASE("ws: auth guards the socket; an API token also works as ?token=", "[api][ws]") {
+  Daemon d{true};
   CHECK_THROWS(Client{d.port});
   CHECK_THROWS(Client{d.port, "/api/v1/ws?token=wrong"});
-  Client ok{d.port, "/api/v1/ws?x=1&token=s3cret"};
+  Client ok{d.port, "/api/v1/ws?x=1&token=" + d.token};
   CHECK(ok.next()["type"] == "HEARTBEAT");
 }

@@ -2,7 +2,6 @@ import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 
 import {
-  apiToken,
   type Execution,
   type ExecutionDetail,
   type ExecutionFilter,
@@ -216,11 +215,8 @@ export function startTelemetry(qc: QueryClient) {
   }
 
   const connect = () => {
-    const token = apiToken()
     const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-    ws = new WebSocket(
-      `${proto}://${location.host}/api/v1/ws${token ? `?token=${encodeURIComponent(token)}` : ''}`,
-    )
+    ws = new WebSocket(`${proto}://${location.host}/api/v1/ws`) // the session cookie authenticates it
     ws.onopen = () => {
       ws?.send(JSON.stringify({ type: 'subscribe', workflowId: '*' }))
       attempt = 0

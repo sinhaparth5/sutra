@@ -1,5 +1,5 @@
 import { Link, useRouterState } from '@tanstack/react-router'
-import { CircleHelp, Search } from 'lucide-react'
+import { CircleHelp, LogOut, Search } from 'lucide-react'
 
 import {
   Sidebar,
@@ -12,6 +12,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar'
+import { api } from '@/lib/api'
 import { isActive, nav } from '@/lib/nav'
 
 export function AppSidebar({ onSearch }: { onSearch: () => void }) {
@@ -72,6 +73,12 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
                 <CircleHelp />
                 <span>Help and docs</span>
               </a>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton onClick={() => void api.logout().finally(() => location.assign('/login'))}>
+              <LogOut />
+              <span>Log out</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
