@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/command'
 import type { NodeType } from '@/lib/api'
 import { DRAG_TYPE, groupOf, groups, labelOf } from '@/lib/graph'
-import { nodeIcon } from '@/lib/node-icons'
+import { NodeIcon } from '@/components/node-icon'
 
 /** Docked panel rather than a modal sheet, so items can be dragged onto the canvas behind it. */
 export function NodePalette({
@@ -41,7 +41,6 @@ export function NodePalette({
               items.length > 0 && (
                 <CommandGroup key={g} heading={g}>
                   {items.map((t) => {
-                    const Icon = nodeIcon(t.type)
                     return (
                       <CommandItem
                         key={t.type}
@@ -54,7 +53,7 @@ export function NodePalette({
                         }}
                         className="cursor-grab"
                       >
-                        <Icon />
+                        <NodeIcon type={t.type} icon={t.icon} className="size-4" />
                         {labelOf(t.type)}
                         <span className="ml-auto font-mono text-[10px] text-muted-foreground">{t.type}</span>
                       </CommandItem>

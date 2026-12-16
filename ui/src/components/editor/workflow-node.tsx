@@ -10,7 +10,7 @@ import {
   type NodeProps,
 } from '@xyflow/react'
 import { Pin } from 'lucide-react'
-import { createElement, memo, useContext, useEffect, useRef } from 'react'
+import { memo, useContext, useEffect, useRef } from 'react'
 
 import {
   inputsOf,
@@ -21,7 +21,7 @@ import {
   type FlowEdge,
   type FlowNode,
 } from '@/lib/graph'
-import { nodeIcon } from '@/lib/node-icons'
+import { NodeIcon } from '@/components/node-icon'
 import { cn } from '@/lib/utils'
 
 const ring: Record<string, string> = {
@@ -79,7 +79,7 @@ export const WorkflowNode = memo(function WorkflowNode({ id, data, selected }: N
             type?.trigger ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground',
           )}
         >
-          {createElement(nodeIcon(def.type), { className: 'size-4' })}
+          <NodeIcon type={def.type} icon={type?.icon} className="size-5" />
         </span>
         <div className="min-w-0 flex-1">
           <div className={cn('truncate text-sm font-medium', def.disabled && 'line-through')}>{def.name}</div>

@@ -2,13 +2,12 @@ import { createFileRoute } from '@tanstack/react-router'
 import { Search } from 'lucide-react'
 import { useState } from 'react'
 
+import { NodeIcon } from '@/components/node-icon'
 import { Page } from '@/components/page'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { svgSrc } from '@/lib/credentials'
 import { labelOf } from '@/lib/graph'
-import { nodeIcon } from '@/lib/node-icons'
 import { nodeTypesQuery, useNodeTypes } from '@/lib/queries'
 
 export const Route = createFileRoute('/integrations')({
@@ -48,16 +47,11 @@ function IntegrationsPage() {
         </TableHeader>
         <TableBody>
           {rows.map((t) => {
-            const Icon = nodeIcon(t.type)
             return (
               <TableRow key={t.type}>
                 <TableCell>
                   <div className="flex items-center gap-2">
-                    {t.icon?.startsWith('<svg') ? (
-                      <img src={svgSrc(t.icon)} alt="" className="size-5" />
-                    ) : (
-                      <Icon className="size-5 text-muted-foreground" />
-                    )}
+                    <NodeIcon type={t.type} icon={t.icon} className="size-5 text-muted-foreground" />
                     <div>
                       <div className="font-medium">{t.displayName ?? labelOf(t.type)}</div>
                       <div className="font-mono text-xs text-muted-foreground">{t.type}</div>
