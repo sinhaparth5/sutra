@@ -170,3 +170,12 @@ jobs:
           path: bin
       - run: chmod +x bin/sutra && bin/sutra --version
       - run: bin/sutra run examples/hello.json --data /tmp/sutra-data --output json
+
+  k8s:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          kubectl kustomize deploy/k8s | ./kubeconform -strict -summary
+          ./kubeconform -strict -summary deploy/k8s/secret.example.yaml

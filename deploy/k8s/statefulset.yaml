@@ -1,0 +1,51 @@
+# replicas: 1 on purpose: SQLite allows one writer (design doc §7). Do not scale up.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: sutra
+spec:
+  replicas: 1
+  serviceName: sutra
+  selector:
+    matchLabels: {app: sutra}
+  template:
+    metadata:
+      labels: {app: sutra}
+    spec:
+      # sutra serve drains running executions for 30 s on SIGTERM; 10 s headroom.
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: sutra
+          image: ghcr.io/sinhaparth5/sutra:latest
+          ports:
+            - {name: http, containerPort: 8080}
+          env:
+            - name: SUTRA_ENCRYPTION_KEY  # unset: sutra keeps a generated key in /data/encryption.key
+              valueFrom:
+                secretKeyRef: {name: sutra, key: SUTRA_ENCRYPTION_KEY, optional: true}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+          resources:
+            requests: {memory: 64Mi, cpu: 100m}
+            limits: {memory: 256Mi}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 1Gi}

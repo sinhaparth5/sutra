@@ -1,0 +1,19 @@
+# ingress-nginx; the long timeouts keep the editor's /api/v1/ws WebSocket open.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sutra
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: 16m
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: sutra.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: sutra, port: {name: http}}

@@ -17,3 +17,11 @@ ctest --preset dev
 ```
 
 Engine-only loop: `cmake --preset dev -DSUTRA_SKIP_UI=ON`. UI dev server: `pnpm -C ui dev` (proxies `/api` and `/webhook*` to :8080).
+
+## Deploy
+
+Docker: `docker run -p 8080:8080 -v sutra:/data ghcr.io/sinhaparth5/sutra`.
+
+Kubernetes: `kubectl apply -k deploy/k8s` (StatefulSet, 1 Gi PVC at `/data`, Service, ingress-nginx Ingress; set the host in `ingress.yaml`). Optional encryption key: `deploy/k8s/secret.example.yaml`.
+
+The StatefulSet is `replicas: 1` and must stay that way: all state lives in one SQLite database with a single writer, and a second replica would either fail to mount the RWO volume or corrupt the database. See the scaling ceiling in [design doc §7](docs/design/sutra.md#7-weakest-point).
