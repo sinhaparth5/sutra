@@ -165,11 +165,62 @@ ApiResponse Api::test_credential(const Req& rq) {
   } catch (const std::runtime_error&) {
     throw not_found("credential");
   }
+  if (c["type"] == "oauth2" && oauth_) {  // fetch or refresh a token if one is due
+    try {
+      oauth_->credential(rq.seg[1]);
+      return reply({{"ok", true}, {"message", "access token valid"}});
+    } catch (const std::exception& e) {
+      return reply({{"ok", false}, {"message", e.what()}});
+    }
+  }
   auto missing = json::array();
   for (const auto& f : type_of(c["type"]).fields)
     if (f.secret && c["data"].value(std::string{f.name}, "").empty()) missing.push_back(f.name);
   if (!missing.empty()) return reply({{"ok", false}, {"message", "missing " + missing.dump()}});
   return reply({{"ok", true}, {"message", "decrypted, all secret fields set"}});
+}
+
+// ?credentialId&redirectUri -> {url}. The UI passes <its origin>/oauth2/callback as redirectUri;
+// it must also be registered with the provider.
+ApiResponse Api::oauth2_auth_url(const Req& rq) {
+  vault_key();
+  if (!oauth_) throw HttpError{503, "vault_unavailable", "no OAuth2 coordinator"};
+  const auto id = param(rq.query, "credentialId"), redirect = param(rq.query, "redirectUri");
+  if (id.empty() || redirect.empty())
+    throw HttpError{400, "bad_request", "credentialId and redirectUri are required"};
+  try {
+    return reply({{"url", oauth_->auth_url(id, redirect)}});
+  } catch (const std::invalid_argument& e) {
+    throw HttpError{400, "bad_request", e.what()};
+  } catch (const security::DecryptError&) {
+    throw;
+  } catch (const std::runtime_error&) {
+    throw not_found("credential");
+  }
+}
+
+WebhookReply Api::oauth2_callback(std::string_view query) {
+  const auto page = [](unsigned status, const std::string& msg) {
+    std::string esc;
+    for (const char c : msg)
+      esc += c == '<' ? "&lt;" : c == '>' ? "&gt;" : c == '&' ? "&amp;" : std::string(1, c);
+    return WebhookReply{.status = status,
+                        .content_type = "text/html; charset=utf-8",
+                        .headers = {{"Cache-Control", "no-store"}},
+                        .body = "<!doctype html><title>sutra</title><p>" + esc + "</p>"};
+  };
+  if (!oauth_) return page(503, "The credential vault is not available.");
+  if (const auto err = param(query, "error"); !err.empty())
+    return page(400, "The provider refused: " + err + " " + param(query, "error_description"));
+  try {
+    const auto name = oauth_->callback(param(query, "state"), param(query, "code"));
+    return page(200, "Connected \"" + name + "\". You can close this window.");
+  } catch (const std::invalid_argument& e) {
+    return page(400, e.what());
+  } catch (const std::exception& e) {
+    log::warn("oauth2 callback: {}", e.what());
+    return page(502, e.what());
+  }
 }
 
 }  // namespace sutra::server

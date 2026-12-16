@@ -76,7 +76,7 @@ struct Vault {
   std::string seen;  // every response body, to scan for secrets
 
   Vault() {
-    executor.credentials = [this](const std::string& id) {
+    executor.credentials = [this](const std::string& id, std::string_view) {
       auto r = db.read();
       return sutra::security::load_credential(*r, key, id);
     };

@@ -27,7 +27,7 @@
 #include "core/queue.hpp"
 #include "core/validate.hpp"
 #include "security/master_key.hpp"
-#include "security/vault.hpp"
+#include "security/oauth2.hpp"
 #include "server/api.hpp"
 #include "server/http_server.hpp"
 #include "server/telemetry.hpp"
@@ -135,14 +135,14 @@ int serve(std::span<char*> args) {
     sutra::server::Telemetry telemetry;
     sutra::Executor executor{pool, sutra::builtin_registry(), &writer,
                              [&](const sutra::Event& e) { telemetry.publish(e); }};
-    executor.credentials = [&db, &key](const std::string& id) {
-      auto r = db.read();
-      return sutra::security::load_credential(*r, *key, id);
+    sutra::security::OAuth2 oauth{db, writer, *key};
+    executor.credentials = [&oauth](const std::string& id, std::string_view rejected) {
+      return oauth.credential(id, rejected);
     };
     sutra::ExecutionQueue queue{executor, &writer, {}};
     const char* token = std::getenv("SUTRA_API_TOKEN");
     std::optional<sutra::server::Api> api;
-    api.emplace(db, writer, queue, token ? token : "", key.get());
+    api.emplace(db, writer, queue, token ? token : "", key.get(), &oauth);
     if (const auto n = api->recover())
       sutra::log::warn("{} execution(s) interrupted by the last shutdown", n);
     api->load_triggers();

@@ -96,7 +96,7 @@ class Executor {
 
   Backoff backoff;  // retryOnFail delays
   // NodeContext::credential for every node; serve sets it to the vault.
-  std::function<nlohmann::json(const std::string& id)> credentials;
+  CredentialFn credentials;
 
  private:
   WorkerPool& pool_;

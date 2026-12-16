@@ -33,6 +33,9 @@ struct ExecutionInfo {
   std::string workflow_name;  // the executor fills it from the workflow when empty
 };
 
+using CredentialFn =
+    std::function<nlohmann::json(const std::string& id, std::string_view rejected)>;
+
 struct NodeContext {
   const Node& node;
   std::vector<Items> inputs;  // by input index
@@ -47,7 +50,8 @@ struct NodeContext {
   std::function<bool(const nlohmann::json&)> respond;
   // Decrypted credential {id, name, type, data}; throws when missing or undecryptable. Empty
   // without a vault (sutra run). Never put what it returns into items: they are stored.
-  std::function<nlohmann::json(const std::string& id)> credential;
+  // `rejected`: an OAuth2 access token the service just answered 401 to, forcing one refresh.
+  CredentialFn credential;
 };
 
 struct NodeRunner {

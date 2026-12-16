@@ -182,12 +182,13 @@ constexpr std::string_view kPrefix = "/api/v1";
 }  // namespace
 
 Api::Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, std::string token,
-         const security::MasterKey* key)
+         const security::MasterKey* key, security::OAuth2* oauth)
     : db_(db),
       writer_(writer),
       queue_(queue),
       token_(std::move(token)),
       key_(key),
+      oauth_(oauth),
       scheduler_([this](const std::string& w, const std::string& t) { fire_cron(w, t); }) {}
 
 void Api::load_triggers() {
@@ -298,6 +299,7 @@ std::span<const Api::Route> Api::routes() {
       {"PUT", "/credentials/{id}", &Api::update_credential},
       {"DELETE", "/credentials/{id}", &Api::delete_credential},
       {"POST", "/credentials/{id}/test", &Api::test_credential},
+      {"GET", "/oauth2/auth-url", &Api::oauth2_auth_url},
   };
   return table;
 }

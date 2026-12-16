@@ -322,19 +322,21 @@ json result(const json& p, const Response& r) {
 }
 
 // auth {type: credential, credential: id} -> the plain auth (or header) it stands for, in place.
-// The secret lives only in this resolved copy of the parameters, never in items.
-void apply_credential(json& p, NodeContext& ctx) {
+// The secret lives only in this resolved copy of the parameters, never in items. Returns the
+// access token of an oauth2 credential ("" for other types), so a 401 can reject it.
+std::string apply_credential(json& p, NodeContext& ctx, std::string_view rejected) {
   auto& auth = p["auth"];
   if (!ctx.credential)
     throw std::runtime_error("credentials need the vault: run under sutra serve");
-  const auto c = ctx.credential(auth.value("credential", ""));
+  const auto c = ctx.credential(auth.value("credential", ""), rejected);
   const auto& d = c["data"];
   const auto field = [&](const char* k) { return d.value(k, ""); };
   const auto type = c["type"].get<std::string>();
   if (type == "bearerToken" || type == "githubToken") {
     auth = {{"type", "bearer"}, {"token", field("token")}};
-  } else if (type == "oauth2") {  // ponytail: no refresh until #57
+  } else if (type == "oauth2") {  // ctx.credential refreshed it if it was about to expire
     auth = {{"type", "bearer"}, {"token", field("accessToken")}};
+    return field("accessToken");
   } else if (type == "httpBasic") {
     auth = {{"type", "basic"}, {"user", field("user")}, {"password", field("password")}};
   } else if (type == "httpHeader") {
@@ -343,11 +345,16 @@ void apply_credential(json& p, NodeContext& ctx) {
   } else {
     throw std::runtime_error("credential type " + type + " cannot authenticate an HTTP request");
   }
+  return "";
 }
 
 }  // namespace
 
 void set_http_ca_file(std::string path) { g_ca_file = std::move(path); }
+
+json http_fetch(const json& params, std::stop_token stop) {
+  return result(params, call(params, stop));
+}
 
 Outputs http_request(NodeContext& ctx, std::stop_token stop) {
   Outputs out{{"main", {}}};
@@ -356,9 +363,17 @@ Outputs http_request(NodeContext& ctx, std::stop_token stop) {
   expr::Resolver r{ctx, stop};
   const auto run = [&](const Item& item, std::size_t i) {
     json p = r.resolve(ctx.parameters, item, i);
-    if (p.contains("auth") && p["auth"].value("type", "") == "credential") apply_credential(p, ctx);
+    const json auth = p.value("auth", json::object());
+    std::string token;
+    if (auth.value("type", "") == "credential") token = apply_credential(p, ctx, "");
+    Response res = call(p, stop);
+    if (!token.empty() && res.code == CURLE_OK && res.status == 401) {
+      p["auth"] = auth;  // revoked or expired early: one forced refresh, one retry
+      apply_credential(p, ctx, token);
+      res = call(p, stop);
+    }
     Item o;
-    o.json = result(p, call(p, stop));
+    o.json = result(p, res);
     o.paired = PairedItem{.item = static_cast<int>(i), .input = 0};
     out["main"].push_back(std::move(o));
   };

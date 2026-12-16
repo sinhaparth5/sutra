@@ -33,6 +33,9 @@ Outputs merge(NodeContext& ctx);
 // 5xx up to maxTries (default 1) with full-jitter backoff, honouring Retry-After; POST/PATCH only
 // with retryNonIdempotent. Returns promptly once `stop` fires. Parameters: docs/workflow-format.md.
 Outputs http_request(NodeContext& ctx, std::stop_token stop);
+// One request from httpRequest-style parameters (retries included) -> its result; throws on
+// transport errors and HTTP >= 400. The OAuth2 token calls use it.
+nlohmann::json http_fetch(const nlohmann::json& params, std::stop_token stop = {});
 void set_http_ca_file(std::string path);  // overrides the system CA bundle; call before any run
 // One process per input item (argv, no shell unless parameters.shell) in its own process group,
 // stdout/stderr captured up to maxOutputBytes each. On `stop`: SIGTERM to the group, SIGKILL

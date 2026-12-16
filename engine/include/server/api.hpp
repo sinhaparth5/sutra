@@ -15,6 +15,7 @@
 #include "scheduler/scheduler.hpp"
 #include "scheduler/webhooks.hpp"
 #include "security/master_key.hpp"
+#include "security/oauth2.hpp"
 #include "storage/db.hpp"
 #include "storage/writer.hpp"
 
@@ -40,9 +41,9 @@ using WebhookDone = std::function<void(WebhookReply)>;
 class Api {
  public:
   // An empty token turns auth off; serve passes $SUTRA_API_TOKEN. Without a key the /credentials
-  // routes answer 503.
+  // routes answer 503, without oauth the /oauth2 ones.
   Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, std::string token = "",
-      const security::MasterKey* key = nullptr);
+      const security::MasterKey* key = nullptr, security::OAuth2* oauth = nullptr);
 
   // target: path under /api/v1 plus query string. authorization: the Authorization header.
   ApiResponse handle(std::string_view method, std::string_view target, std::string_view body,
@@ -57,6 +58,10 @@ class Api {
   // names to values.
   void webhook(std::string_view method, std::string_view target, const nlohmann::json& headers,
                std::string_view body, WebhookDone done);
+
+  // GET /oauth2/callback?state&code (outside /api/v1, no token: the random single-use state is
+  // the proof): the provider's redirect after consent. Answers a small HTML page.
+  WebhookReply oauth2_callback(std::string_view query);
 
   // Boot: registers the scheduleTriggers (honouring missedRuns since each workflow's last cron
   // run) and webhookTriggers of every active workflow.
@@ -97,6 +102,7 @@ class Api {
   ApiResponse test_credential(const Req& rq);
   ApiResponse update_credential(const Req& rq);
   const security::MasterKey& vault_key() const;  // 503 without one
+  ApiResponse oauth2_auth_url(const Req& rq);
   ApiResponse check_workflow(const Req& rq);
   ApiResponse create_workflow(const Req& rq);
   ApiResponse delete_execution(const Req& rq);
@@ -139,6 +145,7 @@ class Api {
   ExecutionQueue& queue_;
   std::string token_;
   const security::MasterKey* key_;
+  security::OAuth2* oauth_;
   WebhookRouter router_;
   Scheduler scheduler_;  // last: its thread calls fire_cron, so it stops first
 };

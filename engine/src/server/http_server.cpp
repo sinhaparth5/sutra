@@ -101,6 +101,11 @@ Response handle(const Request& req, const ServerOptions& opts) {
 
   if (req.method() != http::verb::get && req.method() != http::verb::head)
     return text(req, http::status::method_not_allowed, "text/plain", "method not allowed");
+  if (path == "/oauth2/callback" && opts.api) {
+    // ponytail: the token exchange blocks this io thread, like the API handlers.
+    auto r = opts.api->oauth2_callback(req.target().substr(req.target().find('?') + 1));
+    return text(req, static_cast<http::status>(r.status), r.content_type, std::move(r.body));
+  }
   if (path == "/healthz") return text(req, http::status::ok, "text/plain", "ok");
   if (path == "/readyz") {
     // ponytail: queue only; add writer saturation (design doc §Failure modes) when it is exposed.

@@ -526,7 +526,9 @@ paths:
   /credentials/{id}/test:
     parameters: [{ $ref: "#/components/parameters/id" }]
     post:
-      summary: Check the credential decrypts and its secret fields are set
+      summary: >
+        Check the credential decrypts and its secret fields are set; for oauth2, fetch or refresh
+        a token if one is due
       operationId: testCredential
       responses:
         "200":
@@ -538,6 +540,34 @@ paths:
                 required: [ok, message]
                 properties: { ok: { type: boolean }, message: { type: string } }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /oauth2/auth-url:
+    get:
+      summary: >
+        Start the authorization-code flow (PKCE S256) of an oauth2 credential. The returned URL
+        carries a random state, single-use and valid 10 minutes, bound to the credential. The
+        provider redirects to redirectUri, which serves GET /oauth2/callback (outside /api/v1, no
+        token) and stores the tokens.
+      operationId: oauth2AuthUrl
+      parameters:
+        - { name: credentialId, in: query, required: true, schema: { type: string } }
+        - name: redirectUri
+          in: query
+          required: true
+          description: "<sutra origin>/oauth2/callback, as registered with the provider"
+          schema: { type: string }
+      responses:
+        "200":
+          description: Where to send the browser
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url]
+                properties: { url: { type: string } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/VaultUnavailable" }
 
 components:
   securitySchemes:
@@ -745,8 +775,11 @@ components:
       type: string
       description: >
         Fields (secret ones marked *): httpBasic user, password*; httpHeader name, value*;
-        bearerToken token*; githubToken token*; oauth2 clientId, clientSecret*, tokenUrl, scope,
-        accessToken*, refreshToken*
+        bearerToken token*; githubToken token*; oauth2 clientId, clientSecret*, authUrl, tokenUrl,
+        scope, grantType (authorization_code or client_credentials), accessToken*, refreshToken*,
+        expiresAt (unix seconds). An oauth2 token within 60 s of expiresAt, or answered with 401,
+        is refreshed once (single-flight per credential) and stored; a failure is the node error
+        OAUTH_REFRESH_FAILED.
       enum: [httpBasic, httpHeader, bearerToken, githubToken, oauth2]
 
     Credential:

@@ -74,10 +74,13 @@ std::span<const CredentialType> credential_types() {
       {"oauth2",
        {{"clientId", false},
         {"clientSecret", true},
+        {"authUrl", false},
         {"tokenUrl", false},
         {"scope", false},
+        {"grantType", false},  // authorization_code (default) or client_credentials
         {"accessToken", true},
-        {"refreshToken", true}}},
+        {"refreshToken", true},
+        {"expiresAt", false}}},  // unix seconds; set by the refresh
   };
   return types;
 }

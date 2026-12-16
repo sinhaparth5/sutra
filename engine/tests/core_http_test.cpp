@@ -109,6 +109,9 @@ struct Server {
         res.set(http::field::retry_after, "1");
       }
       res.body() = json{{"hits", n}}.dump();
+    } else if (path == "/only-new") {
+      if (req[http::field::authorization] != "Bearer new") res.result(http::status::unauthorized);
+      res.body() = json{{"hits", n}}.dump();
     } else if (path == "/text") {
       res.set(http::field::content_type, "text/plain");
       res.body() = "hello";
@@ -125,7 +128,7 @@ struct Server {
   }
 };
 
-Outputs call(json params, Items in = {Item{}}, std::stop_token stop = {}) {
+Outputs call(json params, Items in = {Item{}}, std::stop_token stop = {}, CredentialFn cred = {}) {
   Node node;
   NodeContext ctx{.node = node,
                   .inputs = {std::move(in)},
@@ -135,7 +138,7 @@ Outputs call(json params, Items in = {Item{}}, std::stop_token stop = {}) {
                   .log = {},
                   .emit = {},
                   .respond = {},
-                  .credential = {}};
+                  .credential = std::move(cred)};
   return http_request(ctx, stop);
 }
 
@@ -253,4 +256,17 @@ TEST_CASE("http: response formats, size cap, errors, batch and per-item requests
 
   CHECK(call({{"url", srv.url("/echo")}, {"batch", true}}, in).at("main").size() == 1);
   CHECK(srv.hit("/echo") == 4);
+}
+
+TEST_CASE("http: an oauth2 token answered with 401 is refreshed once and retried") {
+  Server srv;
+  std::vector<std::string> rejected;
+  const CredentialFn vault = [&](const std::string&, std::string_view r) {
+    rejected.emplace_back(r);
+    return json{{"type", "oauth2"}, {"data", {{"accessToken", r.empty() ? "old" : "new"}}}};
+  };
+  const json p{{"url", srv.url("/only-new")},
+               {"auth", {{"type", "credential"}, {"credential", "c"}}}};
+  CHECK(first(call(p, {Item{}}, {}, vault))["hits"] == 2);
+  CHECK(rejected == std::vector<std::string>{"", "old"});
 }

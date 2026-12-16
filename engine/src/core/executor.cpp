@@ -127,7 +127,7 @@ struct Run {
   storage::Writer* writer;
   const EventSink& events;
   Backoff backoff;
-  const std::function<nlohmann::json(const std::string&)>& credentials;
+  const CredentialFn& credentials;
   std::stop_source stop{};  // fired on failure or cancel; every node attempt watches it
 
   std::mutex mu{};

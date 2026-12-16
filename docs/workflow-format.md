@@ -155,7 +155,7 @@ A port that emits zero items marks its edges **skipped** (see design doc §3, *E
 | `url` | required | `http` or `https` only, also for redirects. |
 | `query`, `headers` | `{}` | Objects; query values are URL-encoded and appended. |
 | `bodyType` | `none` | `json` (sends `body`), `form-urlencoded` / `multipart` (fields of `body`), `raw` (`body` as text, with `contentType`). |
-| `auth` | `{"type": "none"}` | `basic` (`user`, `password`), `bearer` (`token`) or `credential` (`credential`: a vault credential id; `bearerToken`, `githubToken`, `oauth2`, `httpBasic`, `httpHeader`). Needs `sutra serve`. |
+| `auth` | `{"type": "none"}` | `basic` (`user`, `password`), `bearer` (`token`) or `credential` (`credential`: a vault credential id; `bearerToken`, `githubToken`, `oauth2`, `httpBasic`, `httpHeader`; an `oauth2` token is refreshed when due and once more after a 401). Needs `sutra serve`. |
 | `timeoutMs` | `0` | Whole request; `0` = none. |
 | `followRedirects` | `true` | Up to 10 hops. |
 | `responseFormat` | `json` | `json`, `text`, or `binary` (base64 in `data`). A non-object body is wrapped as `{"data": …}`. |
