@@ -25,6 +25,7 @@
 #include "core/executor.hpp"
 #include "core/log.hpp"
 #include "core/manifest.hpp"
+#include "core/node_types.hpp"
 #include "core/nodes.hpp"
 #include "core/queue.hpp"
 #include "core/validate.hpp"
@@ -50,6 +51,7 @@ constexpr Command kCommands[] = {
     {"run", "Run a workflow file once and print the result"},
     {"validate", "Check a workflow (or --manifest node manifest) file for errors"},
     {"keygen", "Generate a master key for the credential vault"},
+    {"node-types", "Print every node type's ports and parameter schema as JSON"},
     {"export", "Back up workflows (and optionally credentials) to a JSON file"},
     {"import", "Restore workflows and credentials from an export"},
 };
@@ -560,6 +562,10 @@ int main(int argc, char** argv) {
   if (cmd == "validate") return validate(args.subspan(1));
   if (cmd == "run") return run(args.subspan(1));
   if (cmd == "export" || cmd == "import") return backup(cmd, args.subspan(1));
+  if (cmd == "node-types") {
+    std::printf("%s\n", sutra::builtin_registry().schemas().dump(2).c_str());
+    return 0;
+  }
   if (cmd == "keygen") {
     std::printf("%s\n", sutra::security::keygen().c_str());
     return 0;

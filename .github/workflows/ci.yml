@@ -108,6 +108,8 @@ jobs:
           name: sutra-gcc-14-ci
           path: bin
       - run: chmod +x bin/sutra # artifacts drop the exec bit
+      - name: docs/nodes.md matches the registry
+        run: bin/sutra node-types | python3 scripts/gen-node-docs.py | diff -u docs/nodes.md -
       - run: pnpm -C ui e2e:gate
         env:
           SUTRA_BIN: ${{ github.workspace }}/bin/sutra

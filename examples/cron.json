@@ -1,0 +1,35 @@
+{
+  "edges": [
+    {
+      "source": "01936f3a-0000-7000-8000-000000000011",
+      "sourcePort": "main",
+      "target": "01936f3a-0000-7000-8000-000000000012",
+      "targetPort": 0
+    }
+  ],
+  "name": "Every 10 seconds",
+  "nodes": [
+    {
+      "id": "01936f3a-0000-7000-8000-000000000011",
+      "name": "Every 10 s",
+      "parameters": {
+        "cron": "*/10 * * * * *"
+      },
+      "type": "scheduleTrigger"
+    },
+    {
+      "id": "01936f3a-0000-7000-8000-000000000012",
+      "name": "Stamp",
+      "parameters": {
+        "fields": [
+          {
+            "name": "message",
+            "value": "tick at {{ $now }}"
+          }
+        ]
+      },
+      "type": "setFields"
+    }
+  ],
+  "version": 1
+}

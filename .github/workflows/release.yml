@@ -1,0 +1,109 @@
+name: Release
+
+# Tag v*: linux amd64/arm64 binaries, SHA256SUMS, SBOMs and a changelog on the GitHub release.
+# The image is pushed to GHCR by docker.yml on the same tag.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  ui:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: ui/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - run: pnpm -C ui install --frozen-lockfile
+      - run: pnpm -C ui build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+
+  # ponytail: same steps as ci.yml's release job, plus arm64; make it a reusable workflow if a third copy appears.
+  binary:
+    needs: ui
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    container: gcc:14-bookworm # glibc 2.36: runs on Debian 12 and newer
+    env:
+      VCPKG_FORCE_SYSTEM_BINARIES: 1 # vcpkg has no prebuilt tools for arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+      - name: Install build tools
+        run: |
+          apt-get update && apt-get install -y ninja-build zip unzip jq linux-libc-dev python3-pip
+          pip install --break-system-packages cmake==3.31.6
+      - name: Tag matches the project version
+        run: |
+          v=$(sed -n 's/^project(sutra VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but CMakeLists.txt says $v"; exit 1; }
+      - name: Set up vcpkg
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git clone https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" checkout "$(jq -r '."builtin-baseline"' vcpkg.json)"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+      - run: cmake --preset release -DSUTRA_SKIP_UI=ON -DSUTRA_GIT_SHA=${{ github.sha }}
+      - run: cmake --build --preset release --target sutra
+      - run: sh scripts/check-release.sh build/release/sutra
+      - run: build/release/sutra --version && build/release/sutra run examples/hello.json --no-persist
+      # vcpkg writes an SPDX document per C++ dependency; ship them together.
+      - run: |
+          mkdir -p dist
+          cp build/release/sutra dist/sutra-linux-${{ matrix.arch }}
+          tar -czf dist/sutra-linux-${{ matrix.arch }}.sbom.tar.gz -C build/release/vcpkg_installed \
+            $(cd build/release/vcpkg_installed && ls -d */share/*/vcpkg.spdx.json)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.arch }}
+          path: dist
+
+  release:
+    needs: binary
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags and history for the changelog
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - uses: anchore/sbom-action@v0 # UI (npm) dependencies; the C++ ones are in the .sbom.tar.gz files
+        with:
+          path: ui
+          format: spdx-json
+          output-file: dist/sutra-ui.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Notes and checksums
+        run: |
+          {
+            echo "Image: \`ghcr.io/${{ github.repository }}:${GITHUB_REF_NAME#v}\`"
+            echo
+            sh scripts/changelog.sh "$GITHUB_REF_NAME"
+          } > notes.md
+          cd dist && sha256sum * > SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}

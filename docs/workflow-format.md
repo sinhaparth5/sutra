@@ -199,7 +199,7 @@ A status of 400 or above fails the node, after retries.
 
 ### `executeCommand` parameters
 
-> **Security:** this node runs any program as the sutra process's user, so whoever can edit a workflow can run code on the host. Set `SUTRA_DISABLE_EXECUTE_COMMAND=1` to turn it off; the Docker image will default to off.
+> **Security:** this node runs any program as the sutra process's user, so whoever can edit a workflow can run code on the host. Set `SUTRA_DISABLE_EXECUTE_COMMAND=1` to turn it off; the Docker image sets it. See [security.md](security.md).
 
 One run per input item, each output item `{stdout, stderr, exitCode, signal, durationMs, truncated}`. `exitCode` is null when the process was killed by `signal`; a non-zero exit does not fail the node.
 
