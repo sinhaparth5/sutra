@@ -76,7 +76,7 @@ if(SUTRA_TSAN)
   target_link_options(sutra_warnings INTERFACE -fsanitize=thread)
 endif()
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
-  target_compile_options(sutra_warnings INTERFACE -O3 -fvisibility=hidden)
+  target_compile_options(sutra_warnings INTERFACE -O3 -fvisibility=hidden -ffunction-sections -fdata-sections)
 endif()
 
 file(GLOB_RECURSE SUTRA_CORE_SOURCES CONFIGURE_DEPENDS engine/src/*.cpp)
@@ -92,6 +92,11 @@ target_link_libraries(sutra_core PUBLIC Boost::beast Boost::asio ZLIB::ZLIB unof
 
 add_executable(sutra engine/src/main.cpp)
 target_link_libraries(sutra PRIVATE sutra_core sutra_warnings)
+# vcpkg's x64-linux triplet already builds every dependency static; glibc stays dynamic because
+# a static glibc breaks NSS (getaddrinfo in libcurl). `ldd sutra` lists only libc/libm/ld-linux.
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+  target_link_options(sutra PRIVATE -static-libstdc++ -static-libgcc -Wl,--gc-sections -s)
+endif()
 
 enable_testing()
 file(GLOB_RECURSE SUTRA_TEST_SOURCES CONFIGURE_DEPENDS engine/tests/*.cpp)

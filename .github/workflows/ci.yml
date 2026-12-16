@@ -116,3 +116,57 @@ jobs:
         with:
           name: e2e-gate-results # video + trace per failed test
           path: ui/test-results
+
+  # Phase 6 release binary. Built in gcc:14-bookworm (Debian 12, glibc 2.36) so it runs on Debian 12:
+  # glibc is the one dynamic dependency, and a binary only runs on the glibc it was built against or newer.
+  release:
+    needs: ui
+    runs-on: ubuntu-24.04
+    container: gcc:14-bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+      - name: Cache vcpkg binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/vcpkg-bin
+          key: vcpkg-release-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-release-
+      - name: Install build tools
+        run: |
+          apt-get update && apt-get install -y ninja-build zip unzip jq linux-libc-dev python3-pip
+          pip install --break-system-packages cmake==3.31.6
+      - name: Set up vcpkg
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git clone https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" checkout "$(jq -r '."builtin-baseline"' vcpkg.json)"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+          mkdir -p ~/.cache/vcpkg-bin
+          echo "VCPKG_BINARY_SOURCES=clear;files,$HOME/.cache/vcpkg-bin,readwrite" >> "$GITHUB_ENV"
+      - run: cmake --preset release -DSUTRA_SKIP_UI=ON
+      - run: cmake --build --preset release --target sutra
+      - name: Only glibc is dynamic, size under 20 MiB
+        run: sh scripts/check-release.sh build/release/sutra >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sutra-release
+          path: build/release/sutra
+
+  # The release binary on a clean Debian 12, no extra packages.
+  release-debian12:
+    needs: release
+    runs-on: ubuntu-24.04
+    container: debian:12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sutra-release
+          path: bin
+      - run: chmod +x bin/sutra && bin/sutra --version
+      - run: bin/sutra run examples/hello.json --data /tmp/sutra-data --output json
