@@ -66,6 +66,9 @@ class Api {
   // Boot: registers the scheduleTriggers (honouring missedRuns since each workflow's last cron
   // run) and webhookTriggers of every active workflow.
   void load_triggers();
+  std::chrono::steady_clock::time_point scheduler_heartbeat() const {
+    return scheduler_.heartbeat();
+  }
 
   // Boot, before load_triggers and before serving: executions left QUEUED or RUNNING by a dead
   // process become INTERRUPTED; those of a workflow with retryOnCrash are queued again as new

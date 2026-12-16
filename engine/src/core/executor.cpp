@@ -1,4 +1,5 @@
 #include "core/executor.hpp"
+#include "core/metrics.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -294,6 +295,7 @@ struct Run {
       if (!res.error().cancelled) fail("FAILED", node.name + ": " + n.run.error);
     }
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
+    metrics().node_seconds.observe(std::chrono::duration<double>(t1 - t0).count());
     persist_node(i, started_at, ms, std::move(in), std::move(out));
     auto per_port = nlohmann::json::object();
     for (const auto& [port, items] : n.run.outputs) per_port[port] = items.size();

@@ -9,7 +9,11 @@
 
 namespace sutra {
 class ExecutionQueue;
-}
+namespace storage {
+class Database;
+class Writer;
+}  // namespace storage
+}  // namespace sutra
 
 namespace sutra::server {
 
@@ -21,7 +25,9 @@ struct ServerOptions {
   std::uint16_t port = 8080;
   unsigned threads = 0;                   // 0 = std::thread::hardware_concurrency()
   Api* api = nullptr;                     // serves /api/v1; null = 404
-  const ExecutionQueue* queue = nullptr;  // /readyz reports its depth; red when full
+  const ExecutionQueue* queue = nullptr;  // /readyz: red when full; /metrics: depth
+  storage::Writer* writer = nullptr;      // /readyz: red when stalled; /metrics
+  storage::Database* db = nullptr;        // /metrics: executions by status
   std::size_t body_limit = 16u << 20;     // larger requests get 413
   Telemetry* telemetry = nullptr;         // serves /api/v1/ws; null = 404
   std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();  // logged

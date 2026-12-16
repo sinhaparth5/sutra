@@ -188,6 +188,8 @@ int serve(std::span<char*> args) {
     }};
     opts.api = &*api;
     opts.queue = &queue;
+    opts.writer = &writer;
+    opts.db = &db;
     opts.telemetry = &telemetry;
     const int code = sutra::server::run_server(opts);  // HTTP stopped
     pruner = {};                                       // request_stop + join

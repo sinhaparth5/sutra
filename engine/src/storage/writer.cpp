@@ -1,6 +1,7 @@
 #include "storage/writer.hpp"
 
 #include "core/log.hpp"
+#include "core/metrics.hpp"
 
 namespace sutra::storage {
 namespace {
@@ -89,6 +90,15 @@ void Writer::loop() {
 }
 
 void Writer::commit(std::vector<Op>& batch) {
+  const auto t0 = std::chrono::steady_clock::now();
+  metrics().batch_ops.observe(static_cast<double>(batch.size()));
+  const struct Timed {  // commit latency, either way out
+    std::chrono::steady_clock::time_point t0;
+    ~Timed() {
+      metrics().commit_seconds.observe(
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    }
+  } timed{t0};
   try {
     conn_.exec("BEGIN IMMEDIATE");
     for (auto& op : batch) op.run(conn_);

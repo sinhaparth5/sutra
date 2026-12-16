@@ -15,9 +15,11 @@
 #include <vector>
 
 #include "core/log.hpp"
+#include "core/metrics.hpp"
 #include "core/queue.hpp"
 #include "server/api.hpp"
 #include "server/assets.hpp"
+#include "server/health.hpp"
 #include "server/telemetry.hpp"
 
 namespace sutra::server {
@@ -107,21 +109,29 @@ Response handle(const Request& req, const ServerOptions& opts) {
     return text(req, static_cast<http::status>(r.status), r.content_type, std::move(r.body));
   }
   if (path == "/healthz") return text(req, http::status::ok, "text/plain", "ok");
-  if (path == "/readyz") {
-    // ponytail: queue only; add writer saturation (design doc §Failure modes) when it is exposed.
-    const auto q = opts.queue ? opts.queue->stats() : ExecutionQueue::Stats{0, 1, 0};
-    const bool ready = q.depth < q.capacity;
-    auto res =
-        text(req, ready ? http::status::ok : http::status::service_unavailable, "application/json",
-             std::format(R"({{"ready":{},"queueDepth":{},"queueCapacity":{},"running":{}}})", ready,
-                         q.depth, q.capacity, q.running));
+  if (path == "/readyz" || path == "/metrics") {
+    const Probes probes{.writer = opts.writer,
+                        .db = opts.db,
+                        .queue = opts.queue,
+                        .scheduler_heartbeat = opts.api
+                                                   ? std::optional{opts.api->scheduler_heartbeat()}
+                                                   : std::nullopt};
+    if (path == "/metrics")
+      return text(req, http::status::ok, "text/plain; version=0.0.4; charset=utf-8",
+                  metrics_text(probes));
+    const auto r = readiness(probes);
+    const bool ready = r["ready"];
+    auto res = text(req, ready ? http::status::ok : http::status::service_unavailable,
+                    "application/json", r.dump());
     if (!ready) res.set(http::field::retry_after, "1");
     return res;
   }
-  if (path.starts_with("/webhook"))  // no API, or not a /webhook/<id>/<path> shape
+  if (path.starts_with("/webhook")) {  // no API, or not a /webhook/<id>/<path> shape
+    metrics().webhook(404);
     return text(
         req, http::status::not_found, "application/json",
         R"({"error":{"code":"not_found","message":"no webhook at this method and path","details":null}})");
+  }
 
   if (path == "/") path = "/index.html";
   const Asset* a = find_asset(path);
@@ -323,6 +333,7 @@ class Session : public std::enable_shared_from_this<Session> {
     if (replied_) return;
     replied_ = true;
     wait_.cancel();
+    metrics().webhook(r.status);
     auto res = std::make_shared<Response>(
         text(req_, static_cast<http::status>(r.status), r.content_type, std::move(r.body)));
     for (const auto& [k, v] : r.headers) res->set(k, v);

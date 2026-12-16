@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -58,6 +59,13 @@ class Scheduler {
   using Fires = std::vector<std::pair<SysMs, std::string>>;  // (at, trigger id)
   std::map<std::string, Fires> upcoming(SysMs from, SysMs to, std::size_t cap) const;
 
+  // When the loop last went round; it wakes at least every second, so an old one means it is stuck
+  // (e.g. in fire()). Real time, whatever the Clock.
+  std::chrono::steady_clock::time_point heartbeat() const {
+    return std::chrono::steady_clock::time_point{
+        std::chrono::steady_clock::duration{heartbeat_.load()}};
+  }
+
  private:
   struct Entry {
     SysMs at;
@@ -85,6 +93,8 @@ class Scheduler {
   std::map<std::string, Flow> flows_;
   std::uint64_t gen_ = 0;
   bool wake_ = false;
+  std::atomic<std::chrono::steady_clock::rep> heartbeat_{
+      std::chrono::steady_clock::now().time_since_epoch().count()};
   std::jthread thread_;  // last: joined first
 };
 

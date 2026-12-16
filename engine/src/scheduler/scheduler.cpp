@@ -1,5 +1,6 @@
 #include "scheduler/scheduler.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <ctime>
 #include <stdexcept>
@@ -148,12 +149,11 @@ void Scheduler::loop(std::stop_token stop) {
       fire_(e.workflow_id, e.trigger_id);
       lock.lock();
     }
-    if (!wake_) {
-      if (wait_until)
-        cv_.wait_for(lock, stop, *wait_until - now, [&] { return wake_; });
-      else
-        cv_.wait(lock, stop, [&] { return wake_; });
-    }
+    heartbeat_ = std::chrono::steady_clock::now().time_since_epoch().count();
+    constexpr SysMs::duration kBeat{1000};
+    if (!wake_)
+      cv_.wait_for(lock, stop, wait_until ? std::min(*wait_until - now, kBeat) : kBeat,
+                   [&] { return wake_; });
     wake_ = false;
   }
 }
