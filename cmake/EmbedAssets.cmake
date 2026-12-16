@@ -8,15 +8,16 @@ if(SUTRA_SKIP_UI)
   file(GLOB_RECURSE _ui_inputs CONFIGURE_DEPENDS ${SUTRA_UI_DIST}/*)
 else()
   find_program(PNPM pnpm REQUIRED)
+  # Every source plus every top-level config (tsconfig*, components.json, ...).
   file(GLOB_RECURSE _ui_src CONFIGURE_DEPENDS ${SUTRA_UI_DIR}/src/* ${SUTRA_UI_DIR}/public/*)
+  file(GLOB _ui_cfg CONFIGURE_DEPENDS ${SUTRA_UI_DIR}/*.json ${SUTRA_UI_DIR}/*.ts ${SUTRA_UI_DIR}/*.html)
   set(_ui_stamp ${CMAKE_BINARY_DIR}/ui.stamp)
   add_custom_command(
     OUTPUT ${_ui_stamp}
     COMMAND ${PNPM} -C ${SUTRA_UI_DIR} install --frozen-lockfile
     COMMAND ${PNPM} -C ${SUTRA_UI_DIR} build
     COMMAND ${CMAKE_COMMAND} -E touch ${_ui_stamp}
-    DEPENDS ${_ui_src} ${SUTRA_UI_DIR}/index.html ${SUTRA_UI_DIR}/package.json
-            ${SUTRA_UI_DIR}/pnpm-lock.yaml ${SUTRA_UI_DIR}/vite.config.ts
+    DEPENDS ${_ui_src} ${_ui_cfg} ${SUTRA_UI_DIR}/pnpm-lock.yaml
     COMMENT "Building UI (pnpm)"
     VERBATIM)
   set(_ui_inputs ${_ui_stamp})
