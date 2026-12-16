@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { Braces, Pin, PinOff, Plus, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -11,7 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
-import type { NodeRun, NodeType, PinnedItems } from '@/lib/api'
+import { api, type NodeRun, type NodeType, type PinnedItems } from '@/lib/api'
 import { labelOf, type DefNode } from '@/lib/graph'
 import { blank, isExpr, itemsOf, kindOf, labelize, segments, setKey, toExpr, type Schema } from '@/lib/params'
 import { useLastRun, usePins, usePreview, useSetPin } from '@/lib/queries'
@@ -177,8 +178,49 @@ export function Inspector(props: {
   )
 }
 
+/** One node of a past execution, read-only: what came in, what went out. */
+export function RunPanel(props: {
+  workflowId: string
+  executionId: string
+  node: DefNode
+  onClose: () => void
+}) {
+  const run = useQuery({
+    queryKey: ['executions', props.executionId, 'node', props.node.id],
+    queryFn: () => api.nodeRun(props.executionId, props.node.id),
+    retry: false,
+  })
+  return (
+    <Dialog open onOpenChange={(o) => !o && props.onClose()}>
+      <DialogContent className="flex h-[80svh] flex-col gap-3 p-3 sm:max-w-[min(96vw,1100px)]">
+        <DialogTitle>{props.node.name}</DialogTitle>
+        <DialogDescription className="text-xs">{labelOf(props.node.type)}</DialogDescription>
+        {run.isError ? (
+          <p className="text-sm text-muted-foreground">This run did not reach this node.</p>
+        ) : (
+          <div className="grid min-h-0 flex-1 gap-3 md:grid-cols-2">
+            <section className="flex min-h-0 flex-col gap-2 overflow-auto">
+              <h3 className="font-medium">Input</h3>
+              <DataView label="Input data" items={run.data?.input.map((i) => i.json) ?? []} />
+            </section>
+            <section className="flex min-h-0 flex-col gap-2 overflow-auto">
+              <Output workflowId={props.workflowId} nodeId={props.node.id} run={run.data} readOnly />
+            </section>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /** The last run's output per port, or the pinned items that replace it; pin, edit or unpin. */
-function Output(props: { workflowId: string; nodeId: string; run?: NodeRun; pinned?: PinnedItems }) {
+function Output(props: {
+  workflowId: string
+  nodeId: string
+  run?: NodeRun
+  pinned?: PinnedItems
+  readOnly?: boolean
+}) {
   const { run, pinned } = props
   const setPin = useSetPin(props.workflowId)
   const [editing, setEditing] = useState(false)
@@ -200,7 +242,7 @@ function Output(props: { workflowId: string; nodeId: string; run?: NodeRun; pinn
             <Pin /> Pinned
           </Badge>
         )}
-        <div className="ml-auto flex gap-1">
+        <div className="ml-auto flex gap-1" hidden={props.readOnly}>
           {pinned ? (
             <Button variant="ghost" size="xs" disabled={setPin.isPending} onClick={() => save(null)}>
               <PinOff /> Unpin

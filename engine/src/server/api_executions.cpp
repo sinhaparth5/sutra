@@ -2,6 +2,7 @@
 #include "server/api.hpp"
 
 #include <chrono>
+#include <format>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -16,14 +17,44 @@ using namespace detail;
 ApiResponse Api::list_executions(const Req& rq) {
   const auto limit = limit_param(rq.query);
   auto r = db_.read();
-  // UUIDv7 ids sort by start time, so the last id seen is the cursor.
-  // ponytail: the ''-OR filters defeat the (workflow_id, started_at) index; split the rq.query if
-  // execution history gets large.
-  auto s = r->query(std::string{kExecutionSelect} +
-                    "WHERE (?1 = '' OR workflow_id = ?1) AND (?2 = '' OR status = ?2) "
-                    "AND (?3 = '' OR id < ?3) ORDER BY id DESC LIMIT ?4");
-  s.bind(param(rq.query, "workflowId"), param(rq.query, "status"), param(rq.query, "cursor"),
-         limit + 1);
+  // UUIDv7 ids sort by start time, so the last id seen is the cursor, and a from/to window is
+  // also an id range: ids open with their creation time (12 hex digits, a dash after 8). The id
+  // is minted a moment before started_at is stamped, so the range gets a second of slack each
+  // side and started_at decides the exact edge.
+  const auto id_at = [&](std::string_view name, std::chrono::seconds slack) -> std::string {
+    const auto v = param(rq.query, name);
+    if (v.empty()) return "";
+    const auto t = parse_iso(v);
+    if (!t) throw HttpError{400, "bad_request", std::string{name} + " must be an ISO 8601 time"};
+    const auto h = std::format("{:012x}", (*t + slack).time_since_epoch().count());
+    return h.substr(0, 8) + "-" + h.substr(8);
+  };
+  const std::string wid = param(rq.query, "workflowId"), status = param(rq.query, "status");
+  // A filter left out becomes `?N = ''` (always true) rather than `(?N = '' OR col = ?N)`, which
+  // would hide col's index from the planner. With no stats to go on it would pick any (col, id)
+  // index, so a unary + takes the weaker ones out of the running: workflow, then status, then
+  // mode, which has only five values.
+  // ponytail: status=SUCCESS&mode=<rare> still walks every SUCCESS row; ANALYZE with stat4 or
+  // a (status, mode, id) index if that combination matters.
+  const std::pair<std::string, std::string> filters[] = {
+      {wid, "workflow_id = ?"},
+      {status, wid.empty() ? "status = ?" : "+status = ?"},
+      {param(rq.query, "cursor"), "id < ?"},
+      {param(rq.query, "mode"), wid.empty() && status.empty() ? "mode = ?" : "+mode = ?"},
+      {param(rq.query, "from"), "started_at >= ?"},
+      {param(rq.query, "to"), "started_at < ?"},
+      {id_at("from", -std::chrono::seconds{1}), "id >= ?"},
+      {id_at("to", std::chrono::seconds{1}), "id < ?"}};
+  std::string sql{kExecutionSelect};
+  std::size_t n = 0;
+  for (const auto& [value, clause] : filters) {
+    sql += ++n == 1 ? "WHERE " : " AND ";
+    sql += value.empty() ? std::format("?{} = ''", n) : std::format("{}{}", clause, n);
+  }
+  auto s = r->query(sql + " ORDER BY id DESC LIMIT ?");
+  const auto& v = filters;
+  s.bind(v[0].first, v[1].first, v[2].first, v[3].first, v[4].first, v[5].first, v[6].first,
+         v[7].first, limit + 1);
   json items = json::array(), next = nullptr;
   while (s.step()) {
     if (std::ssize(items) == limit) {
@@ -101,6 +132,49 @@ ApiResponse Api::cancel_execution(const Req& rq) {
   throw HttpError{409, "not_running", "execution is not running"};
 }
 
+ApiResponse Api::retry_execution(const Req& rq) {
+  std::string wid, mode, start, trigger;
+  {
+    auto r = db_.read();
+    auto s = r->query(
+        "SELECT coalesce(workflow_id, ''), mode, coalesce(start_node, ''), trigger_zst "
+        "FROM executions WHERE id = ?");
+    s.bind(rq.seg[1]);
+    if (!s.step()) throw not_found("execution");
+    wid = s.text(0), mode = s.text(1), start = s.text(2);
+    if (!s.blob(3).empty()) trigger = storage::decompress(s.blob(3));
+  }
+  if (wid.empty() || start.empty())
+    throw HttpError{409, "not_retryable", "only runs of a saved workflow can be retried"};
+  auto wf = parse_workflow(get_workflow(wid)["definition"].dump());
+  require_valid(wf);
+  if (!wf.node(start))
+    throw HttpError{409, "not_retryable", "the run's trigger node is no longer in the workflow"};
+  return reply({{"executionId", resubmit(rq.seg[1], wid, mode, start, trigger, std::move(wf))}},
+               202);
+}
+
+// ponytail: pins are left out, so a retried manual run executes pinned nodes for real.
+std::string Api::resubmit(const std::string& of, const std::string& workflow_id,
+                          const std::string& mode, const std::string& start,
+                          const std::string& trigger, Workflow wf) {
+  Items items;
+  for (auto& j : json::parse(trigger.empty() ? "[{}]" : trigger))
+    items.push_back({.json = std::move(j), .binary = {}, .paired = {}});
+  ExecutionRequest req{
+      .info = {.id = "", .workflow_id = workflow_id, .mode = mode, .workflow_name = ""},
+      .start = start,
+      .trigger_items = std::move(items),
+      .pinned = {},
+      .respond = {}};
+  if (!queue_.submit(std::move(wf), req))
+    throw HttpError{429, "queue_full", "execution queue is full, retry later"};
+  writer_.post([id = req.info.id, of](storage::Connection& c) {
+    c.query("UPDATE executions SET retry_of = ? WHERE id = ?").bind(of, id).run();
+  });
+  return req.info.id;
+}
+
 ApiResponse Api::delete_execution(const Req& rq) {
   if (queue_.active(rq.seg[1]))
     throw HttpError{409, "running", "cancel the execution before deleting it"};
@@ -150,19 +224,7 @@ std::size_t Api::recover() {
       // ponytail: re-runs the definition saved now, not the one that was running.
       auto wf = parse_workflow(o.definition);
       if (!wf.retry_on_crash || !wf.node(o.start)) continue;
-      Items items;
-      for (auto& j : json::parse(o.trigger.empty() ? "[{}]" : o.trigger))
-        items.push_back({.json = std::move(j), .binary = {}, .paired = {}});
-      ExecutionRequest req{
-          .info = {.id = "", .workflow_id = o.workflow_id, .mode = o.mode, .workflow_name = ""},
-          .start = o.start,
-          .trigger_items = std::move(items),
-          .pinned = {},
-          .respond = {}};
-      if (!queue_.submit(std::move(wf), req)) throw std::runtime_error("execution queue is full");
-      writer_.post([id = req.info.id, of = o.id](storage::Connection& c) {
-        c.query("UPDATE executions SET retry_of = ? WHERE id = ?").bind(of, id).run();
-      });
+      resubmit(o.id, o.workflow_id, o.mode, o.start, o.trigger, std::move(wf));
     } catch (const std::exception& e) {
       log::warn("execution {} not retried: {}", o.id, e.what());
     }

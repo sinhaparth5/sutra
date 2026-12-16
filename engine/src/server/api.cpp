@@ -288,6 +288,7 @@ std::span<const Api::Route> Api::routes() {
       {"GET", "/executions/{id}", &Api::read_execution},
       {"GET", "/executions/{id}/nodes/{nodeId}", &Api::read_node_run},
       {"POST", "/executions/{id}/cancel", &Api::cancel_execution},
+      {"POST", "/executions/{id}/retry", &Api::retry_execution},
       {"DELETE", "/executions/{id}", &Api::delete_execution},
   };
   return table;

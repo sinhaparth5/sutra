@@ -86,7 +86,11 @@ export function applyFrame(qc: QueryClient, f: Frame) {
         retryOf: null,
       }
       const fits = (x: ExecutionFilter = {}) =>
-        (!x.workflowId || x.workflowId === f.workflowId) && (!x.status || x.status === 'RUNNING')
+        (!x.workflowId || x.workflowId === f.workflowId) &&
+        (!x.status || x.status === 'RUNNING') &&
+        (!x.mode || x.mode === f.mode) &&
+        (!x.from || x.from <= f.serverTime) &&
+        (!x.to || f.serverTime < x.to)
       qc.setQueriesData<Pages>(
         {
           queryKey: ['executions', 'list'],

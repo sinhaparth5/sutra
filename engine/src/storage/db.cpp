@@ -190,6 +190,14 @@ CREATE INDEX executions_started ON executions(started_at);
     R"sql(
 ALTER TABLE node_runs ADD COLUMN logs TEXT;
 )sql",
+    // v5: the executions list (#52) filters by status, mode or workflow and pages newest first by
+    // id; (col, id) walks each filter in page order instead of sorting every match.
+    R"sql(
+DROP INDEX executions_status;
+CREATE INDEX executions_status_id ON executions(status, id);
+CREATE INDEX executions_mode_id ON executions(mode, id);
+CREATE INDEX executions_workflow_id ON executions(workflow_id, id);
+)sql",
 };
 }  // namespace
 

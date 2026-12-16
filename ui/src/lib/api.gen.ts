@@ -309,6 +309,25 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/executions/{id}/retry': {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Run the workflow's current definition again with this execution's trigger items */
+    post: operations['retryExecution']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/schedules': {
     parameters: {
       query?: never
@@ -449,7 +468,7 @@ export interface components {
     ExecutionStatus: 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'CANCELED' | 'INTERRUPTED'
     Execution: {
       id: string
-      /** @description the execution a crash interrupted */
+      /** @description the execution this one re-runs (a manual retry */
       retryOf: string | null
       /** @description null for `sutra run` executions */
       workflowId: string | null
@@ -973,6 +992,11 @@ export interface operations {
         limit?: components['parameters']['limit']
         workflowId?: string
         status?: components['schemas']['ExecutionStatus']
+        mode?: 'manual' | 'cron' | 'webhook' | 'test' | 'cli'
+        /** @description started at or after (ISO 8601 UTC) */
+        from?: string
+        /** @description started before (ISO 8601 UTC) */
+        to?: string
         /** @description `nextCursor` of the previous page */
         cursor?: string
       }
@@ -1094,6 +1118,42 @@ export interface operations {
       }
       404: components['responses']['NotFound']
       409: components['responses']['Conflict']
+    }
+  }
+  retryExecution: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Queued as a new execution with retryOf set */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            executionId: string
+          }
+        }
+      }
+      404: components['responses']['NotFound']
+      409: components['responses']['Conflict']
+      /** @description `queue_full`: the execution queue is at capacity; retry after `Retry-After` seconds */
+      429: {
+        headers: {
+          'Retry-After'?: number
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
     }
   }
   listSchedules: {

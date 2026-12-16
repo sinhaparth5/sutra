@@ -105,6 +105,7 @@ class Api {
   ApiResponse read_execution(const Req& rq);
   ApiResponse read_node_run(const Req& rq);
   ApiResponse read_workflow(const Req& rq);
+  ApiResponse retry_execution(const Req& rq);
   ApiResponse run_workflow(const Req& rq);
   ApiResponse toggle_workflow(const Req& rq);  // activate and deactivate
   ApiResponse update_workflow(const Req& rq);
@@ -113,6 +114,11 @@ class Api {
   ApiResponse route(std::string_view method, std::string_view path, std::string_view query,
                     std::string_view body);
   std::string start(const std::string& workflow_id, Workflow wf);  // returns the execution id
+  // Queues a new run of wf from start with the stored trigger items (JSON array, "" = [{}]),
+  // retryOf = of. Returns the new id; 429 if the queue is full.
+  std::string resubmit(const std::string& of, const std::string& workflow_id,
+                       const std::string& mode, const std::string& start,
+                       const std::string& trigger, Workflow wf);
   void fire_cron(const std::string& workflow_id, const std::string& trigger_id);
 
   // Registers (or with an empty list removes) the workflow's live webhook routes.

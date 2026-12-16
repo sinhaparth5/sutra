@@ -96,6 +96,16 @@ async function open(page: Page, at: string) {
     if (path === '/workflows/w1/pins') return json({})
     if (path === '/node-types') return json(types)
     if (path === '/executions/e9') return json(detail)
+    if (path === '/executions/e9/nodes/b')
+      return json({
+        ...detail.nodes[1],
+        input: [{ json: { n: 1 }, input: 0 }],
+        output: [{ json: { doubled: 2 }, port: 'main' }],
+        logs: 'hello from code',
+      })
+    if (path === '/executions/e9/retry') return json({ executionId: 'e10' }, 202)
+    if (path === '/executions/e10') return json({ ...detail, id: 'e10', status: 'RUNNING', nodes: [] })
+    if (path === '/executions/e10/cancel') return json({ id: 'e10', status: 'canceling' }, 202)
     if (path === '/executions') return json({ items: [], nextCursor: null })
     return json({ error: { code: 'not_found', message: 'mock' } }, 404)
   })
@@ -160,13 +170,26 @@ test('listen for test event shows the test URL with a countdown', async ({ page 
 })
 
 test('a past execution replays read-only', async ({ page }) => {
-  const { status } = await open(page, '/executions/e9')
+  const { calls, status } = await open(page, '/executions/e9')
   await expect(status('Hook')).toHaveAttribute('data-run', 'SUCCESS')
   await expect(status('Fetch')).toHaveAttribute('data-run', 'FAILED')
   await expect(page.getByText('7 ms')).toBeVisible()
   await expect(page.getByText('2 items')).toBeVisible() // Code → Fetch, from the stored total
   await expect(page.getByRole('button', { name: 'Add node' })).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Open in editor' })).toBeVisible()
+  await expect(page.getByText('failed', { exact: true })).toBeVisible()
+
+  // Double-click: that node's input and output in this run, nothing editable.
   await page.locator('.react-flow__node', { hasText: 'Code' }).dblclick()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByLabel('Input data', { exact: true })).toContainText('n')
+  await expect(dialog.getByLabel('Output data', { exact: true })).toContainText('doubled')
+  await expect(dialog.getByRole('button', { name: 'Pin' })).toBeHidden()
+  await page.keyboard.press('Escape')
+
+  // Retry opens the new run, whose Cancel stops it.
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page).toHaveURL(/\/executions\/e10$/)
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  expect(calls).toEqual(['/executions/e9/retry', '/executions/e10/cancel'])
 })

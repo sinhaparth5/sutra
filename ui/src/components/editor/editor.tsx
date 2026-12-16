@@ -16,10 +16,11 @@ import {
   type OnConnectEnd,
   type XYPosition,
 } from '@xyflow/react'
-import { Copy, Keyboard, Play, Plus, Radio, Save, X } from 'lucide-react'
+import { Copy, Keyboard, Play, Plus, Radio, RotateCcw, Save, Square, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { Inspector } from '@/components/editor/inspector'
+import { Inspector, RunPanel } from '@/components/editor/inspector'
+import { StatusBadge, type ExecutionStatus as BadgeStatus } from '@/components/status-badge'
 import { ancestors } from '@/lib/params'
 import { NodePalette } from '@/components/editor/node-palette'
 import { Shortcuts } from '@/components/editor/shortcuts'
@@ -44,7 +45,13 @@ import {
   type FlowEdge,
   type FlowNode,
 } from '@/lib/graph'
-import { usePins, useRunWorkflow, useSaveWorkflow } from '@/lib/queries'
+import {
+  useCancelExecution,
+  usePins,
+  useRetryExecution,
+  useRunWorkflow,
+  useSaveWorkflow,
+} from '@/lib/queries'
 import { foldOverlay, onFrame, replayOverlay, type Overlay } from '@/lib/telemetry'
 import { toast } from 'sonner'
 
@@ -94,6 +101,8 @@ function Canvas({ workflow, types, replay }: Props) {
   const { screenToFlowPosition, fitView } = useReactFlow()
   const save = useSaveWorkflow(workflow.id)
   const run = useRunWorkflow(workflow.id)
+  const cancel = useCancelExecution()
+  const retry = useRetryExecution()
   const [listening, setListening] = useState<Listening>()
 
   // Live overlay: the editor follows every new run of this workflow, a replay only its execution.
@@ -353,7 +362,7 @@ function Canvas({ workflow, types, replay }: Props) {
             onConnect={onConnect}
             onConnectEnd={onConnectEnd}
             isValidConnection={(c) => !connectError(c, edges)}
-            onNodeDoubleClick={(_, n) => !ro && setInspecting(n.id)}
+            onNodeDoubleClick={(_, n) => setInspecting(n.id)}
             nodesDraggable={!ro}
             nodesConnectable={!ro}
             zoomOnDoubleClick={false}
@@ -371,11 +380,31 @@ function Canvas({ workflow, types, replay }: Props) {
             <MiniMap pannable zoomable className="!rounded-lg !border" />
             {ro ? (
               <Panel position="top-left" className="flex items-center gap-2">
+                <StatusBadge status={replay.status.toLowerCase() as BadgeStatus} />
                 <Button variant="outline" asChild>
                   <Link to="/workflows/$workflowId" params={{ workflowId: workflow.id }}>
                     Open in editor
                   </Link>
                 </Button>
+                {replay.status === 'QUEUED' || replay.status === 'RUNNING' ? (
+                  <Button
+                    variant="outline"
+                    disabled={cancel.isPending}
+                    onClick={() => cancel.mutate(replay.id)}
+                  >
+                    <Square />
+                    Cancel
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    disabled={retry.isPending}
+                    onClick={() => retry.mutate(replay.id)}
+                  >
+                    <RotateCcw />
+                    Retry
+                  </Button>
+                )}
               </Panel>
             ) : (
               <Panel position="top-left" className="flex items-center gap-2">
@@ -433,7 +462,15 @@ function Canvas({ workflow, types, replay }: Props) {
             </div>
           )}
           <Shortcuts open={help} onOpenChange={setHelp} />
-          {inspected && (
+          {inspected && replay && (
+            <RunPanel
+              workflowId={workflow.id}
+              executionId={replay.id}
+              node={inspected.data.def}
+              onClose={() => setInspecting(undefined)}
+            />
+          )}
+          {inspected && !replay && (
             <Inspector
               key={inspected.id}
               workflowId={workflow.id}

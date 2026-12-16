@@ -178,6 +178,40 @@ export function useRunWorkflow(id: string) {
   })
 }
 
+/** Re-runs an execution's trigger items through the current definition, then opens the new run. */
+export function useRetryExecution() {
+  const navigate = useNavigate()
+  return useMutation({
+    mutationFn: api.retryExecution,
+    onError: (err) => toast.error('Could not retry', { description: err.message }),
+    onSuccess: ({ executionId }) =>
+      void navigate({ to: '/executions/$executionId', params: { executionId } }),
+  })
+}
+
+/** Asks the engine to stop a run; telemetry brings the CANCELED status. */
+export function useCancelExecution() {
+  return useMutation({
+    mutationFn: api.cancelExecution,
+    onError: (err) => toast.error('Could not cancel', { description: err.message }),
+  })
+}
+
+/** Runs `f` on every id; reports failures in one toast and refreshes executions and stats. */
+export function useBulkExecutions(verb: string, f: (id: string) => Promise<unknown>) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (ids: string[]) => {
+      // ponytail: one request per row; a bulk endpoint if people select thousands.
+      const failed = (await Promise.allSettled(ids.map(f))).filter((r) => r.status === 'rejected')
+      if (failed.length) toast.error(`Could not ${verb} ${failed.length} of ${ids.length}`)
+      else toast.success(`${verb[0]!.toUpperCase()}${verb.slice(1)}: ${ids.length}`)
+    },
+    onSettled: () =>
+      qc.invalidateQueries({ predicate: (q) => ['executions', 'stats'].includes(q.queryKey[0] as string) }),
+  })
+}
+
 /** Creates (new, duplicate, import) or deletes, then refreshes the list. */
 export function useCreateWorkflow() {
   const qc = useQueryClient()

@@ -95,6 +95,9 @@ export const api = {
   executions: (query: Query<'listExecutions'> = {}) =>
     request<ExecutionPage>('GET', '/executions', { query }),
   execution: (id: string) => request<ExecutionDetail>('GET', `/executions/${enc(id)}`),
+  cancelExecution: (id: string) => request<Ok<'cancelExecution'>>('POST', `/executions/${enc(id)}/cancel`),
+  retryExecution: (id: string) => request<Ok<'retryExecution'>>('POST', `/executions/${enc(id)}/retry`),
+  deleteExecution: (id: string) => request<void>('DELETE', `/executions/${enc(id)}`),
   nodeRun: (id: string, nodeId: string) =>
     request<NodeRun>('GET', `/executions/${enc(id)}/nodes/${enc(nodeId)}`),
   preview: (expression: string, json: unknown) =>

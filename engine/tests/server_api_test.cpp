@@ -256,6 +256,19 @@ TEST_CASE("api: run a workflow and read its execution", "[api]") {
   REQUIRE(list["items"].size() == 1);
   CHECK(list["items"][0]["id"] == eid);
   CHECK(s.call("GET", "/api/v1/executions?status=FAILED").second["items"].empty());
+  CHECK(s.call("GET", "/api/v1/executions?mode=manual").second["items"].size() == 1);
+  CHECK(s.call("GET", "/api/v1/executions?mode=cron").second["items"].empty());
+  const std::string at = e["startedAt"];
+  CHECK(s.call("GET", "/api/v1/executions?from=" + at).second["items"].size() == 1);
+  CHECK(s.call("GET", "/api/v1/executions?to=" + at).second["items"].empty());
+
+  // Retry: a new run with retryOf pointing back.
+  auto [retry_st, retry] = s.call("POST", "/api/v1/executions/" + eid + "/retry");
+  CHECK(retry_st == 202);
+  const std::string rid = retry["executionId"];
+  CHECK(s.wait_for(rid, "SUCCESS")["retryOf"] == eid);
+  CHECK(s.call("POST", "/api/v1/executions/missing/retry").first == 404);
+  CHECK(s.call("DELETE", "/api/v1/executions/" + rid).first == 204);
 
   CHECK(code(s.call("POST", "/api/v1/executions/" + eid + "/cancel").second) == "not_running");
   CHECK(s.call("POST", "/api/v1/executions/missing/cancel").first == 404);
@@ -818,6 +831,54 @@ TEST_CASE("api: boot recovery interrupts orphans and retries with retryOnCrash",
   // wb has no retryOnCrash: nothing new.
   CHECK(s.call("GET", "/api/v1/executions?workflowId=" + wb).second["items"].size() == 1);
   CHECK(s.api.recover() == 0);  // nothing left over
+}
+
+TEST_CASE("api: execution list pages stay fast over 100k rows", "[api][perf]") {
+  Server s;
+  s.writer
+      .submit([](sutra::storage::Connection& c) {
+        using namespace std::chrono;
+        static constexpr const char* kModes[] = {"cron", "webhook", "manual", "test"};
+        const sutra::SysMs t0 = sys_days{2026y / 1 / 1};
+        for (int i = 0; i < 100'000; ++i) {  // one run every 4 minutes from Jan 1 to Oct 13
+          const auto at = t0 + minutes{4 * i};
+          const auto h = std::format("{:012x}", at.time_since_epoch().count());
+          c.query("INSERT INTO executions(id, mode, status, started_at) VALUES (?, ?, ?, ?)")
+              .bind(std::format("{}-{}-7000-8000-{:012}", h.substr(0, 8), h.substr(8), i),
+                    kModes[i % 4], i % 10'000 == 7 ? "FAILED" : "SUCCESS",
+                    std::format("{:%FT%TZ}", at))
+              .run();
+        }
+        return 0;
+      })
+      .get();
+  // Worst cases: no match at all (full scan), rare matches, a date window deep in history.
+  for (const auto* query :
+       {"", "workflowId=missing", "status=FAILED", "status=FAILED&mode=test", "mode=test",
+        "mode=cron&from=2026-02-01T00:00:00.000Z&to=2026-02-02T00:00:00.000Z",
+        "from=2026-02-01T00:00:00.000Z", "to=2026-02-01T00:00:00.000Z",
+        "status=CANCELED&mode=cron"}) {
+    // Best of three: a bad plan is slow every time, a busy CI box only sometimes.
+    long long ms = 1'000'000;
+    unsigned st = 0;
+    for (int i = 0; i < 3; ++i) {
+      const auto t0 = std::chrono::steady_clock::now();
+      st = s.call("GET", std::string{"/api/v1/executions?"} + query).first;
+      ms = std::min<long long>(ms, std::chrono::duration_cast<std::chrono::milliseconds>(
+                                       std::chrono::steady_clock::now() - t0)
+                                       .count());
+    }
+    INFO(query << " took " << ms << " ms");
+    CHECK(st == 200);
+    CHECK(ms < 200);
+  }
+  CHECK(s.call("GET", "/api/v1/executions?status=FAILED").second["items"].size() == 10);
+  // One day is 360 runs, a quarter of them cron; the id range and started_at agree.
+  const auto day =
+      "/api/v1/executions?limit=200&mode=cron&from=2026-02-01T00:00:00.000Z"
+      "&to=2026-02-02T00:00:00.000Z";
+  CHECK(s.call("GET", day).second["items"].size() == 90);
+  CHECK(s.call("GET", "/api/v1/executions?from=nope").first == 400);
 }
 
 TEST_CASE("api: prune deletes by age and count, in small writer ops", "[api][retention]") {
