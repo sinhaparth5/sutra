@@ -481,6 +481,48 @@ TEST_CASE("api: activating a scheduleTrigger workflow runs it on its cron", "[ap
   CHECK(s.call("GET", "/api/v1/schedules").second["items"].empty());
 }
 
+TEST_CASE("api: schedules list triggers and missed fires", "[api][scheduler]") {
+  Server s;
+  const json hourly{{"version", 1},
+                    {"name", "hourly"},
+                    {"nodes",
+                     {{{"id", "t"},
+                       {"name", "Tick"},
+                       {"type", "scheduleTrigger"},
+                       {"parameters", {{"cron", "0 * * * *"}, {"timezone", "Asia/Tokyo"}}}}}},
+                    {"edges", json::array()}};
+  const std::string id = s.call("POST", "/api/v1/workflows", {{"definition", hourly}}).second["id"];
+  REQUIRE(s.call("POST", "/api/v1/workflows/" + id + "/activate").first == 200);
+  using namespace std::chrono;
+  const auto now = floor<milliseconds>(system_clock::now());
+  const auto iso = [](auto t) { return std::format("{:%FT%TZ}", floor<milliseconds>(t)); };
+  std::vector<sys_time<milliseconds>> fires;  // hour boundaries in (now - 3h, now - 1m)
+  for (auto h = ceil<hours>(now - hours{3}); h < now - minutes{1}; h += hours{1})
+    fires.push_back(h);
+  REQUIRE(fires.size() >= 2);
+  s.writer
+      .submit([&](sutra::storage::Connection& c) {
+        c.query("UPDATE workflows SET updated_at = ? WHERE id = ?")
+            .bind(iso(now - hours{3}), id)
+            .run();
+        c.query(
+             "INSERT INTO executions(id, workflow_id, mode, status, started_at) "
+             "VALUES ('c1', ?, 'cron', 'SUCCESS', ?)")
+            .bind(id, iso(fires[0] + seconds{5}))
+            .run();
+        return 0;
+      })
+      .get();
+  auto [st, body] = s.call("GET", "/api/v1/schedules?from=" + iso(now - hours{4}));
+  REQUIRE(st == 200);
+  const auto& item = body["items"][0];
+  CHECK(item["triggers"] ==
+        json::parse(R"([{"id":"t","cron":"0 * * * *","interval":null,"timezone":"Asia/Tokyo"}])"));
+  CHECK(item["runs"].size() == 1);
+  REQUIRE(item["missed"].size() == fires.size() - 1);  // fires[0] ran
+  CHECK(item["missed"][0]["at"] == iso(fires[1]));
+}
+
 TEST_CASE("api: stats count the last 24 hours", "[api]") {
   Server s;
   const json hourly{{"version", 1},

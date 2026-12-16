@@ -416,16 +416,38 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [workflowId, name, runs, upcoming]
+                      required: [workflowId, name, triggers, runs, upcoming, missed]
                       properties:
                         workflowId: { type: string }
                         name: { type: string }
+                        triggers:
+                          type: array
+                          description: The enabled scheduleTriggers' parameters
+                          items:
+                            type: object
+                            required: [id, cron, interval, timezone]
+                            properties:
+                              id: { type: string }
+                              cron: { type: [string, "null"] }
+                              interval: { type: [integer, "null"], description: seconds }
+                              timezone: { type: string }
                         runs:
                           type: array
                           description: Cron executions started in the window, oldest first
                           items: { $ref: "#/components/schemas/Execution" }
                         upcoming:
                           type: array
+                          items:
+                            type: object
+                            required: [at, triggerId]
+                            properties:
+                              at: { type: string, format: date-time }
+                              triggerId: { type: string }
+                        missed:
+                          type: array
+                          description: >
+                            Past fires in the window, since the workflow was last activated or saved,
+                            with no cron run started within a minute; at most 500
                           items:
                             type: object
                             required: [at, triggerId]

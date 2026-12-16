@@ -250,17 +250,50 @@ ApiResponse Api::list_schedules(const Req& rq) {
   s.bind(iso(from), iso(to));
   while (s.step()) runs[std::string{s.text(1)}].push_back(execution_row(s));
   json items = json::array();
-  auto w = r->query("SELECT id, name FROM workflows WHERE active = 1 ORDER BY name, id");
+  auto w = r->query(
+      "SELECT id, name, definition_json, updated_at FROM workflows WHERE active = 1 "
+      "ORDER BY name, id");
+  // A past fire is missed when no cron run started within a minute of it, counting only fires
+  // since the workflow was last activated or saved and more than a minute ago.
+  const auto until = std::min(to, now - std::chrono::minutes{1});
   while (w.step()) {
     const auto it = upcoming.find(std::string{w.text(0)});
     if (it == upcoming.end()) continue;
     json next = json::array();
     for (const auto& [at, tid] : it->second) next.push_back({{"at", iso(at)}, {"triggerId", tid}});
     const auto rr = runs.find(it->first);
+    static const json kNone = json::array();
+    const json& wf_runs = rr == runs.end() ? kNone : rr->second;
+    const auto wf = parse_workflow(std::string{w.text(2)});
+    json triggers = json::array();
+    for (const auto& n : wf.nodes)
+      if (n.type == "scheduleTrigger" && !n.disabled)
+        triggers.push_back({{"id", n.id},
+                            {"cron", n.parameters.value("cron", json{})},
+                            {"interval", n.parameters.value("interval", json{})},
+                            {"timezone", n.parameters.value("timezone", "UTC")}});
+    json missed = json::array();
+    const auto since = std::max(from, parse_iso(std::string{w.text(3)}).value_or(from));
+    for (const auto& [tid, sch] : schedules_of(wf)) {
+      // ponytail: looks at 2000 fires per trigger; an every-second cron only checks its first ~33m.
+      std::size_t n = 0;
+      for (auto at = next_fire(sch, since); at < until && n < 2000 && missed.size() < 500;
+           at = next_fire(sch, at), ++n) {
+        const auto lo = iso(at), hi = iso(at + std::chrono::minutes{1});
+        const auto started = [](const json& e) -> const std::string& {
+          return e["startedAt"].get_ref<const std::string&>();
+        };
+        const auto i = std::ranges::lower_bound(wf_runs, lo, {}, started);  // runs are sorted
+        if (i == wf_runs.end() || started(*i) >= hi)
+          missed.push_back({{"at", lo}, {"triggerId", tid}});
+      }
+    }
     items.push_back({{"workflowId", it->first},
                      {"name", w.text(1)},
-                     {"runs", rr == runs.end() ? json::array() : rr->second},
-                     {"upcoming", std::move(next)}});
+                     {"triggers", std::move(triggers)},
+                     {"runs", wf_runs},
+                     {"upcoming", std::move(next)},
+                     {"missed", std::move(missed)}});
   }
   return reply({{"from", iso(from)}, {"to", iso(to)}, {"items", std::move(items)}});
 }

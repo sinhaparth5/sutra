@@ -50,7 +50,7 @@ export const useTelemetry = () => useSyncExternalStore(subscribe, () => connecti
 
 const resync = (qc: QueryClient) =>
   Promise.all(
-    [['executions'], keys.stats].map((queryKey) =>
+    [['executions'], ['schedules'], keys.stats].map((queryKey) =>
       qc.invalidateQueries({ queryKey }, { cancelRefetch: false }),
     ),
   )
@@ -104,6 +104,8 @@ export function applyFrame(qc: QueryClient, f: Frame) {
       )
       bumpStats(qc, 'executions')
       setLastRun(qc, f.workflowId, () => ({ status: 'RUNNING', startedAt: f.serverTime }))
+      // ponytail: the timeline refetches per cron start/finish; patch it in place if crons get busy.
+      if (f.mode === 'cron') void qc.invalidateQueries({ queryKey: ['schedules'] }, { cancelRefetch: false })
       return
     }
     case 'NODE_RUNNING':
@@ -132,6 +134,7 @@ export function applyFrame(qc: QueryClient, f: Frame) {
       if (f.status === 'FAILED') bumpStats(qc, 'failed')
       setLastRun(qc, f.workflowId, (w) => w.lastExecution && { ...w.lastExecution, status: f.status })
       void qc.invalidateQueries({ queryKey: ['executions', 'lastRun', f.workflowId] }) // inspector panes
+      void qc.invalidateQueries({ queryKey: ['schedules'] }, { cancelRefetch: false }) // FINISHED has no mode
       qc.setQueriesData<Pages>(
         { queryKey: ['executions', 'list'] },
         (d) =>

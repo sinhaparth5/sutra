@@ -1184,9 +1184,23 @@ export interface operations {
             items: {
               workflowId: string
               name: string
+              /** @description The enabled scheduleTriggers' parameters */
+              triggers: {
+                id: string
+                cron: string | null
+                /** @description seconds */
+                interval: number | null
+                timezone: string
+              }[]
               /** @description Cron executions started in the window, oldest first */
               runs: components['schemas']['Execution'][]
               upcoming: {
+                /** Format: date-time */
+                at: string
+                triggerId: string
+              }[]
+              /** @description Past fires in the window, since the workflow was last activated or saved, with no cron run started within a minute; at most 500 */
+              missed: {
                 /** Format: date-time */
                 at: string
                 triggerId: string
