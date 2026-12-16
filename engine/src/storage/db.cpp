@@ -198,6 +198,21 @@ CREATE INDEX executions_status_id ON executions(status, id);
 CREATE INDEX executions_mode_id ON executions(mode, id);
 CREATE INDEX executions_workflow_id ON executions(workflow_id, id);
 )sql",
+    // v6: credential vault (#55/#56). key_id names the master key a row was encrypted under, so a
+    // start with the wrong key fails before any decrypt.
+    R"sql(
+CREATE TABLE credentials(
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  type       TEXT NOT NULL,
+  key_id     TEXT NOT NULL,
+  ciphertext BLOB NOT NULL,
+  iv         BLOB NOT NULL,
+  tag        BLOB NOT NULL,
+  created_at TEXT,
+  updated_at TEXT
+);
+)sql",
 };
 }  // namespace
 

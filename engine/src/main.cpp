@@ -26,6 +26,7 @@
 #include "core/nodes.hpp"
 #include "core/queue.hpp"
 #include "core/validate.hpp"
+#include "security/master_key.hpp"
 #include "server/api.hpp"
 #include "server/http_server.hpp"
 #include "server/telemetry.hpp"
@@ -63,6 +64,8 @@ void usage(std::FILE* out) {
                "                  executions before canceling them (default 30)\n"
                "  --log-format <f>  pretty (default) | json\n"
                "  --log-level <l>   debug | info (default) | warn | error\n"
+               "  env SUTRA_ENCRYPTION_KEY: master key (sutra keygen), else <data>/encryption.key\n"
+               "      (created 0600 on first start). Back it up: credentials need it.\n"
                "  env SUTRA_EXECUTIONS_MAX_AGE_DAYS (14), SUTRA_EXECUTIONS_MAX_COUNT (10000):\n"
                "      finished executions past either limit are deleted hourly\n"
                "\nrun <file> [options]\n"
@@ -124,6 +127,8 @@ int serve(std::span<char*> args) {
   // checkpoints the WAL last).
   try {
     sutra::storage::Database db{data_dir};
+    const auto key = sutra::security::load_master_key(data_dir);
+    sutra::security::check_key(db.writer(), *key);
     sutra::storage::Writer writer{db.writer()};
     sutra::WorkerPool pool;
     sutra::server::Telemetry telemetry;
@@ -438,6 +443,10 @@ int main(int argc, char** argv) {
   if (cmd == "serve") return serve(args.subspan(1));
   if (cmd == "validate") return validate(args.subspan(1));
   if (cmd == "run") return run(args.subspan(1));
+  if (cmd == "keygen") {
+    std::printf("%s\n", sutra::security::keygen().c_str());
+    return 0;
+  }
   for (const auto& c : kCommands) {
     if (c.name == cmd) {
       std::fprintf(stderr, "sutra %s: not implemented yet\n", args[0]);
