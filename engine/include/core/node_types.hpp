@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -27,6 +28,8 @@ struct NodeSpec {
   NodeType type;
   nlohmann::json schema;  // JSON Schema of `parameters`; drives the UI form renderer
   std::function<std::unique_ptr<NodeRunner>()> make;  // null until the node is implemented
+  // Manifest nodes: {displayName, icon, category, credentialType}, merged into schemas().
+  nlohmann::json meta = nlohmann::json::object();
 };
 
 class NodeRegistry {
@@ -35,15 +38,19 @@ class NodeRegistry {
   // the name; ponytail: outputs/required views must still outlive the registry (static data).
   void add(NodeSpec spec);
   const NodeSpec* find(std::string_view type) const;
-  // [{type, trigger, inputs, outputs, casePorts, parameters: <schema>}] sorted by type.
+  // [{type, trigger, inputs, outputs, casePorts, parameters: <schema>, ...meta}] sorted by type.
   nlohmann::json schemas() const;
 
  private:
   std::map<std::string, NodeSpec, std::less<>> specs_;
 };
 
-// The v1 node catalog.
+// The v1 node catalog: native nodes, the manifests embedded from nodes/*.json, and whatever
+// load_custom_nodes added.
 const NodeRegistry& builtin_registry();
+// Adds every <dir>/*.json manifest (core/manifest.hpp). Invalid ones are logged and skipped; a
+// type that already exists throws. Call at boot, before any execution or API thread starts.
+void load_custom_nodes(const std::filesystem::path& dir);
 const NodeType* builtin_node_type(std::string_view type);
 
 }  // namespace sutra

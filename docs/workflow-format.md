@@ -117,6 +117,33 @@ Any string inside `parameters` may contain `{{ … }}` JavaScript, evaluated per
 - Mixed text renders a template: `"n={{ 1 + 1 }}"` → `"n=2"`; strings as-is, `null`/`undefined` as `""`, everything else as JSON.
 - An error fails the node with the parameter path and source, e.g. `parameters.url: TypeError: … in {{ $json.a.b }}`.
 
+### Manifest nodes
+
+Types such as `github.createIssue` come from declarative JSON manifests: the ones in `nodes/*.json` are built into the binary, and `<data>/custom-nodes/*.json` are loaded when `sutra serve` or `sutra run` starts (restart to pick up changes). An invalid manifest is logged and skipped; one whose `type` already exists stops the start. Check a file with `sutra validate --manifest file.json`. The format is [`nodes/schema.json`](../nodes/schema.json):
+
+```json
+{
+  "type": "acme.listUsers", "displayName": "Acme: list users", "category": "Acme", "icon": "users",
+  "credentialType": "bearerToken",
+  "parameters": [
+    { "name": "team", "type": "string", "required": true },
+    { "name": "baseUrl", "type": "string", "default": "https://api.acme.dev" }
+  ],
+  "request": {
+    "method": "GET",
+    "url": "{{ $parameter.baseUrl }}/teams/{{ encodeURIComponent($parameter.team) }}/users",
+    "headers": { "X-Acme-Key": "{{ $credential.token }}" }
+  },
+  "pagination": { "type": "cursor", "param": "after", "next": "meta.next" },
+  "output": "data"
+}
+```
+
+- `parameters`: the JSON Schema of each parameter (what `/node-types` serves and the editor renders), plus `name`, `required` and `default`. With `credentialType`, the node also takes a required `credential` parameter: the id of a credential of that type.
+- `request`: `httpRequest` parameters, resolved per input item. Besides the usual bindings it sees `$parameter` (the node's resolved parameters, with defaults) and `$credential` (the credential's decrypted data; the node's own parameters cannot see it). `query`, `headers` and `body` entries that resolve to `null` are dropped, so unset optional parameters disappear. `bodyType` defaults to `json` when there is a `body`; `auth` defaults to the credential, applied as in `httpRequest` (OAuth2 refresh and 401 retry included).
+- `pagination`: `cursor` puts the value at path `next` of each response into query parameter `param` until it is `null` or `""`; `page` counts `param` up from `start` (1) until a page selects no items; `linkHeader` follows `Link: <…>; rel="next"`. At most `maxPages` (100) requests per input item.
+- `output`: a dot path into the response body (`data.items`, `$.results.0`); an array becomes one item per element, a scalar `{data: …}`. Default: the whole body, one item.
+
 ## Edge
 
 | Field | Type | Default | Notes |

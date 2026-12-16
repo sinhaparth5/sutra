@@ -714,6 +714,11 @@ components:
         outputs: { type: array, items: { type: string } }
         casePorts: { type: boolean }
         parameters: { type: object, description: JSON Schema of the node's parameters }
+        displayName: { type: string, description: manifest nodes only (docs/workflow-format.md) }
+        description: { type: string }
+        icon: { type: string }
+        category: { type: string }
+        credentialType: { type: string, description: the credential type its `credential` parameter takes }
 
     ExecutionStatus:
       enum: [QUEUED, RUNNING, SUCCESS, FAILED, CANCELED, INTERRUPTED]

@@ -1,8 +1,13 @@
 #include "core/node_types.hpp"
 
-#include "core/nodes.hpp"
-
+#include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <type_traits>
+
+#include "core/log.hpp"
+#include "core/manifest.hpp"
+#include "core/nodes.hpp"
 
 namespace sutra {
 
@@ -28,6 +33,7 @@ nlohmann::json NodeRegistry::schemas() const {
                    {"outputs", std::move(outputs)},
                    {"casePorts", s.type.case_ports},
                    {"parameters", s.schema}});
+    out.back().update(s.meta);
   }
   return out;
 }
@@ -183,10 +189,26 @@ std::map<std::string_view, Native> natives() {
   };
 }
 
-}  // namespace
+// Invalid manifest: logged and skipped (false). Type taken: throws.
+bool add_manifest(NodeRegistry& r, std::string_view file, std::string_view text) {
+  NodeSpec spec;
+  try {
+    spec = manifest_spec(json::parse(text));
+  } catch (const std::exception& e) {
+    log::error("node manifest {} skipped: {}", file, e.what());
+    return false;
+  }
+  if (r.find(spec.type.type))
+    throw std::runtime_error("node manifest " + std::string{file} + ": type " +
+                             std::string{spec.type.type} + " already exists");
+  r.add(std::move(spec));
+  return true;
+}
 
-const NodeRegistry& builtin_registry() {
-  static const NodeRegistry kRegistry = [] {
+// ponytail: one process-wide registry, written only at boot (load_custom_nodes) before any
+// reader thread exists; guard it if nodes are ever installed at runtime.
+NodeRegistry& registry() {
+  static NodeRegistry kRegistry = [] {
     const std::vector<NodeType> types = {
         {.type = "manualTrigger", .trigger = true, .inputs = 0, .outputs = {"main"}},
         {.type = "scheduleTrigger", .trigger = true, .inputs = 0, .outputs = {"main"}},
@@ -219,11 +241,30 @@ const NodeRegistry& builtin_registry() {
       }
       r.add({.type = t,
              .schema = std::move(schema),
-             .make = it != impl.end() ? it->second.make : nullptr});
+             .make = it != impl.end() ? it->second.make : nullptr,
+             .meta = json::object()});
     }
+    for (const auto& [file, text] : embedded_manifests()) add_manifest(r, file, text);
     return r;
   }();
   return kRegistry;
+}
+
+}  // namespace
+
+const NodeRegistry& builtin_registry() { return registry(); }
+
+void load_custom_nodes(const std::filesystem::path& dir) {
+  std::error_code ec;
+  std::vector<std::filesystem::path> files;
+  for (const auto& e : std::filesystem::directory_iterator{dir, ec})
+    if (e.path().extension() == ".json") files.push_back(e.path());
+  std::ranges::sort(files);
+  for (const auto& f : files) {
+    std::ifstream in{f, std::ios::binary};
+    const std::string text{std::istreambuf_iterator<char>{in}, {}};
+    if (add_manifest(registry(), f.string(), text)) log::info("custom node {} loaded", f.string());
+  }
 }
 
 const NodeType* builtin_node_type(std::string_view type) {

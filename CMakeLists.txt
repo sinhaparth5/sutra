@@ -34,6 +34,34 @@ endif()
 
 include(cmake/EmbedAssets.cmake)
 
+# nodes/*.json (but schema.json) -> embedded_manifests() as raw string literals. Re-run at
+# configure time; editing a manifest re-configures, and an unchanged output is not rewritten.
+file(GLOB SUTRA_MANIFESTS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/nodes/*.json)
+list(REMOVE_ITEM SUTRA_MANIFESTS ${CMAKE_SOURCE_DIR}/nodes/schema.json)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SUTRA_MANIFESTS})
+set(_manifests "")
+foreach(_f IN LISTS SUTRA_MANIFESTS)
+  file(READ ${_f} _text)
+  get_filename_component(_name ${_f} NAME)
+  string(APPEND _manifests "    {\"${_name}\", R\"sutra_manifest(${_text})sutra_manifest\"},\n")
+endforeach()
+set(SUTRA_EMBEDDED_MANIFESTS ${CMAKE_BINARY_DIR}/generated/embedded_manifests.cpp)
+file(WRITE ${SUTRA_EMBEDDED_MANIFESTS}.tmp "// Generated from nodes/*.json by CMakeLists.txt. Do not edit.
+#include \"core/manifest.hpp\"
+
+namespace sutra {
+namespace {
+using M = std::pair<std::string_view, std::string_view>;
+const M kManifests[] = {
+${_manifests}    {\"\", \"\"},  // keeps the array non-empty
+};
+}  // namespace
+
+std::span<const M> embedded_manifests() { return std::span{kManifests}.first(std::size(kManifests) - 1); }
+}  // namespace sutra
+")
+configure_file(${SUTRA_EMBEDDED_MANIFESTS}.tmp ${SUTRA_EMBEDDED_MANIFESTS} COPYONLY)
+
 # Applied to our targets only, never to third-party code.
 add_library(sutra_warnings INTERFACE)
 target_compile_options(sutra_warnings INTERFACE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror)
@@ -54,7 +82,7 @@ endif()
 file(GLOB_RECURSE SUTRA_CORE_SOURCES CONFIGURE_DEPENDS engine/src/*.cpp)
 list(REMOVE_ITEM SUTRA_CORE_SOURCES ${CMAKE_SOURCE_DIR}/engine/src/main.cpp)
 
-add_library(sutra_core STATIC ${SUTRA_CORE_SOURCES} ${SUTRA_EMBEDDED_ASSETS})
+add_library(sutra_core STATIC ${SUTRA_CORE_SOURCES} ${SUTRA_EMBEDDED_ASSETS} ${SUTRA_EMBEDDED_MANIFESTS})
 target_include_directories(sutra_core PUBLIC engine/include)
 target_compile_definitions(sutra_core PUBLIC
   SUTRA_VERSION="${PROJECT_VERSION}" SUTRA_GIT_SHA="${SUTRA_GIT_SHA}")

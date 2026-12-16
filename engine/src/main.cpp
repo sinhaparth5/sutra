@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -23,6 +24,7 @@
 
 #include "core/executor.hpp"
 #include "core/log.hpp"
+#include "core/manifest.hpp"
 #include "core/nodes.hpp"
 #include "core/queue.hpp"
 #include "core/validate.hpp"
@@ -46,7 +48,7 @@ struct Command {
 constexpr Command kCommands[] = {
     {"serve", "Start the HTTP server, scheduler and editor UI"},
     {"run", "Run a workflow file once and print the result"},
-    {"validate", "Check a workflow file for errors"},
+    {"validate", "Check a workflow (or --manifest node manifest) file for errors"},
     {"keygen", "Generate a master key for the credential vault"},
     {"export", "Export workflows from the data directory"},
 };
@@ -78,7 +80,9 @@ void usage(std::FILE* out) {
                "  --timeout <s>      cancel the execution after s seconds\n"
                "  --ca-file <file>   CA bundle for httpRequest\n"
                "  exit 0 success, 1 failed, 2 invalid workflow, 64 usage, 130/143 interrupted\n"
+               "  custom nodes: <data>/custom-nodes/*.json, loaded at start (serve and run)\n"
                "\nvalidate <file> [--json]\n"
+               "validate --manifest <file> [--json]   check a node manifest\n"
                "  exit 0 valid, 1 invalid, 64 usage\n"
                "\n  --version       print version\n  --help          show this help\n");
 }
@@ -127,6 +131,7 @@ int serve(std::span<char*> args) {
   // retention, HTTP. Shutdown runs back up that list; destructors finish it (writer drains and
   // checkpoints the WAL last).
   try {
+    sutra::load_custom_nodes(std::filesystem::path{data_dir} / "custom-nodes");
     sutra::storage::Database db{data_dir};
     const auto key = sutra::security::load_master_key(data_dir);
     sutra::security::check_key(db.writer(), *key);
@@ -190,10 +195,12 @@ int serve(std::span<char*> args) {
 
 int validate(std::span<char*> args) {
   const char* file = nullptr;
-  bool json = false;
+  bool json = false, manifest = false;
   for (const std::string_view a : args) {
     if (a == "--json") {
       json = true;
+    } else if (a == "--manifest") {
+      manifest = true;
     } else if (!file && !a.starts_with("-")) {
       file = a.data();
     } else {
@@ -202,7 +209,7 @@ int validate(std::span<char*> args) {
     }
   }
   if (!file) {
-    std::fprintf(stderr, "Usage: sutra validate <workflow.json> [--json]\n");
+    std::fprintf(stderr, "Usage: sutra validate [--manifest] <file.json> [--json]\n");
     return kExitUsage;
   }
   std::ifstream in{file, std::ios::binary};
@@ -211,7 +218,16 @@ int validate(std::span<char*> args) {
     return 1;
   }
   const std::string text{std::istreambuf_iterator<char>{in}, {}};
-  const auto diags = sutra::validate_workflow(text);
+  std::vector<sutra::Diagnostic> diags;
+  if (!manifest) {
+    diags = sutra::validate_workflow(text);
+  } else {
+    try {
+      (void)sutra::manifest_spec(nlohmann::json::parse(text));
+    } catch (const std::exception& e) {  // parse_error or invalid_argument
+      diags.push_back({sutra::Diagnostic::Severity::Error, "", e.what()});
+    }
+  }
   const bool ok = !sutra::has_errors(diags);
 
   if (json) {
@@ -302,6 +318,12 @@ int run(std::span<char*> args) {
     wf = sutra::parse_workflow(*text);
   } catch (const sutra::WorkflowError& e) {
     std::fprintf(stderr, "%s: error: %s\n", file.c_str(), e.what());
+    return kExitInvalid;
+  }
+  try {
+    sutra::load_custom_nodes(std::filesystem::path{data_dir} / "custom-nodes");
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "sutra run: %s\n", e.what());
     return kExitInvalid;
   }
   const auto diags = sutra::validate(wf);

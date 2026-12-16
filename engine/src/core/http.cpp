@@ -356,24 +356,27 @@ json http_fetch(const json& params, std::stop_token stop) {
   return result(params, call(params, stop));
 }
 
+json http_send(json p, NodeContext& ctx, std::stop_token stop) {
+  const json auth = p.value("auth", json::object());
+  std::string token;
+  if (auth.value("type", "") == "credential") token = apply_credential(p, ctx, "");
+  Response res = call(p, stop);
+  if (!token.empty() && res.code == CURLE_OK && res.status == 401) {
+    p["auth"] = auth;  // revoked or expired early: one forced refresh, one retry
+    apply_credential(p, ctx, token);
+    res = call(p, stop);
+  }
+  return result(p, res);
+}
+
 Outputs http_request(NodeContext& ctx, std::stop_token stop) {
   Outputs out{{"main", {}}};
   const Items none;
   const Items& in = ctx.inputs.empty() ? none : ctx.inputs[0];
   expr::Resolver r{ctx, stop};
   const auto run = [&](const Item& item, std::size_t i) {
-    json p = r.resolve(ctx.parameters, item, i);
-    const json auth = p.value("auth", json::object());
-    std::string token;
-    if (auth.value("type", "") == "credential") token = apply_credential(p, ctx, "");
-    Response res = call(p, stop);
-    if (!token.empty() && res.code == CURLE_OK && res.status == 401) {
-      p["auth"] = auth;  // revoked or expired early: one forced refresh, one retry
-      apply_credential(p, ctx, token);
-      res = call(p, stop);
-    }
     Item o;
-    o.json = result(p, res);
+    o.json = http_send(r.resolve(ctx.parameters, item, i), ctx, stop);
     o.paired = PairedItem{.item = static_cast<int>(i), .input = 0};
     out["main"].push_back(std::move(o));
   };

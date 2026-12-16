@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <thread>
 
+#include "core/manifest.hpp"
 #include "core/runner.hpp"
 
 using namespace sutra;
@@ -132,7 +133,7 @@ TEST_CASE("cancellation is not retried or routed") {
 
 TEST_CASE("registry exposes every schema and accepts new types") {
   const auto all = builtin_registry().schemas();
-  CHECK(all.size() == 11);
+  CHECK(all.size() >= 11 + embedded_manifests().size());  // + custom nodes another test loaded
   const auto http =
       std::ranges::find_if(all, [](const auto& s) { return s["type"] == "httpRequest"; });
   REQUIRE(http != all.end());

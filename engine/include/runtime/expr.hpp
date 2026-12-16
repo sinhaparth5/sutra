@@ -43,9 +43,14 @@ class Resolver {
  public:
   explicit Resolver(const NodeContext& ctx, std::stop_token stop = {}, js::Limits limits = {});
 
-  // Throws std::runtime_error naming the parameter path and the expression source when an
-  // expression fails.
-  nlohmann::json resolve(const nlohmann::json& params, const Item& item, std::size_t item_index);
+  // Throws std::runtime_error naming the parameter path (from `root`) and the expression source
+  // when an expression fails.
+  nlohmann::json resolve(const nlohmann::json& params, const Item& item, std::size_t item_index,
+                         const std::string& root = "parameters");
+
+  // Adds (or replaces) a frozen global binding, e.g. $parameter and $credential for manifest
+  // nodes. Never define a secret in a resolver whose results land in items.
+  void define(const std::string& name, const nlohmann::json& value);
 
   // For nodes that run their own JavaScript (Code): the sandbox holding the bindings above, made
   // on first call, and rebinding $json, $binary, $itemIndex and $input.item to `item`.

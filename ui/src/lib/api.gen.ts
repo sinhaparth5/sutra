@@ -463,6 +463,13 @@ export interface components {
       casePorts: boolean
       /** @description JSON Schema of the node's parameters */
       parameters: Record<string, never>
+      /** @description manifest nodes only (docs/workflow-format.md) */
+      displayName?: string
+      description?: string
+      icon?: string
+      category?: string
+      /** @description the credential type its `credential` parameter takes */
+      credentialType?: string
     }
     /** @enum {unknown} */
     ExecutionStatus: 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'CANCELED' | 'INTERRUPTED'

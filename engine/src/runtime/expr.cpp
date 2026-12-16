@@ -53,6 +53,7 @@ constexpr const char* kPrelude = R"js("use strict";
   define("$today", time(ctx.today));
   define("$execution", ctx.execution);
   define("$workflow", ctx.workflow);
+  Object.defineProperty(g, "__define", { value: (k) => { define(k, g.__value); delete g.__value; } });
   Object.defineProperty(g, "__bind", { value: () => {
     const { item, index } = g.__item;
     delete g.__item;
@@ -144,11 +145,19 @@ std::optional<std::string> check(std::string_view s) {
 Resolver::Resolver(const NodeContext& ctx, std::stop_token stop, js::Limits limits)
     : ctx_(ctx), stop_(std::move(stop)), limits_(limits) {}
 
-json Resolver::resolve(const json& params, const Item& item, std::size_t item_index) {
+json Resolver::resolve(const json& params, const Item& item, std::size_t item_index,
+                       const std::string& root) {
   item_ = &item;
   index_ = item_index;
   bound_ = false;
-  return walk(params, "parameters");
+  return walk(params, root);
+}
+
+void Resolver::define(const std::string& name, const json& value) {
+  auto& s = scope();
+  for (auto r : {s.set("__value", value),
+                 s.eval("__define(" + json(name).dump() + ")").transform([](auto&&) {})})
+    if (!r) throw std::runtime_error("binding " + name + ": " + describe(r.error()));
 }
 
 js::Scope& Resolver::scope() {

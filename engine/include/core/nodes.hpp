@@ -36,6 +36,9 @@ Outputs http_request(NodeContext& ctx, std::stop_token stop);
 // One request from httpRequest-style parameters (retries included) -> its result; throws on
 // transport errors and HTTP >= 400. The OAuth2 token calls use it.
 nlohmann::json http_fetch(const nlohmann::json& params, std::stop_token stop = {});
+// One request from resolved httpRequest parameters, as the node sends it: auth.type "credential"
+// is applied, and an oauth2 token answered with 401 is refreshed once and retried.
+nlohmann::json http_send(nlohmann::json params, NodeContext& ctx, std::stop_token stop);
 void set_http_ca_file(std::string path);  // overrides the system CA bundle; call before any run
 // One process per input item (argv, no shell unless parameters.shell) in its own process group,
 // stdout/stderr captured up to maxOutputBytes each. On `stop`: SIGTERM to the group, SIGKILL
