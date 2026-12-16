@@ -181,11 +181,13 @@ namespace {
 constexpr std::string_view kPrefix = "/api/v1";
 }  // namespace
 
-Api::Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, std::string token)
+Api::Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, std::string token,
+         const security::MasterKey* key)
     : db_(db),
       writer_(writer),
       queue_(queue),
       token_(std::move(token)),
+      key_(key),
       scheduler_([this](const std::string& w, const std::string& t) { fire_cron(w, t); }) {}
 
 void Api::load_triggers() {
@@ -290,6 +292,12 @@ std::span<const Api::Route> Api::routes() {
       {"POST", "/executions/{id}/cancel", &Api::cancel_execution},
       {"POST", "/executions/{id}/retry", &Api::retry_execution},
       {"DELETE", "/executions/{id}", &Api::delete_execution},
+      {"GET", "/credentials", &Api::list_credentials},
+      {"POST", "/credentials", &Api::create_credential},
+      {"GET", "/credentials/{id}", &Api::read_credential},
+      {"PUT", "/credentials/{id}", &Api::update_credential},
+      {"DELETE", "/credentials/{id}", &Api::delete_credential},
+      {"POST", "/credentials/{id}/test", &Api::test_credential},
   };
   return table;
 }

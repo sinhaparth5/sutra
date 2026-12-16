@@ -29,7 +29,8 @@ Outputs call(json params, Items in = {Item{}}, std::stop_token stop = {}) {
                   .upstream = {},
                   .log = {},
                   .emit = {},
-                  .respond = {}};
+                  .respond = {},
+                  .credential = {}};
   return execute_command(ctx, stop);
 }
 

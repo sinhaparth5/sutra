@@ -95,6 +95,8 @@ class Executor {
   ExecutionResult run(const Workflow& wf, ExecutionRequest req, std::stop_token cancel = {});
 
   Backoff backoff;  // retryOnFail delays
+  // NodeContext::credential for every node; serve sets it to the vault.
+  std::function<nlohmann::json(const std::string& id)> credentials;
 
  private:
   WorkerPool& pool_;

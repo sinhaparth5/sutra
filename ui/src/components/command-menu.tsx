@@ -2,6 +2,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
 import {
+  Command,
   CommandDialog,
   CommandEmpty,
   CommandGroup,
@@ -33,26 +34,29 @@ export function CommandMenu({
 
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
-      <CommandInput placeholder="Go to…" />
-      <CommandList>
-        <CommandEmpty>No results.</CommandEmpty>
-        {nav.map((group) => (
-          <CommandGroup key={group.label} heading={group.label}>
-            {group.items.map((item) => (
-              <CommandItem
-                key={item.to}
-                onSelect={() => {
-                  onOpenChange(false)
-                  void navigate({ to: item.to })
-                }}
-              >
-                <item.icon />
-                {item.title}
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        ))}
-      </CommandList>
+      {/* cmdk parts need a <Command> root for their store; CommandDialog doesn't add one. */}
+      <Command>
+        <CommandInput placeholder="Go to…" />
+        <CommandList>
+          <CommandEmpty>No results.</CommandEmpty>
+          {nav.map((group) => (
+            <CommandGroup key={group.label} heading={group.label}>
+              {group.items.map((item) => (
+                <CommandItem
+                  key={item.to}
+                  onSelect={() => {
+                    onOpenChange(false)
+                    void navigate({ to: item.to })
+                  }}
+                >
+                  <item.icon />
+                  {item.title}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ))}
+        </CommandList>
+      </Command>
     </CommandDialog>
   )
 }

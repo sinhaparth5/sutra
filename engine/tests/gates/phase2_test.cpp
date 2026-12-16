@@ -30,7 +30,8 @@ NodeContext context(const Node& node, std::vector<Items> inputs = {}) {
           .upstream = {},
           .log = {},
           .emit = {},
-          .respond = {}};
+          .respond = {},
+          .credential = {}};
 }
 
 json resolve(const json& params, const json& item = json::object()) {

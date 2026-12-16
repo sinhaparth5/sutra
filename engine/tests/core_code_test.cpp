@@ -40,7 +40,8 @@ Run code(const std::string& body, const json& inputs = json::array(),
                   .upstream = {},
                   .log = [&](std::string_view l) { r.logs.emplace_back(l); },
                   .emit = {},
-                  .respond = {}};
+                  .respond = {},
+                  .credential = {}};
   struct Runner : NodeRunner {
     NodeResult run(NodeContext& c, std::stop_token stop) override { return code_node(c, stop); }
   } runner;

@@ -213,8 +213,6 @@ Response send(const json& p, std::stop_token stop) {
     curl_easy_setopt(e, CURLOPT_PASSWORD, password.c_str());
   } else if (auth_type == "bearer") {
     add_header("Authorization: Bearer " + auth.value("token", ""));
-  } else if (auth_type == "credential") {
-    throw std::runtime_error("credential auth needs the credential vault (Phase 5)");
   } else if (auth_type != "none") {
     throw std::runtime_error("auth.type must be none, basic or bearer");
   }
@@ -323,6 +321,30 @@ json result(const json& p, const Response& r) {
   return body.is_object() ? body : json{{"data", std::move(body)}};
 }
 
+// auth {type: credential, credential: id} -> the plain auth (or header) it stands for, in place.
+// The secret lives only in this resolved copy of the parameters, never in items.
+void apply_credential(json& p, NodeContext& ctx) {
+  auto& auth = p["auth"];
+  if (!ctx.credential)
+    throw std::runtime_error("credentials need the vault: run under sutra serve");
+  const auto c = ctx.credential(auth.value("credential", ""));
+  const auto& d = c["data"];
+  const auto field = [&](const char* k) { return d.value(k, ""); };
+  const auto type = c["type"].get<std::string>();
+  if (type == "bearerToken" || type == "githubToken") {
+    auth = {{"type", "bearer"}, {"token", field("token")}};
+  } else if (type == "oauth2") {  // ponytail: no refresh until #57
+    auth = {{"type", "bearer"}, {"token", field("accessToken")}};
+  } else if (type == "httpBasic") {
+    auth = {{"type", "basic"}, {"user", field("user")}, {"password", field("password")}};
+  } else if (type == "httpHeader") {
+    p["headers"][field("name")] = field("value");
+    auth = {{"type", "none"}};
+  } else {
+    throw std::runtime_error("credential type " + type + " cannot authenticate an HTTP request");
+  }
+}
+
 }  // namespace
 
 void set_http_ca_file(std::string path) { g_ca_file = std::move(path); }
@@ -333,7 +355,8 @@ Outputs http_request(NodeContext& ctx, std::stop_token stop) {
   const Items& in = ctx.inputs.empty() ? none : ctx.inputs[0];
   expr::Resolver r{ctx, stop};
   const auto run = [&](const Item& item, std::size_t i) {
-    const json p = r.resolve(ctx.parameters, item, i);
+    json p = r.resolve(ctx.parameters, item, i);
+    if (p.contains("auth") && p["auth"].value("type", "") == "credential") apply_credential(p, ctx);
     Item o;
     o.json = result(p, call(p, stop));
     o.paired = PairedItem{.item = static_cast<int>(i), .input = 0};

@@ -456,6 +456,89 @@ paths:
                               triggerId: { type: string }
         "400": { $ref: "#/components/responses/BadRequest" }
 
+  /credentials:
+    get:
+      summary: Every credential, secret fields masked
+      operationId: listCredentials
+      responses:
+        "200":
+          description: Credentials sorted by name
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Credential" } }
+        "503": { $ref: "#/components/responses/VaultUnavailable" }
+    post:
+      summary: Create a credential; data is encrypted (AES-256-GCM) at rest
+      operationId: createCredential
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, type]
+              properties:
+                name: { type: string }
+                type: { $ref: "#/components/schemas/CredentialType" }
+                data: { type: object, additionalProperties: { type: string } }
+      responses:
+        "201":
+          description: The credential, masked
+          content: { application/json: { schema: { $ref: "#/components/schemas/Credential" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "503": { $ref: "#/components/responses/VaultUnavailable" }
+
+  /credentials/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      summary: One credential, secret fields masked
+      operationId: readCredential
+      responses:
+        "200":
+          description: The credential
+          content: { application/json: { schema: { $ref: "#/components/schemas/Credential" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      summary: Rename or change fields; an omitted field (or one sent as ••••) keeps its value
+      operationId: updateCredential
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                data: { type: object, additionalProperties: { type: string } }
+      responses:
+        "200":
+          description: The credential, masked
+          content: { application/json: { schema: { $ref: "#/components/schemas/Credential" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      summary: Delete a credential
+      operationId: deleteCredential
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /credentials/{id}/test:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      summary: Check the credential decrypts and its secret fields are set
+      operationId: testCredential
+      responses:
+        "200":
+          description: The verdict
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, message]
+                properties: { ok: { type: boolean }, message: { type: string } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -486,6 +569,9 @@ components:
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     Conflict:
       description: "`version_conflict`, `running` or `not_running`"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    VaultUnavailable:
+      description: "`vault_unavailable`: no encryption key loaded"
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   schemas:
@@ -654,3 +740,25 @@ components:
         type: object
         required: [json]
         properties: { json: { type: object, additionalProperties: true } }
+
+    CredentialType:
+      type: string
+      description: >
+        Fields (secret ones marked *): httpBasic user, password*; httpHeader name, value*;
+        bearerToken token*; githubToken token*; oauth2 clientId, clientSecret*, tokenUrl, scope,
+        accessToken*, refreshToken*
+      enum: [httpBasic, httpHeader, bearerToken, githubToken, oauth2]
+
+    Credential:
+      type: object
+      required: [id, name, type, data, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        type: { $ref: "#/components/schemas/CredentialType" }
+        data:
+          type: object
+          description: Every field of the type; a set secret field reads "••••", an unset one ""
+          additionalProperties: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }

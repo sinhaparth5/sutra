@@ -14,6 +14,7 @@
 #include "core/queue.hpp"
 #include "scheduler/scheduler.hpp"
 #include "scheduler/webhooks.hpp"
+#include "security/master_key.hpp"
 #include "storage/db.hpp"
 #include "storage/writer.hpp"
 
@@ -38,9 +39,10 @@ using WebhookDone = std::function<void(WebhookReply)>;
 // queries starve the acceptor.
 class Api {
  public:
-  // An empty token turns auth off; serve passes $SUTRA_API_TOKEN.
-  Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue,
-      std::string token = "");
+  // An empty token turns auth off; serve passes $SUTRA_API_TOKEN. Without a key the /credentials
+  // routes answer 503.
+  Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, std::string token = "",
+      const security::MasterKey* key = nullptr);
 
   // target: path under /api/v1 plus query string. authorization: the Authorization header.
   ApiResponse handle(std::string_view method, std::string_view target, std::string_view body,
@@ -86,8 +88,15 @@ class Api {
   };
   static std::span<const Route> routes();
 
-  // Handlers: api_workflows.cpp, api_executions.cpp, api_webhooks.cpp.
+  // Handlers: api_workflows.cpp, api_executions.cpp, api_webhooks.cpp, api_credentials.cpp.
   ApiResponse cancel_execution(const Req& rq);
+  ApiResponse create_credential(const Req& rq);
+  ApiResponse delete_credential(const Req& rq);
+  ApiResponse list_credentials(const Req& rq);
+  ApiResponse read_credential(const Req& rq);
+  ApiResponse test_credential(const Req& rq);
+  ApiResponse update_credential(const Req& rq);
+  const security::MasterKey& vault_key() const;  // 503 without one
   ApiResponse check_workflow(const Req& rq);
   ApiResponse create_workflow(const Req& rq);
   ApiResponse delete_execution(const Req& rq);
@@ -129,6 +138,7 @@ class Api {
   storage::Writer& writer_;
   ExecutionQueue& queue_;
   std::string token_;
+  const security::MasterKey* key_;
   WebhookRouter router_;
   Scheduler scheduler_;  // last: its thread calls fire_cron, so it stops first
 };

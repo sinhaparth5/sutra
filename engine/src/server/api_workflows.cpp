@@ -31,7 +31,7 @@ ApiResponse Api::preview_expression(const Req& rq) {
   if (!j.is_object()) throw HttpError{400, "bad_request", "\"json\" must be an object"};
   const Node node;
   const NodeContext ctx{.node = node, .inputs = {}, .parameters = {}, .execution = {},
-                        .upstream = {}, .log = {}, .emit = {}, .respond = {}};
+                        .upstream = {}, .log = {}, .emit = {}, .respond = {}, .credential = {}};
   // Runs on the HTTP thread: a short deadline keeps a runaway loop from stalling it.
   expr::Resolver r{ctx, {}, {.memory = 16 << 20, .timeout = std::chrono::milliseconds{250}}};
   try {

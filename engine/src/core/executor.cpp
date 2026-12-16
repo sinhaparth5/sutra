@@ -1,6 +1,7 @@
 #include "core/executor.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <format>
 #include <stdexcept>
@@ -55,12 +56,29 @@ std::string now_iso() {
       "{:%FT%TZ}", std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now()));
 }
 
+// Stored copies only (the run still sees them): secret-bearing headers of an item's top-level
+// `headers` object, as webhook triggers and fullResponse emit them.
+nlohmann::json redacted(const Item& it) {
+  auto j = item_json(it);
+  const auto h = j["json"].find("headers");
+  if (h == j["json"].end() || !h->is_object()) return j;
+  for (auto& [k, v] : h->items()) {
+    std::string name = k;
+    std::ranges::transform(name, name.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (name == "authorization" || name == "proxy-authorization" || name == "cookie" ||
+        name == "set-cookie" || name == "x-api-key")
+      v = "\u2022\u2022\u2022\u2022";
+  }
+  return j;
+}
+
 // node_runs blobs: flat item arrays, each item tagged with its input index / output port.
 std::vector<unsigned char> inputs_blob(const std::vector<Items>& inputs) {
   auto all = nlohmann::json::array();
   for (std::size_t i = 0; i < inputs.size(); ++i)
     for (const auto& it : inputs[i]) {
-      auto j = item_json(it);
+      auto j = redacted(it);
       j["input"] = i;
       all.push_back(std::move(j));
     }
@@ -71,7 +89,7 @@ std::vector<unsigned char> outputs_blob(const Outputs& outputs) {
   auto all = nlohmann::json::array();
   for (const auto& [port, items] : outputs)
     for (const auto& it : items) {
-      auto j = item_json(it);
+      auto j = redacted(it);
       j["port"] = port;
       all.push_back(std::move(j));
     }
@@ -109,6 +127,7 @@ struct Run {
   storage::Writer* writer;
   const EventSink& events;
   Backoff backoff;
+  const std::function<nlohmann::json(const std::string&)>& credentials;
   std::stop_source stop{};  // fired on failure or cancel; every node attempt watches it
 
   std::mutex mu{};
@@ -229,7 +248,8 @@ struct Run {
                     [this](std::string_view name) { return upstream(name); },
                     [&logs](std::string_view line) { (logs += line) += '\n'; },
                     {},
-                    req.respond};
+                    req.respond,
+                    credentials};
     const bool test_mode = req.info.mode == "manual" || req.info.mode == "test";
     const auto pinned = test_mode ? req.pinned.find(node.id) : req.pinned.end();
 
@@ -303,7 +323,8 @@ ExecutionResult Executor::run(const Workflow& wf, ExecutionRequest req, std::sto
         .registry = registry_,
         .writer = writer_,
         .events = events_,
-        .backoff = backoff};
+        .backoff = backoff,
+        .credentials = credentials};
 
   // Graph: nodes reachable from start; only edges between reachable nodes count.
   r.nodes.reserve(wf.nodes.size());

@@ -45,7 +45,9 @@ struct NodeContext {
   // Answers the waiting webhook caller ({status, headers, body, contentType}); false when an
   // earlier respondToWebhook already did. Empty outside responseMode "responseNode".
   std::function<bool(const nlohmann::json&)> respond;
-  // ponytail: credential accessor lands with the vault (#56).
+  // Decrypted credential {id, name, type, data}; throws when missing or undecryptable. Empty
+  // without a vault (sutra run). Never put what it returns into items: they are stored.
+  std::function<nlohmann::json(const std::string& id)> credential;
 };
 
 struct NodeRunner {
