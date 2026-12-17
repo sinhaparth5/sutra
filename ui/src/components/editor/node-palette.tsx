@@ -24,7 +24,7 @@ export function NodePalette({
   onClose: () => void
 }) {
   return (
-    <div className="w-72 overflow-hidden rounded-lg border bg-popover shadow-lg">
+    <div className="w-80 overflow-hidden rounded-lg border bg-popover shadow-lg">
       <div className="flex items-center justify-between border-b px-3 py-2">
         <span className="label-mono">Add node</span>
         <Button variant="ghost" size="icon-xs" aria-label="Close" onClick={onClose}>
@@ -33,7 +33,7 @@ export function NodePalette({
       </div>
       <Command>
         <CommandInput placeholder="Search nodes…" autoFocus />
-        <CommandList className="max-h-96">
+        <CommandList className="max-h-[min(28rem,calc(100svh-12rem))]">
           <CommandEmpty>No node matches.</CommandEmpty>
           {groups.map((g) => {
             const items = types.filter((t) => groupOf(t.type) === g)
@@ -51,11 +51,19 @@ export function NodePalette({
                           e.dataTransfer.setData(DRAG_TYPE, t.type)
                           e.dataTransfer.effectAllowed = 'move'
                         }}
-                        className="cursor-grab"
+                        title={`${labelOf(t.type)} (${t.type})`}
+                        // Pointer hover and keyboard selection share one highlight; long names truncate.
+                        className="cursor-grab gap-2.5 py-2 transition-colors hover:bg-muted active:cursor-grabbing"
                       >
-                        <NodeIcon type={t.type} icon={t.icon} className="size-4" />
-                        {labelOf(t.type)}
-                        <span className="ml-auto font-mono text-[10px] text-muted-foreground">{t.type}</span>
+                        <span className="grid size-7 shrink-0 place-items-center rounded-md border bg-background">
+                          <NodeIcon type={t.type} icon={t.icon} className="size-4" />
+                        </span>
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="truncate leading-tight">{labelOf(t.type)}</span>
+                          <span className="truncate font-mono text-[10px] leading-tight text-muted-foreground">
+                            {t.type}
+                          </span>
+                        </span>
                       </CommandItem>
                     )
                   })}

@@ -16,7 +16,27 @@ import {
   type OnConnectEnd,
   type XYPosition,
 } from '@xyflow/react'
-import { Copy, Keyboard, Play, Plus, Radio, RotateCcw, Save, Settings2, Square, X } from 'lucide-react'
+import {
+  ClipboardPaste,
+  Copy,
+  CopyPlus,
+  Eye,
+  EyeOff,
+  Keyboard,
+  LayoutGrid,
+  Maximize,
+  Play,
+  Plus,
+  Radio,
+  RotateCcw,
+  Save,
+  Settings2,
+  Square,
+  SquareMousePointer,
+  SquarePen,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { Inspector, RunPanel, WorkflowPicker } from '@/components/editor/inspector'
@@ -26,6 +46,14 @@ import { NodePalette } from '@/components/editor/node-palette'
 import { Shortcuts } from '@/components/editor/shortcuts'
 import { WorkflowEdge, WorkflowNode } from '@/components/editor/workflow-node'
 import { Button } from '@/components/ui/button'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu'
 import {
   Popover,
   PopoverContent,
@@ -104,11 +132,16 @@ function Canvas({ workflow, types, replay }: Props) {
   const [name, setName] = useState(workflow.definition.name)
   const [errorWorkflow, setErrorWorkflow] = useState(workflow.definition.errorWorkflow)
   const [palette, setPalette] = useState(false)
+  // Where the next node picked in the palette goes: the spot right-clicked for "Add node here".
+  const [paletteAt, setPaletteAt] = useState<XYPosition>()
+  // What was right-clicked; `claimed` tells the menu trigger that the canvas handled this click.
+  const [menu, setMenu] = useState<Menu>()
+  const claimed = useRef(false)
   const [help, setHelp] = useState(false)
   const [inspecting, setInspecting] = useState<string>()
   const [tip, setTip] = useState<{ x: number; y: number; text: string }>()
   const wrapper = useRef<HTMLDivElement>(null)
-  const { screenToFlowPosition, fitView } = useReactFlow()
+  const { screenToFlowPosition, fitView, deleteElements } = useReactFlow()
   const save = useSaveWorkflow(workflow.id)
   const run = useRunWorkflow(workflow.id)
   const cancel = useCancelExecution()
@@ -217,6 +250,28 @@ function Canvas({ workflow, types, replay }: Props) {
           : n,
       ),
     )
+  const selected = nodes.filter((n) => n.selected)
+  const copySelection = () => {
+    const text = copyText(workflow.definition, nodes, edges)
+    if (text) void navigator.clipboard.writeText(text).then(() => toast.success('Copied'))
+  }
+  const duplicate = () => {
+    const text = copyText(workflow.definition, nodes, edges)
+    if (text) paste(text)
+  }
+  const pasteClipboard = () =>
+    void navigator.clipboard.readText().then(
+      (t) => paste(t) || toast.error('The clipboard holds no sutra nodes'),
+      () => toast.error('Clipboard access was denied', { description: `Use ${modKey}+V instead.` }),
+    )
+  const removeSelection = () => void deleteElements({ nodes: selected.map((n) => ({ id: n.id })) })
+  /** Right-clicking a node outside the selection makes it the selection, as file managers do. */
+  const claim = (m: Menu) => {
+    claimed.current = true
+    setMenu(m)
+    if (m.kind === 'node' && !nodes.find((n) => n.id === m.id)?.selected)
+      setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === m.id })))
+  }
   const paste = (text: string) => {
     const p = pasteFlow(
       text,
@@ -365,124 +420,245 @@ function Canvas({ workflow, types, replay }: Props) {
             add(type, screenToFlowPosition({ x: e.clientX - 112, y: e.clientY - 30 }))
           }}
         >
-          <ReactFlow
-            nodes={shownNodes}
-            edges={shownEdges}
-            nodeTypes={nodeTypes}
-            edgeTypes={edgeTypes}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
-            onConnectEnd={onConnectEnd}
-            isValidConnection={(c) => !connectError(c, edges)}
-            onNodeDoubleClick={(_, n) => setInspecting(n.id)}
-            nodesDraggable={!ro}
-            nodesConnectable={!ro}
-            zoomOnDoubleClick={false}
-            // The inspector's buttons sit outside the canvas, but xyflow listens on the document.
-            deleteKeyCode={inspected || ro ? null : ['Backspace', 'Delete']}
-            snapToGrid
-            snapGrid={[GRID, GRID]}
-            fitView
-            fitViewOptions={{ maxZoom: 1 }}
-            minZoom={0.1}
-            className="bg-background"
-          >
-            <Background variant={BackgroundVariant.Dots} gap={GRID} size={1.2} />
-            <Controls showInteractive={false} />
-            <MiniMap pannable zoomable className="!rounded-lg !border" />
-            {ro ? (
-              <Panel position="top-left" className="flex items-center gap-2">
-                <StatusBadge status={replay.status.toLowerCase() as BadgeStatus} />
-                <Button variant="outline" asChild>
-                  <Link to="/workflows/$workflowId" params={{ workflowId: workflow.id }}>
-                    Open in editor
-                  </Link>
-                </Button>
-                {replay.status === 'QUEUED' || replay.status === 'RUNNING' ? (
-                  <Button
-                    variant="outline"
-                    disabled={cancel.isPending}
-                    onClick={() => cancel.mutate(replay.id)}
-                  >
-                    <Square />
-                    Cancel
-                  </Button>
-                ) : (
-                  <Button
-                    variant="outline"
-                    disabled={retry.isPending}
-                    onClick={() => retry.mutate(replay.id)}
-                  >
-                    <RotateCcw />
-                    Retry
-                  </Button>
-                )}
-              </Panel>
-            ) : (
-              <Panel position="top-left" className="flex items-center gap-2">
-                <Button variant="outline" onClick={() => setPalette((p) => !p)}>
-                  <Plus />
-                  Add node
-                </Button>
-                <Button
-                  disabled={!dirty || save.isPending}
-                  onClick={() => save.mutate({ version: workflow.version, definition: current })}
-                >
-                  <Save />
-                  {save.isPending ? 'Saving…' : dirty ? 'Save' : 'Saved'}
-                </Button>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button variant="ghost" size="icon" aria-label="Workflow settings">
-                      <Settings2 />
+          <ContextMenu onOpenChange={(o) => !o && setMenu(undefined)}>
+            <ContextMenuTrigger
+              asChild
+              // Panels, buttons and the minimap keep the browser's own menu.
+              onContextMenu={(e) => {
+                if (!claimed.current) e.preventDefault()
+                claimed.current = false
+              }}
+            >
+              <ReactFlow
+                nodes={shownNodes}
+                edges={shownEdges}
+                nodeTypes={nodeTypes}
+                edgeTypes={edgeTypes}
+                onNodesChange={onNodesChange}
+                onEdgesChange={onEdgesChange}
+                onConnect={onConnect}
+                onConnectEnd={onConnectEnd}
+                isValidConnection={(c) => !connectError(c, edges)}
+                onNodeDoubleClick={(_, n) => setInspecting(n.id)}
+                onNodeContextMenu={(_, n) => claim({ kind: 'node', id: n.id })}
+                onEdgeContextMenu={(_, e) => claim({ kind: 'edge', id: e.id })}
+                onPaneContextMenu={(e) =>
+                  claim({ kind: 'pane', at: screenToFlowPosition({ x: e.clientX - 112, y: e.clientY - 30 }) })
+                }
+                nodesDraggable={!ro}
+                nodesConnectable={!ro}
+                zoomOnDoubleClick={false}
+                // The inspector's buttons sit outside the canvas, but xyflow listens on the document.
+                deleteKeyCode={inspected || ro ? null : ['Backspace', 'Delete']}
+                snapToGrid
+                snapGrid={[GRID, GRID]}
+                fitView
+                fitViewOptions={{ maxZoom: 1 }}
+                minZoom={0.1}
+                className="bg-background"
+              >
+                <Background variant={BackgroundVariant.Dots} gap={GRID} size={1.2} />
+                <Controls showInteractive={false} />
+                <MiniMap pannable zoomable className="!rounded-lg !border" />
+                {ro ? (
+                  <Panel position="top-left" className="flex items-center gap-2">
+                    <StatusBadge status={replay.status.toLowerCase() as BadgeStatus} />
+                    <Button variant="outline" asChild>
+                      <Link to="/workflows/$workflowId" params={{ workflowId: workflow.id }}>
+                        Open in editor
+                      </Link>
                     </Button>
-                  </PopoverTrigger>
-                  <PopoverContent align="start" className="w-80">
-                    <PopoverHeader>
-                      <PopoverTitle>Error workflow</PopoverTitle>
-                      <PopoverDescription>
-                        Runs from its Error trigger when a scheduled or webhook run of this workflow fails.
-                      </PopoverDescription>
-                    </PopoverHeader>
-                    <WorkflowPicker
-                      label="Error workflow"
-                      value={errorWorkflow ?? ''}
-                      onChange={setErrorWorkflow}
-                    />
-                  </PopoverContent>
-                </Popover>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Keyboard shortcuts"
-                  onClick={() => setHelp(true)}
-                >
-                  <Keyboard />
-                </Button>
-                <Button variant="outline" disabled={run.isPending} onClick={testRun}>
-                  <Play />
-                  Test workflow
-                </Button>
-                {hasWebhook && (
-                  <Button variant="outline" onClick={() => void listen()}>
-                    <Radio />
-                    Listen for test event
-                  </Button>
+                    {replay.status === 'QUEUED' || replay.status === 'RUNNING' ? (
+                      <Button
+                        variant="outline"
+                        disabled={cancel.isPending}
+                        onClick={() => cancel.mutate(replay.id)}
+                      >
+                        <Square />
+                        Cancel
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        disabled={retry.isPending}
+                        onClick={() => retry.mutate(replay.id)}
+                      >
+                        <RotateCcw />
+                        Retry
+                      </Button>
+                    )}
+                  </Panel>
+                ) : (
+                  <Panel position="top-left" className="flex items-center gap-2">
+                    <Button variant="outline" onClick={() => setPalette((p) => !p)}>
+                      <Plus />
+                      Add node
+                    </Button>
+                    <Button
+                      disabled={!dirty || save.isPending}
+                      onClick={() => save.mutate({ version: workflow.version, definition: current })}
+                    >
+                      <Save />
+                      {save.isPending ? 'Saving…' : dirty ? 'Save' : 'Saved'}
+                    </Button>
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <Button variant="ghost" size="icon" aria-label="Workflow settings">
+                          <Settings2 />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent align="start" className="w-80">
+                        <PopoverHeader>
+                          <PopoverTitle>Error workflow</PopoverTitle>
+                          <PopoverDescription>
+                            Runs from its Error trigger when a scheduled or webhook run of this workflow
+                            fails.
+                          </PopoverDescription>
+                        </PopoverHeader>
+                        <WorkflowPicker
+                          label="Error workflow"
+                          value={errorWorkflow ?? ''}
+                          onChange={setErrorWorkflow}
+                        />
+                      </PopoverContent>
+                    </Popover>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Keyboard shortcuts"
+                      onClick={() => setHelp(true)}
+                    >
+                      <Keyboard />
+                    </Button>
+                    <Button variant="outline" disabled={run.isPending} onClick={testRun}>
+                      <Play />
+                      Test workflow
+                    </Button>
+                    {hasWebhook && (
+                      <Button variant="outline" onClick={() => void listen()}>
+                        <Radio />
+                        Listen for test event
+                      </Button>
+                    )}
+                  </Panel>
                 )}
-              </Panel>
-            )}
-            {listening && (
-              <Panel position="top-center">
-                <TestListener listening={listening} onClose={() => setListening(undefined)} />
-              </Panel>
-            )}
-            {palette && (
-              <Panel position="top-right">
-                <NodePalette types={types} onPick={(t) => add(t)} onClose={() => setPalette(false)} />
-              </Panel>
-            )}
-          </ReactFlow>
+                {listening && (
+                  <Panel position="top-center">
+                    <TestListener listening={listening} onClose={() => setListening(undefined)} />
+                  </Panel>
+                )}
+                {palette && (
+                  <Panel position="top-right">
+                    <NodePalette
+                      types={types}
+                      onPick={(t) => {
+                        add(t, paletteAt)
+                        setPaletteAt(undefined)
+                      }}
+                      onClose={() => {
+                        setPalette(false)
+                        setPaletteAt(undefined)
+                      }}
+                    />
+                  </Panel>
+                )}
+              </ReactFlow>
+            </ContextMenuTrigger>
+            <ContextMenuContent onCloseAutoFocus={(e) => e.preventDefault()}>
+              {menu?.kind === 'node' && (
+                <>
+                  <ContextMenuItem onSelect={() => setInspecting(menu.id)}>
+                    <SquarePen />
+                    Open
+                  </ContextMenuItem>
+                  {!ro && (
+                    <>
+                      <ContextMenuItem onSelect={duplicate}>
+                        <CopyPlus />
+                        Duplicate
+                      </ContextMenuItem>
+                      <ContextMenuItem onSelect={copySelection}>
+                        <Copy />
+                        Copy
+                        <ContextMenuShortcut>{modKey}+C</ContextMenuShortcut>
+                      </ContextMenuItem>
+                      <ContextMenuItem onSelect={toggleDisabled}>
+                        {selected.every((n) => n.data.def.disabled) ? <Eye /> : <EyeOff />}
+                        {selected.every((n) => n.data.def.disabled) ? 'Enable' : 'Disable'}
+                        <ContextMenuShortcut>D</ContextMenuShortcut>
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem variant="destructive" onSelect={removeSelection}>
+                        <Trash2 />
+                        {selected.length > 1 ? `Delete ${selected.length} nodes` : 'Delete'}
+                        <ContextMenuShortcut>Del</ContextMenuShortcut>
+                      </ContextMenuItem>
+                    </>
+                  )}
+                </>
+              )}
+              {menu?.kind === 'edge' && !ro && (
+                <ContextMenuItem
+                  variant="destructive"
+                  onSelect={() => void deleteElements({ edges: [{ id: menu.id }] })}
+                >
+                  <Trash2 />
+                  Delete connection
+                </ContextMenuItem>
+              )}
+              {menu?.kind === 'pane' && (
+                <>
+                  {!ro && (
+                    <>
+                      <ContextMenuItem
+                        onSelect={() => {
+                          setPaletteAt(menu.at)
+                          setPalette(true)
+                        }}
+                      >
+                        <Plus />
+                        Add node here
+                        <ContextMenuShortcut>Tab</ContextMenuShortcut>
+                      </ContextMenuItem>
+                      <ContextMenuItem onSelect={pasteClipboard}>
+                        <ClipboardPaste />
+                        Paste
+                        <ContextMenuShortcut>{modKey}+V</ContextMenuShortcut>
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                    </>
+                  )}
+                  <ContextMenuItem
+                    disabled={!nodes.length}
+                    onSelect={() => setNodes((ns) => ns.map((n) => ({ ...n, selected: true })))}
+                  >
+                    <SquareMousePointer />
+                    Select all
+                  </ContextMenuItem>
+                  {!ro && (
+                    <ContextMenuItem disabled={!nodes.length} onSelect={autoLayout}>
+                      <LayoutGrid />
+                      Auto-layout
+                      <ContextMenuShortcut>Shift+L</ContextMenuShortcut>
+                    </ContextMenuItem>
+                  )}
+                  <ContextMenuItem
+                    disabled={!nodes.length}
+                    onSelect={() => void fitView({ maxZoom: 1, duration: 200 })}
+                  >
+                    <Maximize />
+                    Fit to view
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem onSelect={() => setHelp(true)}>
+                    <Keyboard />
+                    Keyboard shortcuts
+                    <ContextMenuShortcut>?</ContextMenuShortcut>
+                  </ContextMenuItem>
+                </>
+              )}
+            </ContextMenuContent>
+          </ContextMenu>
           {nodes.length === 0 && !palette && !ro && (
             <div className="pointer-events-none absolute inset-0 grid place-items-center">
               <div className="pointer-events-auto flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card/80 p-8 text-center">
@@ -532,6 +708,10 @@ function Canvas({ workflow, types, replay }: Props) {
     </TypesContext>
   )
 }
+
+type Menu = { kind: 'node' | 'edge'; id: string } | { kind: 'pane'; at: XYPosition }
+
+const modKey = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘' : 'Ctrl'
 
 type Listening = Awaited<ReturnType<typeof api.listenWebhookTest>>
 

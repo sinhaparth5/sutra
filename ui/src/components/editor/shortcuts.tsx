@@ -13,6 +13,7 @@ const list: [string[], string][] = [
   [['Tab'], 'Add node'],
   [['Shift', 'L'], 'Auto-layout'],
   [['D'], 'Toggle disabled'],
+  [['Right-click'], 'Node, connection or canvas menu'],
   [['?'], 'This cheat sheet'],
 ]
 

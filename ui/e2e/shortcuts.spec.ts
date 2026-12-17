@@ -162,6 +162,39 @@ test('D toggles disabled, Tab opens the palette, ? opens the cheat sheet', async
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()
 })
 
+test('right-click menus: duplicate and delete a node, delete an edge, add a node at the pane', async ({
+  page,
+}) => {
+  const { nodes } = await open(page)
+  await arrange(page)
+  const edges = page.locator('.react-flow__edge')
+  const item = (name: string | RegExp) => page.getByRole('menuitem', { name })
+
+  await page.locator('.react-flow__node', { hasText: 'Code' }).click({ button: 'right' })
+  await item('Duplicate').click()
+  await expect(nodes).toHaveCount(4)
+  await page.locator('.react-flow__node', { hasText: 'Code 2' }).click({ button: 'right' })
+  await item(/^Delete/).click()
+  await expect(nodes).toHaveCount(3)
+
+  await page.locator('.react-flow__node', { hasText: 'If' }).click({ button: 'right' })
+  await item('Open').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await expect(edges).toHaveCount(2)
+  await edges.first().locator('.react-flow__edge-interaction').click({ button: 'right', force: true })
+  await item('Delete connection').click()
+  await expect(edges).toHaveCount(1)
+
+  const pane = await page.locator('.react-flow__pane').boundingBox()
+  await page.mouse.click(pane!.x + pane!.width - 80, pane!.y + pane!.height - 200, { button: 'right' })
+  await item('Add node here').click()
+  await page.getByPlaceholder('Search nodes…').fill('code')
+  await page.keyboard.press('Enter')
+  await expect(nodes).toHaveCount(4)
+})
+
 test('shortcuts stay quiet while typing in a field', async ({ page }) => {
   const { calls, nodes, save } = await open(page)
   await arrange(page)
