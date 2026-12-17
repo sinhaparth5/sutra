@@ -41,7 +41,8 @@ Run code(const std::string& body, const json& inputs = json::array(),
                   .log = [&](std::string_view l) { r.logs.emplace_back(l); },
                   .emit = {},
                   .respond = {},
-                  .credential = {}};
+                  .credential = {},
+                  .run_workflow = {}};
   struct Runner : NodeRunner {
     NodeResult run(NodeContext& c, std::stop_token stop) override { return code_node(c, stop); }
   } runner;

@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <string>
 #include <vector>
@@ -28,7 +29,8 @@ struct Fixture {
             .log = {},
             .emit = {},
             .respond = {},
-            .credential = {}} {}
+            .credential = {},
+            .run_workflow = {}} {}
 };
 
 std::vector<json> jsons(const Outputs& out, const std::string& port) {
@@ -256,4 +258,25 @@ TEST_CASE("merge waitForAll passes input 1 through; bad mode throws") {
   CHECK(jsons(merge(f.ctx), "main") == std::vector<json>{{{"a", 1}}});
   f.ctx.parameters = {{"mode", "zip"}};
   CHECK_THROWS(merge(f.ctx));
+}
+
+TEST_CASE("filter keeps matching items on main and the rest on discarded") {
+  Fixture f{{{"conditions",
+              {{{"left", "{{ $json.n }}"}, {"operator", "gt"}, {"right", 1}, {"type", "number"}}}}},
+            items({{{"n", 1}}, {{"n", 2}}, {{"n", 3}}})};
+  const auto out = filter_node(f.ctx);
+  CHECK(jsons(out, "main") == std::vector<json>{{{"n", 2}}, {{"n", 3}}});
+  CHECK(jsons(out, "discarded") == std::vector<json>{{{"n", 1}}});
+}
+
+TEST_CASE("noOp passes, stopAndError throws its resolved message, wait checks its unit") {
+  Fixture f{{{"message", "bad {{ $json.n }}"}, {"unit", "weeks"}}, items({{{"n", 7}}})};
+  CHECK(jsons(no_op(f.ctx), "main") == std::vector<json>{{{"n", 7}}});
+  CHECK_THROWS_WITH(stop_and_error(f.ctx), "bad 7");
+  CHECK_THROWS_WITH(wait_node(f.ctx, {}), "unit must be seconds, minutes, hours or days");
+  Fixture past{{{"until", "2000-01-01T00:00:00Z"}}, items({{{"n", 1}}})};
+  CHECK(jsons(wait_node(past.ctx, {}), "main") == std::vector<json>{{{"n", 1}}});
+  Fixture none{{{"workflowId", "x"}}, items({})};
+  CHECK_THROWS_WITH(execute_workflow(none.ctx, {}),
+                    "executeWorkflow needs sutra serve (no stored workflows here)");
 }

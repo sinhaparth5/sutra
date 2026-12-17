@@ -72,6 +72,10 @@ class ExecutionQueue {
 
   void loop(std::stop_token stop);
   void finish_queued(std::string id, std::string status, std::string error);  // via the writer
+  // A failed cron/webhook run of a workflow with errorWorkflow: queue that workflow at its
+  // errorTrigger with {execution: {id, mode, error, lastNodeExecuted}, workflow: {id, name}}.
+  void start_error_workflow(const Workflow& wf, const ExecutionInfo& info,
+                            const ExecutionResult& res);
 
   Executor& executor_;
   storage::Writer* writer_;

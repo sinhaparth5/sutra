@@ -52,6 +52,9 @@ struct NodeContext {
   // without a vault (sutra run). Never put what it returns into items: they are stored.
   // `rejected`: an OAuth2 access token the service just answered 401 to, forcing one refresh.
   CredentialFn credential;
+  // executeWorkflow: runs the stored workflow `id` with `items` as its trigger items and returns
+  // the output of its last node; throws when it fails. Empty in `sutra run`.
+  std::function<Items(const std::string& id, Items items, std::stop_token stop)> run_workflow;
 };
 
 struct NodeRunner {

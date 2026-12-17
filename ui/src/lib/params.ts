@@ -9,6 +9,8 @@ export type Schema = {
   minimum?: number
   /** A manifest node's `credential`: the id of a credential of this type. */
   credentialType?: string
+  /** "workflow": the id of a stored workflow, picked by name. */
+  format?: string
 }
 
 export type Kind =

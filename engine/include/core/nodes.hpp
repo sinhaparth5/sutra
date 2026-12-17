@@ -24,7 +24,17 @@ Outputs if_node(NodeContext& ctx);  // items -> "true" / "false"
 // rules mode: first matching rule i -> "case_i"; expression mode: parameters.output -> "case_N".
 // No match goes to "fallback" when parameters.fallback is true, otherwise the item is dropped.
 Outputs switch_node(NodeContext& ctx);
-Outputs set_fields(NodeContext& ctx);  // set / rename / remove dot-path fields
+Outputs set_fields(NodeContext& ctx);
+Outputs no_op(NodeContext& ctx);        // input 0 out of "main"
+Outputs filter_node(NodeContext& ctx);  // if-style conditions: hits -> "main", rest -> "discarded"
+Outputs stop_and_error(NodeContext& ctx);  // throws parameters.message (resolved on item 0)
+// Sleeps `amount` `unit` (seconds | minutes | hours | days) or until the date `until`, both
+// resolved on item 0, then passes input 0 on. The executor runs it on its own thread.
+Outputs wait_node(NodeContext& ctx, std::stop_token stop);
+// Runs the stored workflow parameters.workflowId through ctx.run_workflow with the input items,
+// all at once or batchSize at a time (one run per batch, in order), and outputs what it returned.
+Outputs execute_workflow(NodeContext& ctx,
+                         std::stop_token stop);  // set / rename / remove dot-path fields
 // append: every input in input order. joinByKey: input 1 x input 2 where input1Field ==
 // input2Field (missing or null never matches), each pair merged with input 2 winning; "left"
 // also keeps unmatched input 1 items. waitForAll: input 1 unchanged. A skipped input is empty.

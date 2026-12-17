@@ -129,6 +129,7 @@ struct Run {
   const EventSink& events;
   Backoff backoff;
   const CredentialFn& credentials;
+  Executor& exec;
   std::stop_source stop{};  // fired on failure or cancel; every node attempt watches it
 
   std::mutex mu{};
@@ -138,6 +139,9 @@ struct Run {
   int in_flight = 0;
   bool finished = false;
   std::string status = "SUCCESS", error{};
+  // ponytail: one thread per running wait node so long waits hold no pool worker; a timer queue
+  // that re-posts the node if thousands of waits run at once.
+  std::vector<std::jthread> sleepers{};  // last: joined before anything else is destroyed
 
   void emit(std::string type, std::string node_id, nlohmann::json data = nlohmann::json::object()) {
     if (events)
@@ -196,7 +200,10 @@ struct Run {
   // Caller holds mu.
   void schedule(std::size_t i) {
     ++in_flight;
-    pool.post([this, i] { execute(i); });
+    if (nodes[i].node->type == "wait")
+      sleepers.emplace_back([this, i] { execute(i); });
+    else
+      pool.post([this, i] { execute(i); });
   }
 
   // Resolves i's outgoing edges with `outputs`. Caller holds mu.
@@ -250,7 +257,10 @@ struct Run {
                     [&logs](std::string_view line) { (logs += line) += '\n'; },
                     {},
                     req.respond,
-                    credentials};
+                    credentials,
+                    [this](const std::string& id, Items items, std::stop_token st) {
+                      return exec.run_workflow(id, std::move(items), st);
+                    }};
     const bool test_mode = req.info.mode == "manual" || req.info.mode == "test";
     const auto pinned = test_mode ? req.pinned.find(node.id) : req.pinned.end();
 
@@ -326,7 +336,8 @@ ExecutionResult Executor::run(const Workflow& wf, ExecutionRequest req, std::sto
         .writer = writer_,
         .events = events_,
         .backoff = backoff,
-        .credentials = credentials};
+        .credentials = credentials,
+        .exec = *this};
 
   // Graph: nodes reachable from start; only edges between reachable nodes count.
   r.nodes.reserve(wf.nodes.size());
@@ -412,6 +423,50 @@ ExecutionResult Executor::run(const Workflow& wf, ExecutionRequest req, std::sto
   result.error = r.error;
   r.emit("EXECUTION_FINISHED", "", {{"status", result.status}, {"error", result.error}});
   return result;
+}
+
+Items Executor::run_workflow(const std::string& id, Items items, std::stop_token stop) {
+  if (!load_workflow)
+    throw std::runtime_error("executeWorkflow needs sutra serve (no stored workflows here)");
+  if (depth >= 10) throw std::runtime_error("sub-workflows nest more than 10 deep");
+  const Workflow wf = load_workflow(id);
+  const auto of_type = [&](std::string_view t) {
+    return std::ranges::find(wf.nodes, t, &Node::type);
+  };
+  auto start = of_type("executeWorkflowTrigger");
+  if (start == wf.nodes.end()) start = of_type("manualTrigger");
+  if (start == wf.nodes.end())
+    throw std::runtime_error("workflow \"" + wf.name +
+                             "\" has no executeWorkflowTrigger or manualTrigger node");
+  // ponytail: 2 fresh threads per sub-run; a shared pool that grows while workers block if
+  // sub-workflows get hot.
+  WorkerPool pool{2};
+  Executor child{pool, registry_, writer_, events_};
+  child.backoff = backoff;
+  child.credentials = credentials;
+  child.load_workflow = load_workflow;
+  child.depth = depth + 1;
+  const auto res =
+      child.run(wf,
+                {.info = {.id = "", .workflow_id = id, .mode = "subworkflow", .workflow_name = ""},
+                 .start = start->id,
+                 .trigger_items = std::move(items),
+                 .pinned = {},
+                 .respond = {}},
+                stop);
+  if (res.status != "SUCCESS")
+    throw std::runtime_error("sub-workflow \"" + wf.name + "\" " +
+                             (res.status == "CANCELED" ? "was canceled" : "failed: " + res.error) +
+                             " (execution " + res.id + ")");
+  const NodeRun* last = nullptr;
+  for (const auto& [_, n] : res.nodes)
+    if (n.status == "SUCCESS" && item_count(n.outputs) > 0 &&
+        (!last || n.finished > last->finished))
+      last = &n;
+  Items out;
+  if (last)
+    for (const auto& [_, port] : last->outputs) out.insert(out.end(), port.begin(), port.end());
+  return out;
 }
 
 // --- ExecutionQueue -----------------------------------------------------------------------------
@@ -526,6 +581,36 @@ ExecutionQueue::Stats ExecutionQueue::stats() const {
   return {queued_.size(), capacity_, running_.size()};
 }
 
+void ExecutionQueue::start_error_workflow(const Workflow& wf, const ExecutionInfo& info,
+                                          const ExecutionResult& res) {
+  try {
+    if (!executor_.load_workflow) return;
+    auto ewf = executor_.load_workflow(wf.error_workflow);
+    const auto t = std::ranges::find(ewf.nodes, "errorTrigger", &Node::type);
+    if (t == ewf.nodes.end())
+      throw std::runtime_error("workflow \"" + ewf.name + "\" has no errorTrigger node");
+    std::string last;
+    for (const auto& [node_id, n] : res.nodes)
+      if (n.status == "FAILED")
+        if (const auto* node = wf.node(node_id)) last = node->name;
+    Item item;
+    item.json = {
+        {"execution",
+         {{"id", info.id}, {"mode", info.mode}, {"error", res.error}, {"lastNodeExecuted", last}}},
+        {"workflow", {{"id", info.workflow_id}, {"name", wf.name}}}};
+    ExecutionRequest req{
+        .info = {.id = "", .workflow_id = wf.error_workflow, .mode = "error", .workflow_name = ""},
+        .start = t->id,
+        .trigger_items = Items{std::move(item)},
+        .pinned = {},
+        .respond = {}};
+    if (!submit(std::move(ewf), req)) throw std::runtime_error("execution queue is full");
+  } catch (const std::exception& e) {
+    log::warn("error workflow {} of execution {} not started: {}", wf.error_workflow, info.id,
+              e.what());
+  }
+}
+
 void ExecutionQueue::loop(std::stop_token stop) {
   for (;;) {
     Job job;
@@ -551,8 +636,9 @@ void ExecutionQueue::loop(std::stop_token stop) {
       cancel = r.stop.get_token();
       ++per_flow_[r.workflow_id];
     }
-    const auto id = job.req.info.id;
-    const auto wid = job.req.info.workflow_id;
+    const auto info = job.req.info;
+    const auto& id = info.id;
+    const auto& wid = info.workflow_id;
     ExecutionResult res{.id = id, .status = "FAILED", .error = "", .nodes = {}};
     try {
       res = executor_.run(job.wf, std::move(job.req), cancel);
@@ -567,6 +653,9 @@ void ExecutionQueue::loop(std::stop_token stop) {
       if (--per_flow_[wid] == 0) per_flow_.erase(wid);
     }
     cv_.notify_all();  // a maxConcurrency slot may have opened
+    if (res.status == "FAILED" && (info.mode == "cron" || info.mode == "webhook") &&
+        !job.wf.error_workflow.empty())
+      start_error_workflow(job.wf, info, res);
     if (job.done) job.done(res);
   }
 }

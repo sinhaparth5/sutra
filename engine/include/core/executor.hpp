@@ -97,6 +97,16 @@ class Executor {
   Backoff backoff;  // retryOnFail delays
   // NodeContext::credential for every node; serve sets it to the vault.
   CredentialFn credentials;
+  // A stored workflow by id (throws when there is none); serve sets it. Empty: executeWorkflow
+  // nodes fail.
+  std::function<Workflow(const std::string& id)> load_workflow;
+  int depth = 0;  // sub-workflow nesting of the executions this executor runs
+
+  // NodeContext::run_workflow: runs workflow `id` from its executeWorkflowTrigger (else its
+  // manualTrigger) in mode "subworkflow" on a pool of its own, so a parent node blocking a worker
+  // cannot starve it. Returns the items of the last node to finish with output; throws when the
+  // run does not succeed or nesting passes 10.
+  Items run_workflow(const std::string& id, Items items, std::stop_token stop);
 
  private:
   WorkerPool& pool_;

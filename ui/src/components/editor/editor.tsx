@@ -16,16 +16,24 @@ import {
   type OnConnectEnd,
   type XYPosition,
 } from '@xyflow/react'
-import { Copy, Keyboard, Play, Plus, Radio, RotateCcw, Save, Square, X } from 'lucide-react'
+import { Copy, Keyboard, Play, Plus, Radio, RotateCcw, Save, Settings2, Square, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { Inspector, RunPanel } from '@/components/editor/inspector'
+import { Inspector, RunPanel, WorkflowPicker } from '@/components/editor/inspector'
 import { StatusBadge, type ExecutionStatus as BadgeStatus } from '@/components/status-badge'
 import { ancestors } from '@/lib/params'
 import { NodePalette } from '@/components/editor/node-palette'
 import { Shortcuts } from '@/components/editor/shortcuts'
 import { WorkflowEdge, WorkflowNode } from '@/components/editor/workflow-node'
 import { Button } from '@/components/ui/button'
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import { api, type ExecutionDetail, type NodeType, type Workflow } from '@/lib/api'
 import { setCrumb } from '@/lib/crumb'
 import {
@@ -94,6 +102,7 @@ function Canvas({ workflow, types, replay }: Props) {
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>(initial.edges)
   const [saved, setSaved] = useState({ version: workflow.version, json: initial.json })
   const [name, setName] = useState(workflow.definition.name)
+  const [errorWorkflow, setErrorWorkflow] = useState(workflow.definition.errorWorkflow)
   const [palette, setPalette] = useState(false)
   const [help, setHelp] = useState(false)
   const [inspecting, setInspecting] = useState<string>()
@@ -139,10 +148,10 @@ function Canvas({ workflow, types, replay }: Props) {
     [edges, overlay],
   )
 
-  const current = useMemo(
-    () => ({ ...toDefinition(workflow.definition, nodes, edges), name }),
-    [workflow.definition, nodes, edges, name],
-  )
+  const current = useMemo(() => {
+    const { errorWorkflow: _, ...def } = toDefinition(workflow.definition, nodes, edges)
+    return { ...def, name, ...(errorWorkflow && { errorWorkflow }) }
+  }, [workflow.definition, nodes, edges, name, errorWorkflow])
   const json = JSON.stringify(current)
   const dirty = json !== saved.json
 
@@ -423,6 +432,26 @@ function Canvas({ workflow, types, replay }: Props) {
                   <Save />
                   {save.isPending ? 'Saving…' : dirty ? 'Save' : 'Saved'}
                 </Button>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="ghost" size="icon" aria-label="Workflow settings">
+                      <Settings2 />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="w-80">
+                    <PopoverHeader>
+                      <PopoverTitle>Error workflow</PopoverTitle>
+                      <PopoverDescription>
+                        Runs from its Error trigger when a scheduled or webhook run of this workflow fails.
+                      </PopoverDescription>
+                    </PopoverHeader>
+                    <WorkflowPicker
+                      label="Error workflow"
+                      value={errorWorkflow ?? ''}
+                      onChange={setErrorWorkflow}
+                    />
+                  </PopoverContent>
+                </Popover>
                 <Button
                   variant="ghost"
                   size="icon"

@@ -250,6 +250,15 @@ CREATE TABLE settings(
   value TEXT NOT NULL
 );
 )sql",
+    // v10: sub-workflow (executeWorkflow) and error-workflow runs (#72). SQLite cannot alter a
+    // CHECK, so the stored table SQL is edited in place (sqlite.org/lang_altertable.html §7).
+    R"sql(
+PRAGMA writable_schema=ON;
+UPDATE sqlite_schema
+SET sql = replace(sql, '''test'',''cli'')', '''test'',''cli'',''subworkflow'',''error'')')
+WHERE type = 'table' AND name = 'executions';
+PRAGMA writable_schema=RESET;
+)sql",
 };
 }  // namespace
 

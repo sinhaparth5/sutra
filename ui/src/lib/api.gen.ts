@@ -648,6 +648,8 @@ export interface components {
        * @enum {unknown}
        */
       saveSuccessfulExecutions?: 'all' | 'errorsOnly' | 'none'
+      /** @description id of the workflow started at its errorTrigger when a cron or webhook run fails */
+      errorWorkflow?: string
     }
     Node: {
       id: string
@@ -745,7 +747,7 @@ export interface components {
       /** @description null for `sutra run` executions */
       workflowId: string | null
       /** @enum {unknown} */
-      mode: 'manual' | 'cron' | 'webhook' | 'test' | 'cli'
+      mode: 'manual' | 'cron' | 'webhook' | 'test' | 'cli' | 'subworkflow' | 'error'
       status: components['schemas']['ExecutionStatus']
       /** Format: date-time */
       startedAt: string
@@ -1546,7 +1548,7 @@ export interface operations {
         limit?: components['parameters']['limit']
         workflowId?: string
         status?: components['schemas']['ExecutionStatus']
-        mode?: 'manual' | 'cron' | 'webhook' | 'test' | 'cli'
+        mode?: 'manual' | 'cron' | 'webhook' | 'test' | 'cli' | 'subworkflow' | 'error'
         /** @description started at or after (ISO 8601 UTC) */
         from?: string
         /** @description started before (ISO 8601 UTC) */

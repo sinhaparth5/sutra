@@ -178,6 +178,7 @@ Workflow parse_workflow(std::string_view text) {
   if (wf.save_executions != "all" && wf.save_executions != "errorsOnly" &&
       wf.save_executions != "none")
     throw WorkflowError{"saveSuccessfulExecutions", "expected one of all, errorsOnly, none"};
+  wf.error_workflow = o.str("errorWorkflow", "");
 
   o.done();
   return wf;
@@ -213,6 +214,7 @@ std::string serialize_workflow(const Workflow& wf) {
   if (wf.max_concurrency) out["maxConcurrency"] = wf.max_concurrency;
   if (wf.retry_on_crash) out["retryOnCrash"] = true;
   if (wf.save_executions != "all") out["saveSuccessfulExecutions"] = wf.save_executions;
+  if (!wf.error_workflow.empty()) out["errorWorkflow"] = wf.error_workflow;
   return out.dump(2) + "\n";
 }
 

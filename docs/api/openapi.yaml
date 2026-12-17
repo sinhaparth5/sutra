@@ -452,7 +452,7 @@ paths:
         - $ref: "#/components/parameters/limit"
         - { name: workflowId, in: query, schema: { type: string } }
         - { name: status, in: query, schema: { $ref: "#/components/schemas/ExecutionStatus" } }
-        - { name: mode, in: query, schema: { enum: [manual, cron, webhook, test, cli] } }
+        - { name: mode, in: query, schema: { enum: [manual, cron, webhook, test, cli, subworkflow, error] } }
         - { name: from, in: query, description: "started at or after (ISO 8601 UTC)", schema: { type: string, format: date-time } }
         - { name: to, in: query, description: "started before (ISO 8601 UTC)", schema: { type: string, format: date-time } }
         - name: cursor
@@ -879,6 +879,7 @@ components:
         maxConcurrency: { type: integer, minimum: 0, description: "0 = unlimited" }
         retryOnCrash: { type: boolean, description: re-run executions interrupted by a crash on the next boot }
         saveSuccessfulExecutions: { enum: [all, errorsOnly, none], description: "which cron/webhook executions are kept; default all" }
+        errorWorkflow: { type: string, description: "id of the workflow started at its errorTrigger when a cron or webhook run fails" }
 
     Node:
       type: object
@@ -980,7 +981,7 @@ components:
         id: { type: string }
         retryOf: { type: [string, "null"], description: the execution this one re-runs (a manual retry, or a retryOnCrash re-run after a crash) }
         workflowId: { type: [string, "null"], description: null for `sutra run` executions }
-        mode: { enum: [manual, cron, webhook, test, cli] }
+        mode: { enum: [manual, cron, webhook, test, cli, subworkflow, error] }
         status: { $ref: "#/components/schemas/ExecutionStatus" }
         startedAt: { type: string, format: date-time }
         finishedAt: { type: [string, "null"], format: date-time }

@@ -24,7 +24,7 @@ import voidArt from '@/assets/illustrations/void.svg?raw'
 import { EmptyState } from '@/components/illustration'
 
 const STATUSES = ['QUEUED', 'RUNNING', 'SUCCESS', 'FAILED', 'CANCELED', 'INTERRUPTED'] as const
-const MODES = ['manual', 'test', 'webhook', 'cron', 'cli'] as const
+const MODES = ['manual', 'test', 'webhook', 'cron', 'subworkflow', 'error', 'cli'] as const
 const RETRYABLE = new Set<Execution['status']>(['FAILED', 'CANCELED', 'INTERRUPTED'])
 
 const pick = <T extends string>(v: unknown, of: readonly T[]) => (of.includes(v as T) ? (v as T) : undefined)

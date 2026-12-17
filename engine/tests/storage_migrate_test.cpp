@@ -38,13 +38,13 @@ TEST_CASE("fresh database migrates to latest and re-running is a no-op") {
   {
     Database db{dir.path, 2};
     auto& w = db.writer();
-    CHECK(schema_version(w) == 9);
+    CHECK(schema_version(w) == 10);
     CHECK(count(w, "PRAGMA auto_vacuum") == 2);  // INCREMENTAL
     for (auto t : {"workflows", "executions", "node_runs", "pinned_data", "credentials", "users",
                    "sessions", "tokens"})
       CHECK(has_table(w, t));
     migrate(w);
-    CHECK(count(w, "SELECT count(*) FROM schema_migrations") == 9);
+    CHECK(count(w, "SELECT count(*) FROM schema_migrations") == 10);
 
     // FK cascade + CHECK constraints are live.
     w.exec("INSERT INTO workflows(id, name, definition_json) VALUES ('w1', 'n', '{}')");
@@ -54,11 +54,17 @@ TEST_CASE("fresh database migrates to latest and re-running is a no-op") {
     CHECK_THROWS_AS(
         w.exec("INSERT INTO executions(id, workflow_id, mode) VALUES ('e2', 'w1', 'bogus')"),
         Error);
+    for (auto m : {"subworkflow", "error"})  // v10
+      w.exec("INSERT INTO executions(id, workflow_id, mode) VALUES ('" + std::string{m} +
+             "', 'w1', '" + m + "')");
+    auto ic = w.query("PRAGMA integrity_check");
+    REQUIRE(ic.step());
+    CHECK(ic.text(0) == "ok");
     w.exec("DELETE FROM workflows WHERE id = 'w1'");
     CHECK(count(w, "SELECT count(*) FROM executions") == 0);
   }
   Database again{dir.path, 2};  // reopen: nothing re-applied
-  CHECK(count(again.writer(), "SELECT count(*) FROM schema_migrations") == 9);
+  CHECK(count(again.writer(), "SELECT count(*) FROM schema_migrations") == 10);
 }
 
 TEST_CASE("a failing migration rolls back fully and names its number") {

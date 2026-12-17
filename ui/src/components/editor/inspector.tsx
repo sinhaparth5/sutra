@@ -16,7 +16,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { api, type NodeRun, type NodeType, type PinnedItems } from '@/lib/api'
 import { labelOf, type DefNode } from '@/lib/graph'
 import { blank, isExpr, itemsOf, kindOf, labelize, segments, setKey, toExpr, type Schema } from '@/lib/params'
-import { useCredentials, useLastRun, usePins, usePreview, useSetPin } from '@/lib/queries'
+import { useCredentials, useLastRun, usePins, usePreview, useSetPin, useWorkflows } from '@/lib/queries'
 
 const CodeEditor = lazy(() => import('./code-editor'))
 
@@ -428,6 +428,24 @@ function Select(props: {
   )
 }
 
+/** A stored workflow by name; the value is its id. */
+export function WorkflowPicker(props: {
+  value: string
+  onChange: (id: string | undefined) => void
+  label?: string
+}) {
+  const items = useWorkflows().data?.items ?? []
+  return (
+    <Select
+      label={props.label}
+      value={props.value}
+      options={items.map((w) => w.id)}
+      names={Object.fromEntries(items.map((w) => [w.id, w.name]))}
+      onChange={props.onChange}
+    />
+  )
+}
+
 /** Credentials of `type` by name, or "Create new…" which opens the dialog with the type fixed. */
 function CredentialPicker(props: {
   label: string
@@ -482,6 +500,16 @@ function Field(p: FieldProps) {
   const expr = kind !== 'code' && (chosen || isExpr(p.value))
   const setExpr = setChosen
   const label = `${p.label}${p.required ? ' *' : ''}`
+  if (p.schema.format === 'workflow' && !isExpr(p.value))
+    return (
+      <Row label={label}>
+        <WorkflowPicker
+          label={p.label}
+          value={typeof p.value === 'string' ? p.value : ''}
+          onChange={p.onChange}
+        />
+      </Row>
+    )
   if (p.schema.credentialType)
     return (
       <Row label={label}>

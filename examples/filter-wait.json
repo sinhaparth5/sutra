@@ -1,0 +1,21 @@
+{
+  "edges": [
+    {"source": "01936f3a-0000-7000-8000-0000000000a1", "sourcePort": "main", "target": "01936f3a-0000-7000-8000-0000000000a2", "targetPort": 0},
+    {"source": "01936f3a-0000-7000-8000-0000000000a2", "sourcePort": "main", "target": "01936f3a-0000-7000-8000-0000000000a3", "targetPort": 0},
+    {"source": "01936f3a-0000-7000-8000-0000000000a3", "sourcePort": "main", "target": "01936f3a-0000-7000-8000-0000000000a4", "targetPort": 0},
+    {"source": "01936f3a-0000-7000-8000-0000000000a4", "sourcePort": "main", "target": "01936f3a-0000-7000-8000-0000000000a5", "targetPort": 0}
+  ],
+  "name": "Filter and wait",
+  "nodes": [
+    {"id": "01936f3a-0000-7000-8000-0000000000a1", "name": "Start", "type": "manualTrigger"},
+    {"id": "01936f3a-0000-7000-8000-0000000000a2", "name": "Orders", "type": "code",
+     "parameters": {"code": "return [12, 80, 45, 230].map((total, i) => ({ id: i + 1, total }))"}},
+    {"id": "01936f3a-0000-7000-8000-0000000000a3", "name": "Over 40", "type": "filter",
+     "parameters": {"conditions": [{"left": "{{ $json.total }}", "operator": "gt", "right": 40, "type": "number"}]}},
+    {"id": "01936f3a-0000-7000-8000-0000000000a4", "name": "Pause", "type": "wait",
+     "parameters": {"amount": 1, "unit": "seconds"}},
+    {"id": "01936f3a-0000-7000-8000-0000000000a5", "name": "Mark", "type": "setFields",
+     "parameters": {"fields": [{"name": "status", "value": "reviewed"}]}}
+  ],
+  "version": 1
+}

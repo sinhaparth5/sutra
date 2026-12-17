@@ -53,6 +53,8 @@ struct Workflow {
   // saveSuccessfulExecutions, for cron and webhook runs: "all" keeps them, "errorsOnly" deletes
   // SUCCESS executions when they finish, "none" deletes every finished one.
   std::string save_executions = "all";
+  // Id of the workflow started (at its errorTrigger) when a cron or webhook run of this one fails.
+  std::string error_workflow;
 
   // ponytail: linear scans; workflows are tens of nodes. Index them if profiles say so.
   const Node* node(std::string_view id) const;

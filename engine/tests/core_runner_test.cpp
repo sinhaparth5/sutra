@@ -26,7 +26,7 @@ struct Fake : NodeRunner {
 const NodeType& type(std::string_view t) { return *builtin_node_type(t); }
 
 NodeContext ctx(const Node& n, std::vector<Items> inputs = {}) {
-  return NodeContext{n, std::move(inputs), {}, {}, {}, {}, {}, {}, {}};
+  return NodeContext{n, std::move(inputs), {}, {}, {}, {}, {}, {}, {}, {}};
 }
 
 Node node(std::int64_t timeout_ms, bool retry, std::int64_t tries, OnError on_error) {

@@ -38,7 +38,8 @@ ApiResponse Api::preview_expression(const Req& rq) {
                         .log = {},
                         .emit = {},
                         .respond = {},
-                        .credential = {}};
+                        .credential = {},
+                        .run_workflow = {}};
   // Runs on the HTTP thread: a short deadline keeps a runaway loop from stalling it.
   expr::Resolver r{ctx, {}, {.memory = 16 << 20, .timeout = std::chrono::milliseconds{250}}};
   try {

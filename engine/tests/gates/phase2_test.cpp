@@ -31,7 +31,8 @@ NodeContext context(const Node& node, std::vector<Items> inputs = {}) {
           .log = {},
           .emit = {},
           .respond = {},
-          .credential = {}};
+          .credential = {},
+          .run_workflow = {}};
 }
 
 json resolve(const json& params, const json& item = json::object()) {

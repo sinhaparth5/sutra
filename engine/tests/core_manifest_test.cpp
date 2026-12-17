@@ -40,7 +40,8 @@ NodeResult run(const NodeSpec& spec, json params, Items in = {Item{}}, Credentia
                   .log = {},
                   .emit = {},
                   .respond = {},
-                  .credential = std::move(cred)};
+                  .credential = std::move(cred),
+                  .run_workflow = {}};
   auto runner = spec.make();
   return run_node(*runner, ctx, spec.type, {});
 }

@@ -13,7 +13,7 @@ Build workflows in a visual editor and trigger them on a schedule or by webhook.
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C.svg)](#build-from-source)
 
-[Quick start](#quick-start) · [Deploy](#deploy) · [Configuration](#configuration) · [Architecture](#architecture) · [Benchmarks](#benchmarks) · [Docs](#documentation)
+[Quick start](#quick-start) · [Deploy](#deploy) · [Configuration](#configuration) · [Benchmarks](#benchmarks) · [Docs](#documentation)
 
 <img src="docs/img/editor.png" alt="The sutra workflow editor" width="900">
 
@@ -119,30 +119,6 @@ This creates a StatefulSet, a 1 GiB PersistentVolumeClaim mounted at `/data`, a 
 | `sutra node-types` | Print every node type's ports and parameter schema as JSON. |
 
 Run `sutra --help` for the full list of options.
-
-## Architecture
-
-```
-            ┌──────────────── sutra (one process) ─────────────────┐
- HTTP/WS ──▶│ Boost.Beast server ─┬─ /api/v1 REST ─┐               │
-            │                     ├─ /api/v1/ws ◀──┼── telemetry bus│
-            │                     ├─ /webhook* ─▶ radix router      │
-            │                     └─ /* embedded UI (gzip, ETag)    │
-            │                                       │               │
-            │  cron scheduler (jthread, min-heap) ──┤               │
-            │                                       ▼               │
-            │                         execution queue (bounded)     │
-            │                                       │               │
-            │              DAG executor (Kahn) on jthread pool      │
-            │         nodes ─ QuickJS (rt/worker) ─ libcurl ─ exec  │
-            │                                       │               │
-            │            writer queue (MPSC) ──▶ 1 writer conn      │
-            │            read pool (N conns) ◀── API queries        │
-            │                         SQLite WAL  ./sutra-data      │
-            └───────────────────────────────────────────────────────┘
-```
-
-Requests, cron ticks and webhooks all feed one bounded execution queue. A thread pool runs each workflow as a DAG in topological order. Every database write goes through a single writer connection, while API reads use a separate connection pool. The [design doc](docs/design/sutra.md) covers the decisions behind this, the failure modes and the scaling ceiling.
 
 ## Benchmarks
 

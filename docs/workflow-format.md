@@ -42,6 +42,7 @@ Full examples: [`engine/tests/fixtures/`](../engine/tests/fixtures/).
 | `maxConcurrency` | integer ≥ 0 | no | Runs of this workflow the daemon executes at once; more wait in the queue. `0` (default) = unlimited. Omitted when `0`. |
 | `retryOnCrash` | boolean | no | When `sutra serve` restarts after dying mid-run, re-run this workflow's interrupted executions as new ones (same mode, start node and trigger items, `retryOf` set). Executions are always marked `INTERRUPTED` either way. Omitted when `false`. |
 | `saveSuccessfulExecutions` | `"all"` \| `"errorsOnly"` \| `"none"` | no | Which `cron` and `webhook` executions are kept once finished: `all` (default), `errorsOnly` (successful ones are deleted with their node data), `none` (every one is deleted). Manual and test runs are always kept. Everything kept is still pruned by `SUTRA_EXECUTIONS_MAX_AGE_DAYS` (default 14) and `SUTRA_EXECUTIONS_MAX_COUNT` (default 10000), checked hourly. Omitted when `all`. |
+| `errorWorkflow` | string | no | Id of a workflow to start (at its `errorTrigger`, mode `error`) when a `cron` or `webhook` execution of this one fails. Omitted when empty. |
 
 ## Node
 
@@ -162,6 +163,7 @@ The built-in manifests are listed in [integrations.md](integrations.md).
 |---|---|
 | `main` | Every node's normal output. |
 | `true`, `false` | `if` |
+| `discarded` | `filter` |
 | `case_0` … `case_N`, `fallback` | `switch` |
 | `error` | Any node with `onError: "errorPort"`. |
 
@@ -176,6 +178,18 @@ A port that emits zero items marks its edges **skipped** (see design doc §3, *E
 | `append` (default) | Items from input 0, then 1, … | Only the non-skipped inputs' items. |
 | `joinByKey` | One item per pair where input 0's `input1Field` equals input 1's `input2Field` (dot paths), merged with input 1 winning on clashing keys. A missing or null key never matches. `join: "left"` also keeps unmatched input 0 items. | `inner` (default): empty. `left`: input 0 unchanged. |
 | `waitForAll` | Input 0 unchanged. | Input 0, or nothing if it was skipped. |
+
+### Flow control nodes
+
+| Node | Parameters | Behaviour |
+|---|---|---|
+| `filter` | `combine`, `conditions` (as `if`) | Matching items out of `main`, the rest out of `discarded`. |
+| `wait` | `amount` (default `1`) + `unit` (`seconds` default, `minutes`, `hours`, `days`), or `until` (ISO date / epoch ms; wins) | Sleeps, then passes its input on. Resolved on the first item. Runs on its own thread, not a pool worker. A wait lives in memory: a restart interrupts it (`retryOnCrash` re-runs the execution). |
+| `stopAndError` | `message` | Fails with `message` (resolved on the first item); `onError` applies. |
+| `noOp` | | Passes its input on. |
+| `executeWorkflow` | `workflowId` (required), `batchSize` (default `0` = all at once) | Runs the stored workflow from its `executeWorkflowTrigger` (else its `manualTrigger`) with the input items as trigger items, one run per `batchSize` items, in order: a loop without cycles. Outputs the items of the sub-run's last node to finish with output. A failed sub-run fails the node with its error and execution id. Sub-runs are executions with mode `subworkflow`; nesting stops at 10. `sutra serve` only. |
+| `executeWorkflowTrigger` | | Trigger that receives `executeWorkflow`'s items. |
+| `errorTrigger` | | Trigger of an error workflow (top-level `errorWorkflow`). Its one item: `{execution: {id, mode, error, lastNodeExecuted}, workflow: {id, name}}`. |
 
 ### `httpRequest` parameters
 

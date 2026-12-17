@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 // GCC 14/15 at -O2 report a false -Wmaybe-uninitialized inside libstdc++'s regex compiler.
 #if defined(__GNUC__) && !defined(__clang__)
@@ -303,6 +304,82 @@ Outputs set_fields(NodeContext& ctx) {
     out["main"].push_back(std::move(o));
   }
   return out;
+}
+
+Outputs no_op(NodeContext& ctx) { return {{"main", main_input(ctx)}}; }
+
+Outputs filter_node(NodeContext& ctx) {
+  Outputs out{{"main", {}}, {"discarded", {}}};
+  const auto& in = main_input(ctx);
+  expr::Resolver r{ctx};
+  for (std::size_t i = 0; i < in.size(); ++i)
+    out[group_holds(r.resolve(ctx.parameters, in[i], i)) ? "main" : "discarded"].push_back(
+        derive(in[i], i));
+  return out;
+}
+
+namespace {
+// ctx.parameters resolved against the first input item (or an empty one).
+json resolve_first(NodeContext& ctx) {
+  const auto& in = main_input(ctx);
+  expr::Resolver r{ctx};
+  return r.resolve(ctx.parameters, in.empty() ? Item{} : in[0], 0);
+}
+}  // namespace
+
+Outputs stop_and_error(NodeContext& ctx) {
+  const auto msg = resolve_first(ctx).value("message", json("stopped by Stop and Error"));
+  throw std::runtime_error(msg.is_string() ? msg.get<std::string>() : msg.dump());
+}
+
+Outputs wait_node(NodeContext& ctx, std::stop_token stop) {
+  using namespace std::chrono;
+  const auto p = resolve_first(ctx);
+  milliseconds d{0};
+  if (p.contains("until")) {
+    const auto t = to_date(p["until"]);
+    if (!t) throw std::runtime_error("until is not a date: " + p["until"].dump());
+    d = milliseconds{static_cast<std::int64_t>(*t)} -
+        duration_cast<milliseconds>(system_clock::now().time_since_epoch());
+  } else {
+    const auto amount = to_number(p.value("amount", json(1)));
+    if (!amount || *amount < 0) throw std::runtime_error("amount must be a number >= 0");
+    const auto unit = p.value("unit", "seconds");
+    const double ms =
+        unit == "seconds"   ? 1e3
+        : unit == "minutes" ? 6e4
+        : unit == "hours"   ? 3.6e6
+        : unit == "days"    ? 8.64e7
+                         : throw std::runtime_error("unit must be seconds, minutes, hours or days");
+    d = milliseconds{static_cast<std::int64_t>(*amount * ms)};
+  }
+  if (d.count() > 0 && interrupted(stop, d)) return {};  // the runner reports cancel / timeout
+  return {{"main", main_input(ctx)}};
+}
+
+Outputs execute_workflow(NodeContext& ctx, std::stop_token stop) {
+  if (!ctx.run_workflow)
+    throw std::runtime_error("executeWorkflow needs sutra serve (no stored workflows here)");
+  const auto p = resolve_first(ctx);
+  const auto id = p.value("workflowId", json(""));
+  if (!id.is_string() || id.get_ref<const std::string&>().empty())
+    throw std::runtime_error("workflowId is required");
+  const auto size = p.value("batchSize", json(0));
+  if (!size.is_number_integer() || size.get<std::int64_t>() < 0)
+    throw std::runtime_error("batchSize must be an integer >= 0");
+  const auto& in = main_input(ctx);
+  const auto n =
+      size.get<std::size_t>() ? size.get<std::size_t>() : std::max<std::size_t>(1, in.size());
+  Items out;
+  for (std::size_t b = 0; b < std::max<std::size_t>(1, in.size()); b += n) {
+    Items batch;
+    for (std::size_t i = b; i < std::min(in.size(), b + n); ++i) batch.push_back(derive(in[i], i));
+    if (batch.empty()) batch.emplace_back();  // no input: one run with an empty item
+    auto res = ctx.run_workflow(id.get<std::string>(), std::move(batch), stop);
+    out.insert(out.end(), std::make_move_iterator(res.begin()), std::make_move_iterator(res.end()));
+    if (stop.stop_requested()) break;
+  }
+  return {{"main", std::move(out)}};
 }
 
 Outputs merge(NodeContext& ctx) {

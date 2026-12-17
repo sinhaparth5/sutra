@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "core/executor.hpp"
+#include "core/queue.hpp"
 #include "storage/db.hpp"
 #include "storage/writer.hpp"
 
@@ -258,4 +259,149 @@ TEST_CASE("every reachable node gets exactly one node_runs row; events bracket t
   REQUIRE(events.size() > 2);
   CHECK(events.front() == "EXECUTION_STARTED");
   CHECK(events.back() == "EXECUTION_FINISHED");
+}
+
+// --- #72: sub-workflows, wait, error workflows (real nodes) -------------------------------------
+
+namespace {
+Node real(std::string id, std::string type, nlohmann::json params = nlohmann::json::object()) {
+  Node n;
+  n.id = n.name = std::move(id);
+  n.type = std::move(type);
+  n.parameters = std::move(params);
+  return n;
+}
+
+Workflow chain(std::string name, std::vector<Node> nodes) {
+  Workflow wf;
+  wf.name = std::move(name);
+  for (std::size_t i = 1; i < nodes.size(); ++i)
+    wf.edges.push_back({.source = nodes[i - 1].id,
+                        .source_port = "main",
+                        .target = nodes[i].id,
+                        .target_port = 0});
+  wf.nodes = std::move(nodes);
+  return wf;
+}
+
+Items numbered(int n) {
+  Items out;
+  for (int i = 0; i < n; ++i) out.push_back({.json = {{"n", i}}, .binary = {}, .paired = {}});
+  return out;
+}
+}  // namespace
+
+TEST_CASE("executeWorkflow runs the sub-workflow once per batch and returns its last output") {
+  WorkerPool pool{2};
+  Executor ex{pool, builtin_registry()};
+  std::atomic<int> loads = 0;
+  ex.load_workflow = [&](const std::string& id) {
+    REQUIRE(id == "child");
+    ++loads;
+    return chain("child",
+                 {real("In", "executeWorkflowTrigger"),
+                  real("Mark", "setFields", {{"fields", {{{"name", "seen"}, {"value", "yes"}}}}})});
+  };
+  const auto wf =
+      chain("parent", {real("T", "manualTrigger"),
+                       real("E", "executeWorkflow", {{"workflowId", "child"}, {"batchSize", 2}})});
+  auto req = from("T");
+  req.trigger_items = numbered(5);
+  const auto r = ex.run(wf, std::move(req));
+  REQUIRE(r.status == "SUCCESS");
+  CHECK(loads == 3);
+  const auto& out = r.nodes.at("E").outputs.at("main");
+  REQUIRE(out.size() == 5);
+  for (int i = 0; i < 5; ++i) {
+    CHECK(out[static_cast<std::size_t>(i)].json["n"] == i);
+    CHECK(out[static_cast<std::size_t>(i)].json["seen"] == "yes");
+  }
+}
+
+TEST_CASE("executeWorkflow: a failing child fails the node; self-recursion stops at depth 10") {
+  WorkerPool pool{2};
+  Executor ex{pool, builtin_registry()};
+  ex.load_workflow = [](const std::string& id) {
+    if (id == "boom")
+      return chain("boom", {real("In", "manualTrigger"),
+                            real("Stop", "stopAndError", {{"message", "bad {{ $json.n }}"}})});
+    return chain("loop", {real("In", "executeWorkflowTrigger"),
+                          real("Again", "executeWorkflow", {{"workflowId", "loop"}})});
+  };
+  auto boom = chain(
+      "p", {real("T", "manualTrigger"), real("E", "executeWorkflow", {{"workflowId", "boom"}})});
+  auto req = from("T");
+  req.trigger_items = numbered(1);
+  auto r = ex.run(boom, std::move(req));
+  CHECK(r.status == "FAILED");
+  CHECK(r.error.contains("sub-workflow \"boom\" failed: Stop: bad 0"));
+
+  r = ex.run(chain("p", {real("T", "manualTrigger"),
+                         real("E", "executeWorkflow", {{"workflowId", "loop"}})}),
+             from("T"));
+  CHECK(r.status == "FAILED");
+  CHECK(r.error.contains("nest more than 10 deep"));
+}
+
+TEST_CASE("wait nodes sleep off the pool, so parallel waits overlap on a 1-thread pool") {
+  WorkerPool pool{1};
+  Executor ex{pool, builtin_registry()};
+  const nlohmann::json w = {{"amount", 0.2}, {"unit", "seconds"}};
+  const auto wf = graph(
+      {{"T", "manualTrigger"}, {"A", "wait"}, {"B", "wait"}, {"M", "merge"}},
+      {{"T", "main", "A", 0}, {"T", "main", "B", 0}, {"A", "main", "M", 0}, {"B", "main", "M", 1}});
+  auto wf2 = wf;
+  for (auto& n : wf2.nodes)
+    if (n.type == "wait") n.parameters = w;
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto r = ex.run(wf2, from("T"));
+  REQUIRE(r.status == "SUCCESS");
+  CHECK(std::chrono::steady_clock::now() - t0 < 350ms);
+  CHECK(r.nodes.at("M").outputs.at("main").size() == 2);
+}
+
+TEST_CASE("a failed cron run starts its errorWorkflow at the errorTrigger") {
+  WorkerPool pool{2};
+  std::mutex mu;
+  std::vector<nlohmann::json> caught;  // what the error workflow's noOp received
+  const auto reg = fakes({{"manualTrigger", one_item},
+                          {"errorTrigger", one_item},
+                          {"stopAndError",
+                           [](NodeContext&, std::stop_token) -> NodeResult {
+                             return std::unexpected(NodeError{"boom"});
+                           }},
+                          {"noOp", [&](NodeContext& ctx, std::stop_token s) {
+                             std::lock_guard lock{mu};
+                             for (const auto& it : ctx.inputs[0]) caught.push_back(it.json);
+                             return pass(ctx, s);
+                           }}});
+  Executor ex{pool, reg};
+  ex.load_workflow = [](const std::string& id) {
+    REQUIRE(id == "alerts-id");
+    return chain("alerts", {real("E", "errorTrigger"), real("N", "noOp")});
+  };
+  auto wf = chain("job", {real("T", "manualTrigger"), real("Fail", "stopAndError")});
+  wf.error_workflow = "alerts-id";
+  {
+    ExecutionQueue q{ex, nullptr, {}};
+    for (const auto* mode : {"manual", "cron"}) {  // manual runs never start it
+      ExecutionRequest req = from("T", mode);
+      req.info.workflow_id = "job-id";
+      REQUIRE(q.submit(wf, req));
+    }
+    for (int i = 0; i < 200; ++i) {
+      {
+        std::lock_guard lock{mu};
+        if (!caught.empty()) break;
+      }
+      std::this_thread::sleep_for(10ms);
+    }
+    std::this_thread::sleep_for(50ms);
+  }
+  std::lock_guard lock{mu};
+  REQUIRE(caught.size() == 1);
+  CHECK(caught[0]["execution"]["mode"] == "cron");
+  CHECK(caught[0]["execution"]["error"] == "Fail: boom");
+  CHECK(caught[0]["execution"]["lastNodeExecuted"] == "Fail");
+  CHECK(caught[0]["workflow"] == nlohmann::json{{"id", "job-id"}, {"name", "job"}});
 }

@@ -138,7 +138,8 @@ Outputs call(json params, Items in = {Item{}}, std::stop_token stop = {}, Creden
                   .log = {},
                   .emit = {},
                   .respond = {},
-                  .credential = std::move(cred)};
+                  .credential = std::move(cred),
+                  .run_workflow = {}};
   return http_request(ctx, stop);
 }
 

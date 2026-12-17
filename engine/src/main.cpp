@@ -260,6 +260,13 @@ int serve(std::span<char*> args) {
     executor.credentials = [&oauth](const std::string& id, std::string_view rejected) {
       return oauth.credential(id, rejected);
     };
+    executor.load_workflow = [&db](const std::string& id) {
+      auto r = db.read();
+      auto s = r->query("SELECT definition_json FROM workflows WHERE id = ?");
+      s.bind(id);
+      if (!s.step()) throw std::runtime_error("workflow " + id + " not found");
+      return sutra::parse_workflow(s.text(0));
+    };
     sutra::ExecutionQueue queue{executor, &writer, {}};
     if (!auth_opts.proxy_header.empty() && auth_opts.trusted_proxies.empty())
       throw std::runtime_error("--trust-proxy-auth needs at least one --trusted-proxy");

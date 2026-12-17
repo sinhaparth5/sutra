@@ -33,7 +33,7 @@ ApiResponse Api::list_executions(const Req& rq) {
   // A filter left out becomes `?N = ''` (always true) rather than `(?N = '' OR col = ?N)`, which
   // would hide col's index from the planner. With no stats to go on it would pick any (col, id)
   // index, so a unary + takes the weaker ones out of the running: workflow, then status, then
-  // mode, which has only five values.
+  // mode, which has only seven values.
   // ponytail: status=SUCCESS&mode=<rare> still walks every SUCCESS row; ANALYZE with stat4 or
   // a (status, mode, id) index if that combination matters.
   const std::pair<std::string, std::string> filters[] = {
