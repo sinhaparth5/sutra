@@ -62,6 +62,31 @@ Outputs code_node(NodeContext& ctx, std::stop_token stop);
 // Syntax error of a Code node body ("SyntaxError: ... (line 2)"), if any.
 std::optional<std::string> check_code(std::string_view code);
 
+// Data shaping. Parameters are resolved on item 0 unless noted; field names are dot paths.
+// sort: by `fields` [{field, order: asc|desc}] (stable, missing first) or type "random".
+Outputs sort_node(NodeContext& ctx);
+Outputs limit_node(NodeContext& ctx);  // maxItems (default 1) from the `keep` end: first | last
+// Keeps the first of each item equal on all fields (compare "allFields") or on `fields`.
+Outputs remove_duplicates(NodeContext& ctx);
+// One item per distinct `groupBy` value set (all input when empty), in first-seen order, holding
+// the group values and each `fields` [{field, operation, as, separator}] result. operation:
+// count (non-null values; every item with no field) | sum | min | max | average (numbers only) |
+// concatenate (separator, default ", ") | collect (non-null values to a list).
+Outputs aggregate(NodeContext& ctx);
+// One item per element of the array at `field` (a non-array counts as one; missing: none).
+// Object elements are merged in, others go to `destination` (default: field's last segment).
+// keepOtherFields keeps the rest of the item.
+Outputs split_out(NodeContext& ctx);
+// Per item: operation format (value in `timezone` via a std::format chrono `format`, default
+// %FT%T%Ez) | parse (value string by `format` in `timezone`) | add | subtract (amount unit) |
+// diff (endValue - value in `unit`). value: ISO date or epoch ms, default now. Dates come out as
+// UTC ISO strings. The result goes to outputField (default "data").
+Outputs date_time(NodeContext& ctx);
+// Per item: action hash | hmac (secret) of `value` with algorithm md5|sha1|sha256|sha512 in
+// encoding hex|base64, base64Encode | base64Decode of value, uuid, randomBytes (length, default
+// 16). The result goes to outputField (default "data").
+Outputs crypto_node(NodeContext& ctx);
+
 // One already-resolved condition {left, operator, right, type}. A value that cannot be coerced
 // to `type` (missing field, null, "abc" as number) makes every operator false, except
 // isEmpty/notExists, which are true for it.

@@ -280,3 +280,124 @@ TEST_CASE("noOp passes, stopAndError throws its resolved message, wait checks it
   CHECK_THROWS_WITH(execute_workflow(none.ctx, {}),
                     "executeWorkflow needs sutra serve (no stored workflows here)");
 }
+
+TEST_CASE("sort by fields is stable, desc and missing-first; random keeps every item") {
+  const auto in =
+      items({{{"n", 2}, {"k", "a"}}, {{"n", 1}, {"k", "b"}}, {{"k", "c"}}, {{"n", 2}, {"k", "d"}}});
+  Fixture f{{{"fields", {{{"field", "n"}}}}}, in};
+  std::vector<std::string> keys;
+  for (const auto& j : jsons(sort_node(f.ctx), "main")) keys.push_back(j["k"]);
+  CHECK(keys == std::vector<std::string>{"c", "b", "a", "d"});
+
+  Fixture d{
+      {{"fields", {{{"field", "n"}, {"order", "desc"}}, {{"field", "k"}, {"order", "desc"}}}}}, in};
+  CHECK(jsons(sort_node(d.ctx), "main")[0]["k"] == "d");
+  Fixture r{{{"type", "random"}}, in};
+  CHECK(jsons(sort_node(r.ctx), "main").size() == 4);
+  Fixture bad{{{"fields", json::array()}}, in};
+  CHECK_THROWS_WITH(sort_node(bad.ctx), "fields is required");
+}
+
+TEST_CASE("limit keeps the first or last N") {
+  const auto in = items({{{"i", 0}}, {{"i", 1}}, {{"i", 2}}});
+  Fixture f{{{"maxItems", 2}}, in};
+  CHECK(jsons(limit_node(f.ctx), "main") == std::vector<json>{{{"i", 0}}, {{"i", 1}}});
+  Fixture l{{{"maxItems", 5}, {"keep", "last"}}, in};
+  CHECK(jsons(limit_node(l.ctx), "main").size() == 3);
+  Fixture one{{{"maxItems", 1}, {"keep", "last"}}, in};
+  CHECK(jsons(limit_node(one.ctx), "main") == std::vector<json>{{{"i", 2}}});
+}
+
+TEST_CASE("removeDuplicates on all or selected fields keeps the first") {
+  const auto in = items({{{"a", 1}, {"b", 1}}, {{"b", 1}, {"a", 1}}, {{"a", 1}, {"b", 2}}});
+  Fixture all{json::object(), in};
+  CHECK(jsons(remove_duplicates(all.ctx), "main").size() == 2);
+  Fixture sel{{{"compare", "selectedFields"}, {"fields", {"a"}}}, in};
+  CHECK(jsons(remove_duplicates(sel.ctx), "main") == std::vector<json>{{{"a", 1}, {"b", 1}}});
+}
+
+TEST_CASE("aggregate groups and summarises") {
+  const auto in = items({{{"team", "x"}, {"pts", 3}, {"who", "ann"}},
+                         {{"team", "y"}, {"pts", "4"}, {"who", "bo"}},
+                         {{"team", "x"}, {"pts", 5}, {"who", "cy"}},
+                         {{"team", "x"}, {"who", "di"}}});
+  Fixture f{{{"groupBy", {"team"}},
+             {"fields",
+              {{{"operation", "count"}},
+               {{"field", "pts"}, {"operation", "sum"}},
+               {{"field", "pts"}, {"operation", "average"}, {"as", "avg"}},
+               {{"field", "pts"}, {"operation", "max"}},
+               {{"field", "who"}, {"operation", "concatenate"}, {"separator", "+"}},
+               {{"field", "who"}, {"operation", "collect"}}}}},
+            in};
+  const auto out = jsons(aggregate(f.ctx), "main");
+  REQUIRE(out.size() == 2);
+  CHECK(out[0] == json{{"team", "x"},
+                       {"count", 3},
+                       {"sum_pts", 8},
+                       {"avg", 4},
+                       {"max_pts", 5},
+                       {"concatenate_who", "ann+cy+di"},
+                       {"collect_who", {"ann", "cy", "di"}}});
+  CHECK(out[1]["sum_pts"] == 4);
+  Fixture bad{{{"fields", {{{"operation", "median"}}}}}, in};
+  CHECK_THROWS(aggregate(bad.ctx));
+}
+
+TEST_CASE("splitOut makes one item per element") {
+  const auto in = items({{{"id", 1}, {"tags", {"a", "b"}}},
+                         {{"id", 2}, {"tags", "c"}},
+                         {{"id", 3}},
+                         {{"id", 4}, {"tags", {{{"t", "d"}}}}}});
+  Fixture f{{{"field", "tags"}}, in};
+  CHECK(jsons(split_out(f.ctx), "main") ==
+        std::vector<json>{{{"tags", "a"}}, {{"tags", "b"}}, {{"tags", "c"}}, {{"t", "d"}}});
+  Fixture k{{{"field", "tags"}, {"keepOtherFields", true}, {"destination", "tag"}}, in};
+  CHECK(jsons(split_out(k.ctx), "main")[1] == json{{"id", 1}, {"tag", "b"}});
+}
+
+TEST_CASE("dateTime formats, parses, adds and diffs") {
+  const auto in = items({{{"at", "2024-03-10T12:30:00Z"}}});
+  const auto run = [&](json p) {
+    Fixture f{std::move(p), in};
+    return jsons(date_time(f.ctx), "main").at(0)["data"];
+  };
+  CHECK(run({{"value", "{{ $json.at }}"}, {"format", "%d/%m/%Y %H:%M"}}) == "10/03/2024 12:30");
+  CHECK(run({{"value", "2024-03-10T12:30:00Z"}, {"timezone", "Asia/Kolkata"}}) ==
+        "2024-03-10T18:00:00.000+05:30");
+  CHECK(run({{"operation", "parse"},
+             {"value", "10/03/2024 18:00"},
+             {"format", "%d/%m/%Y %H:%M"},
+             {"timezone", "Asia/Kolkata"}}) == "2024-03-10T12:30:00.000Z");
+  CHECK(run({{"operation", "subtract"},
+             {"value", "2024-03-10T12:30:00Z"},
+             {"amount", 1.5},
+             {"unit", "hours"}}) == "2024-03-10T11:00:00.000Z");
+  CHECK(run({{"operation", "diff"},
+             {"value", "2024-03-10"},
+             {"endValue", "2024-03-17"},
+             {"unit", "weeks"}}) == 1.0);
+  CHECK_THROWS_WITH(run({{"timezone", "Mars/Base"}}), "unknown timezone \"Mars/Base\"");
+  CHECK_THROWS_WITH(run({{"value", "soon"}}), "value is not a date: \"soon\"");
+}
+
+TEST_CASE("crypto hashes, signs, encodes and generates") {
+  const auto in = items({json::object()});
+  const auto run = [&](json p) {
+    Fixture f{std::move(p), in};
+    return jsons(crypto_node(f.ctx), "main").at(0)["data"];
+  };
+  CHECK(run({{"value", "abc"}}) ==
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  CHECK(run({{"value", "abc"}, {"algorithm", "md5"}}) == "900150983cd24fb0d6963f7d28e17f72");
+  CHECK(run({{"action", "hmac"},
+             {"value", "The quick brown fox jumps over the lazy dog"},
+             {"secret", "key"}}) ==
+        "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8");
+  CHECK(run({{"action", "base64Encode"}, {"value", "hi!?"}}) == "aGkhPw==");
+  CHECK(run({{"action", "base64Decode"}, {"value", "aGkhPw"}}) == "hi!?");
+  CHECK(run({{"action", "randomBytes"}, {"length", 8}}).get<std::string>().size() == 16);
+  CHECK(run({{"action", "uuid"}}).get<std::string>().size() == 36);
+  CHECK_THROWS_WITH(run({{"action", "base64Decode"}, {"value", "/w=="}}),
+                    "decoded value is not UTF-8 text");
+}

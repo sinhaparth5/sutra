@@ -191,6 +191,20 @@ A port that emits zero items marks its edges **skipped** (see design doc §3, *E
 | `executeWorkflowTrigger` | | Trigger that receives `executeWorkflow`'s items. |
 | `errorTrigger` | | Trigger of an error workflow (top-level `errorWorkflow`). Its one item: `{execution: {id, mode, error, lastNodeExecuted}, workflow: {id, name}}`. |
 
+### Data shaping nodes
+
+Field names are dot paths (`a.b.0`). Unless noted, parameters are resolved on the first item.
+
+| Node | Parameters | Behaviour |
+|---|---|---|
+| `sort` | `fields` `[{field, order: asc\|desc}]`, or `type: random` | Stable sort; a missing field sorts first. |
+| `limit` | `maxItems` (default `1`), `keep` (`first` default, `last`) | Keeps that many items from that end. |
+| `removeDuplicates` | `compare` (`allFields` default, `selectedFields` with `fields`) | Keeps the first item of each duplicate set. |
+| `aggregate` | `groupBy` (fields, default none = all items), `fields` `[{field, operation, as, separator}]` | One item per group, in first-seen order, with the group values and each result at `as` (default `<operation>_<field>`). `count` counts non-null values (every item without `field`); `sum`, `min`, `max`, `average` use numbers only; `concatenate` joins with `separator` (default `, `); `collect` lists the non-null values. |
+| `splitOut` | `field` (required), `destination`, `keepOtherFields` | One item per element of the array at `field` (a single value counts as one; a missing field gives none). Object elements are merged into the item; other values go to `destination` (default: the field's last segment). |
+| `dateTime` | `operation`, `value` (ISO date or epoch ms, default now), `outputField` (default `data`) | Per item. `format`: in `timezone` (IANA, default `UTC`) with a [chrono format](https://en.cppreference.com/w/cpp/chrono/zoned_time/formatter) (`format`, default `%FT%T%Ez`, so a bare `timezone` converts). `parse`: the string `value` by `format` (default `%F %T`) in `timezone`. `add` / `subtract`: `amount` `unit` (`milliseconds` to `weeks`, default `days`). `diff`: `endValue - value` in `unit`. Dates come out as UTC ISO strings. |
+| `crypto` | `action`, `value`, `outputField` (default `data`) | Per item. `hash` / `hmac` (`secret`) with `algorithm` (`md5`, `sha1`, `sha256` default, `sha512`) in `encoding` (`hex` default, `base64`); `base64Encode`, `base64Decode` (text only); `uuid` (v7); `randomBytes` (`length`, default 16, in `encoding`). |
+
 ### `httpRequest` parameters
 
 | Parameter | Default | Notes |

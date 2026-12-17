@@ -1,14 +1,22 @@
 #include "core/nodes.hpp"
 
+#include "core/uuid.hpp"
 #include "runtime/expr.hpp"
+
+#include <openssl/evp.h>
+#include <openssl/hmac.h>
+#include <openssl/rand.h>
 
 #include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <format>
 #include <iterator>
+#include <numeric>
 #include <optional>
+#include <random>
 // GCC 14/15 at -O2 report a false -Wmaybe-uninitialized inside libstdc++'s regex compiler.
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
@@ -22,6 +30,8 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace sutra {
 namespace {
@@ -423,5 +433,349 @@ Outputs merge(NodeContext& ctx) {
   }
   return {{"main", std::move(out)}};
 }
+
+namespace {
+
+const json& value_at(const json& j, const json::json_pointer& p) {
+  static const json kNull;
+  return j.contains(p) ? j.at(p) : kNull;
+}
+
+std::vector<json::json_pointer> pointers(const json& paths) {
+  if (!paths.is_array()) throw std::runtime_error("fields must be a list of field names");
+  std::vector<json::json_pointer> out;
+  for (const auto& f : paths) out.push_back(pointer(f.get<std::string>()));
+  return out;
+}
+
+std::string field_of(const json& p, const char* key) {
+  const auto f = p.value(key, json(""));
+  if (!f.is_string() || f.get_ref<const std::string&>().empty())
+    throw std::runtime_error(std::string{key} + " is required");
+  return f.get<std::string>();
+}
+
+}  // namespace
+
+Outputs sort_node(NodeContext& ctx) {
+  const auto p = resolve_first(ctx);
+  const auto& in = main_input(ctx);
+  std::vector<std::size_t> idx(in.size());
+  std::iota(idx.begin(), idx.end(), 0);
+  if (p.value("type", "fields") == "random") {
+    std::ranges::shuffle(idx, std::mt19937{std::random_device{}()});
+  } else {
+    std::vector<std::pair<json::json_pointer, bool>> keys;
+    for (const auto& f : p.value("fields", json::array())) {
+      const auto order = f.value("order", "asc");
+      if (order != "asc" && order != "desc")
+        throw std::runtime_error("order must be \"asc\" or \"desc\"");
+      keys.emplace_back(pointer(f.at("field").get<std::string>()), order == "desc");
+    }
+    if (keys.empty()) throw std::runtime_error("fields is required");
+    std::ranges::stable_sort(idx, [&](std::size_t a, std::size_t b) {
+      for (const auto& [ptr, desc] : keys) {
+        const auto &x = value_at(in[a].json, ptr), &y = value_at(in[b].json, ptr);
+        if (x != y) return desc ? y < x : x < y;
+      }
+      return false;
+    });
+  }
+  Items out;
+  for (auto i : idx) out.push_back(derive(in[i], i));
+  return {{"main", std::move(out)}};
+}
+
+Outputs limit_node(NodeContext& ctx) {
+  const auto p = resolve_first(ctx);
+  const auto n = p.value("maxItems", json(1));
+  if (!n.is_number_integer() || n.get<std::int64_t>() < 0)
+    throw std::runtime_error("maxItems must be an integer >= 0");
+  const auto keep = p.value("keep", "first");
+  if (keep != "first" && keep != "last") throw std::runtime_error("keep must be first or last");
+  const auto& in = main_input(ctx);
+  const auto count = std::min(in.size(), n.get<std::size_t>());
+  const auto from = keep == "first" ? 0 : in.size() - count;
+  Items out;
+  for (auto i = from; i < from + count; ++i) out.push_back(derive(in[i], i));
+  return {{"main", std::move(out)}};
+}
+
+Outputs remove_duplicates(NodeContext& ctx) {
+  const auto p = resolve_first(ctx);
+  const auto compare = p.value("compare", "allFields");
+  if (compare != "allFields" && compare != "selectedFields")
+    throw std::runtime_error("compare must be allFields or selectedFields");
+  const auto fields = compare == "selectedFields" ? pointers(p.value("fields", json::array()))
+                                                  : std::vector<json::json_pointer>{};
+  const auto& in = main_input(ctx);
+  std::unordered_set<std::string> seen;
+  Items out;
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    json key = json::array();
+    for (const auto& f : fields) key.push_back(value_at(in[i].json, f));
+    if (seen.insert(fields.empty() ? in[i].json.dump() : key.dump()).second)
+      out.push_back(derive(in[i], i));
+  }
+  return {{"main", std::move(out)}};
+}
+
+Outputs aggregate(NodeContext& ctx) {
+  const auto p = resolve_first(ctx);
+  const auto groups = pointers(p.value("groupBy", json::array()));
+  const auto specs = p.value("fields", json::array());
+  const auto& in = main_input(ctx);
+  std::vector<std::pair<json, std::vector<std::size_t>>> found;  // group values, its items
+  std::unordered_map<std::string, std::size_t> index;
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    json key = json::array();
+    for (const auto& g : groups) key.push_back(value_at(in[i].json, g));
+    const auto [it, fresh] = index.try_emplace(key.dump(), found.size());
+    if (fresh) found.emplace_back(std::move(key), std::vector<std::size_t>{});
+    found[it->second].second.push_back(i);
+  }
+  Items out;
+  for (const auto& [key, members] : found) {
+    Item o;
+    o.json = json::object();
+    for (std::size_t g = 0; g < groups.size(); ++g) o.json[groups[g]] = key[g];
+    for (const auto& s : specs) {
+      const auto op = s.value("operation", "count");
+      const auto field = s.value("field", "");
+      const auto ptr = field.empty() ? json::json_pointer{} : pointer(field);
+      std::vector<json> vals;
+      for (auto i : members)
+        if (field.empty())
+          vals.emplace_back(true);
+        else if (const auto& v = value_at(in[i].json, ptr); !v.is_null())
+          vals.push_back(v);
+      std::vector<double> nums;
+      for (const auto& v : vals)
+        if (const auto n = to_number(v)) nums.push_back(*n);
+      json r;
+      if (op == "count") {
+        r = vals.size();
+      } else if (op == "sum") {
+        r = std::accumulate(nums.begin(), nums.end(), 0.0);
+      } else if (op == "average") {
+        if (!nums.empty()) r = std::accumulate(nums.begin(), nums.end(), 0.0) / double(nums.size());
+      } else if (op == "min" || op == "max") {
+        if (!nums.empty()) r = op == "min" ? std::ranges::min(nums) : std::ranges::max(nums);
+      } else if (op == "concatenate") {
+        std::string joined;
+        for (const auto& v : vals)
+          joined += (joined.empty() ? "" : s.value("separator", ", ")) + *to_string(v);
+        r = joined;
+      } else if (op == "collect") {
+        r = vals;
+      } else {
+        throw std::runtime_error(
+            "operation must be count, sum, min, max, average, concatenate or collect");
+      }
+      // A whole number stays an integer in the output.
+      if (r.is_number_float() && std::abs(r.get<double>()) < 9e15 &&
+          r.get<double>() == std::floor(r.get<double>()))
+        r = static_cast<std::int64_t>(r.get<double>());
+      auto as = s.value("as", "");
+      if (as.empty()) {
+        as = field.empty() ? op : op + "_" + field;
+        std::ranges::replace(as, '.', '_');
+      }
+      o.json[pointer(as)] = std::move(r);
+    }
+    out.push_back(std::move(o));
+  }
+  return {{"main", std::move(out)}};
+}
+
+Outputs split_out(NodeContext& ctx) {
+  const auto p = resolve_first(ctx);
+  const auto field = field_of(p, "field");
+  const auto ptr = pointer(field);
+  const auto dest = p.value("destination", "");
+  const auto to = pointer(dest.empty() ? field.substr(field.rfind('.') + 1) : dest);
+  const bool keep = p.value("keepOtherFields", false);
+  const auto& in = main_input(ctx);
+  Items out;
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    const auto& v = value_at(in[i].json, ptr);
+    if (v.is_null()) continue;
+    for (const auto& e : v.is_array() ? v : json::array({v})) {
+      Item o = derive(in[i], i);
+      if (keep)
+        erase(o.json, ptr);
+      else
+        o.json = json::object();
+      if (e.is_object() && dest.empty())
+        o.json.update(e);
+      else
+        o.json[to] = e;
+      out.push_back(std::move(o));
+    }
+  }
+  return {{"main", std::move(out)}};
+}
+
+namespace {
+
+std::chrono::milliseconds unit_ms(const json& p) {
+  const auto unit = p.value("unit", "days");
+  static const std::map<std::string, std::int64_t, std::less<>> kMs = {
+      {"milliseconds", 1},  {"seconds", 1'000},   {"minutes", 60'000},
+      {"hours", 3'600'000}, {"days", 86'400'000}, {"weeks", 604'800'000}};
+  const auto it = kMs.find(unit);
+  if (it == kMs.end())
+    throw std::runtime_error("unit must be milliseconds, seconds, minutes, hours, days or weeks");
+  return std::chrono::milliseconds{it->second};
+}
+
+const std::chrono::time_zone* zone_of(const json& p) {
+  const auto name = p.value("timezone", "UTC");
+  try {
+    return std::chrono::locate_zone(name);
+  } catch (const std::runtime_error&) {
+    throw std::runtime_error("unknown timezone \"" + name + "\"");
+  }
+}
+
+using SysMs = std::chrono::sys_time<std::chrono::milliseconds>;
+
+std::string iso(SysMs t) { return std::format("{:%FT%TZ}", t); }
+
+SysMs date_param(const json& p, const char* key) {
+  if (!p.contains(key) || p[key].is_null())
+    return std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
+  const auto t = to_date(p[key]);
+  if (!t) throw std::runtime_error(std::string{key} + " is not a date: " + p[key].dump());
+  return SysMs{std::chrono::milliseconds{static_cast<std::int64_t>(*t)}};
+}
+
+json date_op(const json& p) {
+  using namespace std::chrono;
+  const auto op = p.value("operation", "format");
+  if (op == "format") {
+    const auto z = zoned_time{zone_of(p), date_param(p, "value")};
+    try {
+      return std::vformat("{:" + p.value("format", "%FT%T%Ez") + "}", std::make_format_args(z));
+    } catch (const std::format_error& e) {
+      throw std::runtime_error(std::string{"bad format: "} + e.what());
+    }
+  }
+  if (op == "parse") {
+    const auto v = p.value("value", json(""));
+    if (!v.is_string()) throw std::runtime_error("value must be a string to parse");
+    const auto fmt = p.value("format", "%F %T");
+    std::istringstream s{v.get<std::string>()};
+    local_time<milliseconds> t;
+    s >> parse(fmt, t);
+    if (!s) throw std::runtime_error(v.dump() + " does not match the format \"" + fmt + "\"");
+    return iso(zone_of(p)->to_sys(t, choose::earliest));
+  }
+  if (op == "add" || op == "subtract") {
+    const auto amount = to_number(p.value("amount", json(1)));
+    if (!amount) throw std::runtime_error("amount must be a number");
+    const auto d =
+        milliseconds{static_cast<std::int64_t>(*amount * static_cast<double>(unit_ms(p).count()))};
+    const auto t = date_param(p, "value");
+    return iso(op == "add" ? t + d : t - d);
+  }
+  if (op == "diff")
+    return static_cast<double>((date_param(p, "endValue") - date_param(p, "value")).count()) /
+           static_cast<double>(unit_ms(p).count());
+  throw std::runtime_error("operation must be format, parse, add, subtract or diff");
+}
+
+std::string encode(const unsigned char* d, std::size_t n, std::string_view encoding) {
+  if (encoding == "base64") {
+    std::string s(4 * ((n + 2) / 3), '\0');
+    EVP_EncodeBlock(reinterpret_cast<unsigned char*>(s.data()), d, static_cast<int>(n));
+    return s;
+  }
+  if (encoding != "hex") throw std::runtime_error("encoding must be hex or base64");
+  std::string s;
+  for (std::size_t i = 0; i < n; ++i) s += std::format("{:02x}", d[i]);
+  return s;
+}
+
+std::string base64_decode(std::string s) {
+  std::erase_if(s, [](char c) { return c == '\n' || c == '\r' || c == ' '; });
+  while (s.size() % 4) s += '=';
+  std::string out(s.size() / 4 * 3, '\0');
+  const int n =
+      EVP_DecodeBlock(reinterpret_cast<unsigned char*>(out.data()),
+                      reinterpret_cast<const unsigned char*>(s.data()), static_cast<int>(s.size()));
+  if (n < 0) throw std::runtime_error("value is not base64");
+  out.resize(static_cast<std::size_t>(n) - (s.ends_with("==") ? 2 : s.ends_with('=') ? 1 : 0));
+  try {
+    (void)json(out).dump();
+  } catch (const json::exception&) {
+    throw std::runtime_error("decoded value is not UTF-8 text");
+  }
+  return out;
+}
+
+json crypto_op(const json& p) {
+  const auto action = p.value("action", "hash");
+  const auto encoding = p.value("encoding", "hex");
+  const auto raw = p.value("value", json(""));
+  const auto value = raw.is_string() ? raw.get<std::string>() : raw.dump();
+  if (action == "hash" || action == "hmac") {
+    const auto alg = p.value("algorithm", "sha256");
+    const EVP_MD* md = alg == "md5"      ? EVP_md5()
+                       : alg == "sha1"   ? EVP_sha1()
+                       : alg == "sha256" ? EVP_sha256()
+                       : alg == "sha512" ? EVP_sha512()
+                                         : nullptr;
+    if (!md) throw std::runtime_error("algorithm must be md5, sha1, sha256 or sha512");
+    unsigned char out[EVP_MAX_MD_SIZE];
+    unsigned int len = 0;
+    const auto* data = reinterpret_cast<const unsigned char*>(value.data());
+    if (action == "hash") {
+      if (!EVP_Digest(data, value.size(), out, &len, md, nullptr))
+        throw std::runtime_error("hash failed");
+    } else {
+      const auto secret = p.value("secret", "");
+      if (!HMAC(md, secret.data(), static_cast<int>(secret.size()), data, value.size(), out, &len))
+        throw std::runtime_error("hmac failed");
+    }
+    return encode(out, len, encoding);
+  }
+  if (action == "base64Encode")
+    return encode(reinterpret_cast<const unsigned char*>(value.data()), value.size(), "base64");
+  if (action == "base64Decode") return base64_decode(value);
+  if (action == "uuid") return uuid_v7();
+  if (action == "randomBytes") {
+    const auto n = p.value("length", json(16));
+    if (!n.is_number_integer() || n.get<std::int64_t>() < 1 || n.get<std::int64_t>() > 4096)
+      throw std::runtime_error("length must be an integer from 1 to 4096");
+    std::string b(n.get<std::size_t>(), '\0');
+    auto* d = reinterpret_cast<unsigned char*>(b.data());
+    if (RAND_bytes(d, static_cast<int>(b.size())) != 1)
+      throw std::runtime_error("RAND_bytes failed");
+    return encode(d, b.size(), encoding);
+  }
+  throw std::runtime_error(
+      "action must be hash, hmac, base64Encode, base64Decode, uuid or randomBytes");
+}
+
+// Runs op on each item's resolved parameters and stores the result at outputField.
+template <class F>
+Outputs per_item(NodeContext& ctx, F op) {
+  const auto& in = main_input(ctx);
+  expr::Resolver r{ctx};
+  Items out;
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    const json p = r.resolve(ctx.parameters, in[i], i);
+    Item o = derive(in[i], i);
+    o.json[pointer(p.value("outputField", "data"))] = op(p);
+    out.push_back(std::move(o));
+  }
+  return {{"main", std::move(out)}};
+}
+
+}  // namespace
+
+Outputs date_time(NodeContext& ctx) { return per_item(ctx, date_op); }
+Outputs crypto_node(NodeContext& ctx) { return per_item(ctx, crypto_op); }
 
 }  // namespace sutra
