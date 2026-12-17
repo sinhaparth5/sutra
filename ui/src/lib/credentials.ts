@@ -2,9 +2,18 @@ import type { Credential, CredentialTypeInfo } from './api'
 
 export const MASK = '••••'
 
-/** oauth2 only: has the provider handed over a token, and is it past expiresAt? */
+/** The Google services a `google` credential can ask for, by label. */
+export const GOOGLE_SCOPES: Record<string, string> = {
+  'Gmail: send': 'https://www.googleapis.com/auth/gmail.send',
+  'Gmail: read': 'https://www.googleapis.com/auth/gmail.readonly',
+  Sheets: 'https://www.googleapis.com/auth/spreadsheets',
+  'Drive files': 'https://www.googleapis.com/auth/drive.file',
+  'Calendar events': 'https://www.googleapis.com/auth/calendar.events',
+}
+
+/** oauth2 and google: has the provider handed over a token, and is it past expiresAt? */
 export function oauthStatus(c: Pick<Credential, 'type' | 'data'>, now: number) {
-  if (c.type !== 'oauth2') return undefined
+  if (c.type !== 'oauth2' && c.type !== 'google') return undefined
   if (c.data.accessToken !== MASK) return 'not connected'
   const exp = Number(c.data.expiresAt)
   return exp && exp * 1000 < now ? 'expired' : 'connected'

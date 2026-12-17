@@ -206,7 +206,7 @@ std::map<std::string_view, Native> natives() {
          {"outputField", path}},
         native<xml_node>}},
       {"sendEmail",
-       {{{"credential", {{"type", "string"}, {"credentialType", "smtp|oauth2"}}},
+       {{{"credential", {{"type", "string"}, {"credentialType", "smtp|google|oauth2"}}},
          {"from", {{"type", "string"}}},
          {"to", {{"type", "string"}, {"minLength", 1}}},
          {"cc", {{"type", "string"}}},

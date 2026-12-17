@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { Link2, Mail, Monitor, Moon, Send, Sun } from 'lucide-react'
+import { Copy, ExternalLink, Link2, Mail, Monitor, Moon, Send, Sun } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { api, ApiError } from '@/lib/api'
-import { MASK } from '@/lib/credentials'
+import { GOOGLE_SCOPES, MASK } from '@/lib/credentials'
 import { credentialsQuery, keys, meQuery, useCredentials, useMe } from '@/lib/queries'
 
 export const Route = createFileRoute('/settings')({
@@ -56,8 +56,14 @@ function SettingsPage() {
         <AccountForm />
       </Section>
       <Section
+        title="Google"
+        description="One OAuth client for this instance. After that, every Google credential is a Connect with Google button."
+      >
+        <GoogleForm />
+      </Section>
+      <Section
         title="Email"
-        description="Sends password reset links. Use any SMTP server (Gmail with an app password, Outlook, Brevo, SES…) or connect Gmail with OAuth."
+        description="Sends password reset links. Use any SMTP server (Gmail with an app password, Outlook, Brevo, SES…) or a connected Google account."
       >
         <EmailForm />
       </Section>
@@ -171,11 +177,99 @@ function AccountForm() {
   )
 }
 
-const GMAIL = {
-  authUrl: 'https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=consent',
-  tokenUrl: 'https://oauth2.googleapis.com/token',
-  scope: 'https://www.googleapis.com/auth/gmail.send',
+const CONSOLE = 'https://console.cloud.google.com'
+const STEPS: [string, string][] = [
+  ['Create a project', `${CONSOLE}/projectcreate`],
+  ['Enable the Gmail API', `${CONSOLE}/apis/library/gmail.googleapis.com`],
+  ['Enable the Sheets API', `${CONSOLE}/apis/library/sheets.googleapis.com`],
+  ['Enable the Drive API', `${CONSOLE}/apis/library/drive.googleapis.com`],
+  ['Enable the Calendar API', `${CONSOLE}/apis/library/calendar-json.googleapis.com`],
+  ['Set up the consent screen (External, add yourself as a test user)', `${CONSOLE}/auth/overview`],
+  [
+    'Create an OAuth client: type Web application, with the redirect URI below',
+    `${CONSOLE}/auth/clients/create`,
+  ],
+]
+
+/** The instance's Google OAuth client: one googleApp credential. */
+function GoogleForm() {
+  const { data: creds = [] } = useCredentials()
+  const qc = useQueryClient()
+  const app = creds.find((c) => c.type === 'googleApp')
+  const [clientId, setClientId] = useState(app?.data.clientId ?? '')
+  const [secret, setSecret] = useState('')
+  const [busy, setBusy] = useState(false)
+  const redirect = `${location.origin}/oauth2/callback`
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      const data: Record<string, string> = secret ? { clientId, clientSecret: secret } : { clientId }
+      if (app) await api.updateCredential(app.id, { name: app.name, data })
+      else await api.createCredential({ name: 'Google app', type: 'googleApp', data })
+      setSecret('')
+      await qc.invalidateQueries({ queryKey: keys.credentials })
+      toast.success('Google client saved. Add Google credentials from Credentials.')
+    } catch (err) {
+      toast.error('Could not save', { description: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={(e) => void save(e)} className="space-y-4">
+      <ol className="list-decimal space-y-1 pl-5 text-sm">
+        {STEPS.map(([label, href]) => (
+          <li key={href}>
+            <a
+              className="inline-flex items-center gap-1 text-brand underline"
+              href={href}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {label} <ExternalLink className="size-3" />
+            </a>
+          </li>
+        ))}
+      </ol>
+      <Field id="google-redirect" label="Authorized redirect URI">
+        <div className="flex gap-2">
+          <Input id="google-redirect" readOnly value={redirect} className="font-mono text-xs" />
+          <Button
+            type="button"
+            variant="outline"
+            aria-label="Copy redirect URI"
+            onClick={() => void navigator.clipboard.writeText(redirect).then(() => toast.success('Copied'))}
+          >
+            <Copy />
+          </Button>
+        </div>
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="google-client" label="Client ID">
+          <Input id="google-client" value={clientId} onChange={(e) => setClientId(e.target.value)} required />
+        </Field>
+        <Field id="google-secret" label="Client secret">
+          <PasswordInput
+            id="google-secret"
+            value={secret}
+            onChange={(e) => setSecret(e.target.value)}
+            placeholder={app ? 'Set (leave blank to keep)' : undefined}
+            required={!app}
+            autoComplete="new-password"
+            className="h-9 text-sm md:text-sm"
+          />
+        </Field>
+      </div>
+      <Button type="submit" disabled={busy}>
+        Save Google client
+      </Button>
+    </form>
+  )
 }
+
 const selectCls = 'h-9 w-full rounded-lg border border-input bg-transparent px-2 text-sm dark:bg-input/30'
 
 function EmailForm() {
@@ -184,8 +278,10 @@ function EmailForm() {
   const { data: creds = [] } = useCredentials()
   const connect = useConnect()
   const current = creds.find((c) => c.id === cfg?.credentialId)
-  const [kind, setKind] = useState<'smtp' | 'oauth2'>(current?.type === 'oauth2' ? 'oauth2' : 'smtp')
-  const same = current?.type === kind ? current : undefined
+  const [kind, setKind] = useState<'smtp' | 'google'>(current && current.type !== 'smtp' ? 'google' : 'smtp')
+  const accounts = creds.filter((c) => c.type === 'google')
+  const [account, setAccount] = useState(current?.type === 'google' ? current.id : (accounts[0]?.id ?? ''))
+  const same = kind === 'smtp' && current?.type === 'smtp' ? current : undefined
   const [f, setF] = useState<Record<string, string>>({
     security: 'starttls',
     port: '587',
@@ -205,23 +301,24 @@ function EmailForm() {
     e.preventDefault()
     setBusy(true)
     try {
-      const data: Record<string, string> =
-        kind === 'smtp'
-          ? { host: f.host ?? '', port: f.port ?? '', security: f.security ?? 'starttls', user: f.user ?? '' }
-          : { ...GMAIL, clientId: f.clientId ?? '', grantType: 'authorization_code' }
-      const key = kind === 'smtp' ? 'password' : 'clientSecret'
-      const body = { data: secret ? { ...data, [key]: secret } : data }
-      const c = same
-        ? await api.updateCredential(same.id, { name: same.name, ...body })
-        : await api.createCredential({
-            name: kind === 'smtp' ? 'Email (SMTP)' : 'Email (Gmail)',
-            type: kind,
-            ...body,
-          })
-      await api.putEmailSettings({ credentialId: c.id, from: f.from ?? '', baseUrl: location.origin })
+      let id = account
+      if (kind === 'smtp') {
+        const data = {
+          host: f.host ?? '',
+          port: f.port ?? '',
+          security: f.security ?? 'starttls',
+          user: f.user ?? '',
+        }
+        const body = { data: secret ? { ...data, password: secret } : data }
+        const c = same
+          ? await api.updateCredential(same.id, { name: same.name, ...body })
+          : await api.createCredential({ name: 'Email (SMTP)', type: 'smtp', ...body })
+        id = c.id
+      }
+      await api.putEmailSettings({ credentialId: id, from: f.from ?? '', baseUrl: location.origin })
       setSecret('')
       await refresh()
-      toast.success(kind === 'oauth2' && !same ? 'Saved. Now connect Gmail.' : 'Email settings saved')
+      toast.success('Email settings saved')
     } catch (err) {
       toast.error('Could not save', { description: err instanceof Error ? err.message : String(err) })
     } finally {
@@ -252,13 +349,13 @@ function EmailForm() {
         type="single"
         variant="outline"
         value={kind}
-        onValueChange={(v) => v && setKind(v as 'smtp' | 'oauth2')}
+        onValueChange={(v) => v && setKind(v as 'smtp' | 'google')}
       >
         <ToggleGroupItem value="smtp">
           <Mail /> SMTP
         </ToggleGroupItem>
-        <ToggleGroupItem value="oauth2">
-          <Link2 /> Gmail (OAuth)
+        <ToggleGroupItem value="google">
+          <Link2 /> Google account
         </ToggleGroupItem>
       </ToggleGroup>
       {kind === 'smtp' ? (
@@ -309,32 +406,52 @@ function EmailForm() {
         </>
       ) : (
         <>
-          <p className="text-xs text-muted-foreground">
-            In Google Cloud Console, create an OAuth client (Web application), enable the Gmail API and add{' '}
-            <code>{location.origin}/oauth2/callback</code> as a redirect URI. sutra asks only to send mail (
-            <code>gmail.send</code>) and stores a token, not your password.
-          </p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="gmail-client" label="Client ID">
-              <Input id="gmail-client" value={f.clientId ?? ''} onChange={set('clientId')} required />
-            </Field>
-            <Field id="gmail-secret" label="Client secret">
-              <PasswordInput
-                id="gmail-secret"
-                value={secret}
-                onChange={(e) => setSecret(e.target.value)}
-                placeholder={same ? 'Set (leave blank to keep)' : undefined}
-                autoComplete="new-password"
-                className="h-9 text-sm md:text-sm"
-              />
-            </Field>
-          </div>
+          {current && current.type === 'oauth2' && (
+            <p className="text-xs text-muted-foreground">
+              Sending through the oauth2 credential <code>{current.name}</code>. Pick a Google account to
+              switch.
+            </p>
+          )}
+          <Field id="google-account" label="Account" hint="Needs the Gmail: send service.">
+            <div className="flex gap-2">
+              <select
+                id="google-account"
+                className={selectCls}
+                value={account}
+                onChange={(e) => setAccount(e.target.value)}
+                required
+              >
+                {!accounts.length && <option value="">No Google accounts connected</option>}
+                {accounts.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {c.data.email ? ` (${c.data.email})` : ''}
+                  </option>
+                ))}
+              </select>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  const c = api.createCredential({
+                    name: 'Google (email)',
+                    type: 'google',
+                    data: { scope: GOOGLE_SCOPES['Gmail: send'] ?? '' },
+                  })
+                  void c.then((x) => setAccount(x.id))
+                  void connect(c.then((x) => x.id))
+                }}
+              >
+                <Link2 /> Connect
+              </Button>
+            </div>
+          </Field>
         </>
       )}
       <Field
         id="email-from"
         label="From address"
-        hint={kind === 'oauth2' ? 'Your Gmail address.' : undefined}
+        hint={kind === 'google' ? "The account's Gmail address." : undefined}
       >
         <Input id="email-from" type="email" value={f.from ?? ''} onChange={set('from')} required />
       </Field>
@@ -342,12 +459,7 @@ function EmailForm() {
         <Button type="submit" disabled={busy}>
           Save email
         </Button>
-        {same && kind === 'oauth2' && (
-          <Button type="button" variant="outline" onClick={() => void connect(same.id)}>
-            <Link2 /> {same.data.accessToken === MASK ? 'Reconnect Gmail' : 'Connect Gmail'}
-          </Button>
-        )}
-        {same && (
+        {cfg?.credentialId && (
           <Button type="button" variant="outline" disabled={busy} onClick={() => void test()}>
             <Send /> Send test email
           </Button>

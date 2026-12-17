@@ -28,7 +28,7 @@ std::vector<std::string> addresses(const std::string& list);
 
 // Sends through a credential {type, data} as load_credential returns it:
 // - smtp: {host, port, security: starttls (default) | tls | none, user, password}
-// - oauth2 with a current accessToken: the Gmail API (scope gmail.send); refresh it first.
+// - google or oauth2 with a current accessToken: the Gmail API (scope gmail.send); refresh it first.
 // Throws std::runtime_error with the server's reason. Returns the Message-ID it sent (made up
 // when m.message_id is empty).
 std::string send_mail(const nlohmann::json& credential, Mail m);

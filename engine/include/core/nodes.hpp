@@ -94,7 +94,7 @@ Outputs html_node(NodeContext& ctx);
 // children as arrays); mode toXml renders JSON `value` as XML. Result goes to outputField.
 Outputs xml_node(NodeContext& ctx);
 
-// sendEmail: {credential (smtp | oauth2), from, to, cc, bcc, replyTo, subject, text, html,
+// sendEmail: {credential (smtp | google | oauth2), from, to, cc, bcc, replyTo, subject, text, html,
 // attachments: [{fileName, mimeType, content (base64)}]}. One email per item; outputs
 // {messageId, accepted}.
 Outputs send_email(NodeContext& ctx);

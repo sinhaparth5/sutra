@@ -57,8 +57,8 @@ ApiResponse Api::put_email_settings(const Req& rq) {
     } catch (const std::runtime_error&) {
       throw not_found("credential");
     }
-    if (c["type"] != "smtp" && c["type"] != "oauth2")
-      throw HttpError{400, "bad_request", "the credential must be of type smtp or oauth2"};
+    if (c["type"] != "smtp" && !security::oauth_type(c["type"].get<std::string>()))
+      throw HttpError{400, "bad_request", "the credential must be of type smtp, google or oauth2"};
     const auto at = from.find('@');
     if (at == from.npos || at == 0 || from.find_first_of(" <>\r\n") != from.npos)
       throw HttpError{400, "bad_request", "\"from\" must be an email address"};

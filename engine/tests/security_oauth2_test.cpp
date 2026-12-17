@@ -106,22 +106,27 @@ struct Fixture {
            {"expiresAt", "1"},
            {"authUrl", "https://idp.example/authorize?prompt=consent"}};
     d.update(data);
-    const auto s =
-        sutra::security::seal(key, sutra::security::credential_aad("c1", "oauth2"), d.dump());
+    put("c1", "oauth2", "idp", d);
+  }
+
+  void put(const std::string& id, const std::string& type, const std::string& name,
+           const json& d) {
+    const auto s = sutra::security::seal(key, sutra::security::credential_aad(id, type), d.dump());
     writer
         .submit([&](sutra::storage::Connection& c) {
           c.query(
                "INSERT INTO credentials(id, name, type, key_id, ciphertext, iv, tag) VALUES "
-               "('c1', 'idp', 'oauth2', ?, ?, ?, ?)")
-              .bind(key.id(), std::span{s.ciphertext}, std::span{s.iv}, std::span{s.tag})
+               "(?, ?, ?, ?, ?, ?, ?)")
+              .bind(id, name, type, key.id(), std::span{s.ciphertext}, std::span{s.iv},
+                    std::span{s.tag})
               .run();
         })
         .get();
   }
 
-  json stored() {
+  json stored(const std::string& id = "c1") {
     auto r = db.read();
-    return sutra::security::load_credential(*r, key, "c1")["data"];
+    return sutra::security::load_credential(*r, key, id)["data"];
   }
 
   // Calls oauth.credential from 10 threads at once; each result is the token or the error.
@@ -228,4 +233,36 @@ TEST_CASE("oauth2: authorization code with PKCE and a single-use state", "[secur
   CHECK(challenge == b64);
   CHECK(f.stored()["accessToken"] == "new-tok");
   CHECK_THROWS_AS(f.oauth.callback(state, "c0de"), std::invalid_argument);  // single use
+}
+
+TEST_CASE("oauth2: a google credential uses the instance's googleApp client", "[security]") {
+  Fixture f;
+  f.server.delay = {};
+  f.server.body =
+      R"({"access_token":"g-tok","refresh_token":"gr","expires_in":3600,"email":"me@example.com"})";
+  f.oauth.google.token = f.oauth.google.userinfo = f.oauth.google.revoke = f.server.url();
+  f.put("g1", "google", "me", {{"scope", "https://www.googleapis.com/auth/gmail.send"}});
+  CHECK_THROWS_AS(f.oauth.auth_url("g1", "http://localhost/cb"), std::invalid_argument);
+
+  f.put("app", "googleApp", "Google", {{"clientId", "gid"}, {"clientSecret", "gsec"}});
+  const auto url = f.oauth.auth_url("g1", "http://localhost:8080/oauth2/callback");
+  CHECK(url.starts_with(
+      "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=gid&"));
+  CHECK_THAT(url, ContainsSubstring("&access_type=offline&prompt=consent&include_granted_scopes="
+                                    "true&scope=openid%20email%20https%3A%2F%2Fwww.googleapis."
+                                    "com%2Fauth%2Fgmail.send"));
+  CHECK(f.oauth.callback(param(url, "state"), "c0de") == "me");
+  CHECK(f.server.hits == 2);  // token, then userinfo
+  auto d = f.stored("g1");
+  CHECK(d["email"] == "me@example.com");
+  CHECK(d["accessToken"] == "g-tok");
+  CHECK_FALSE(d.contains("clientSecret"));  // the app's, never copied in
+
+  CHECK(f.oauth.credential("g1", "g-tok")["data"]["accessToken"] == "g-tok");  // a 401: refresh
+  CHECK_THAT(f.server.last_form, ContainsSubstring("client_secret=gsec"));
+  CHECK_THAT(f.server.last_form, ContainsSubstring("refresh_token=gr"));
+  CHECK_FALSE(f.stored("g1").contains("clientId"));
+
+  f.oauth.revoke("g1");
+  CHECK(f.server.last_form == "token=gr");
 }

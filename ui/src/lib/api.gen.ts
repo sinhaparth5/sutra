@@ -806,6 +806,9 @@ export interface components {
       | 'resendApiKey'
       | 'openaiApiKey'
       | 'anthropicApiKey'
+      | 'smtp'
+      | 'googleApp'
+      | 'google'
     Credential: {
       id: string
       name: string

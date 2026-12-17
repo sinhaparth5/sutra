@@ -13,6 +13,7 @@
 
 #include "core/nodes.hpp"
 #include "core/uuid.hpp"
+#include "security/oauth2.hpp"
 
 namespace sutra::server {
 
@@ -193,9 +194,10 @@ std::string send_mail(const nlohmann::json& credential, Mail m) {
                                at == std::string::npos ? "sutra.local" : from[0].substr(at + 1));
   }
   const auto type = credential.value("type", "");
-  if (type != "smtp" && type != "oauth2")
-    throw std::runtime_error("email needs an smtp or oauth2 credential, not " + type);
-  const auto msg = mime(m, type == "oauth2");
+  const bool api = security::oauth_type(type);
+  if (type != "smtp" && !api)
+    throw std::runtime_error("email needs an smtp, google or oauth2 credential, not " + type);
+  const auto msg = mime(m, api);
   if (msg.size() > kMaxBytes)
     throw std::runtime_error(std::format("the message is {} bytes; the limit is {} (25 MB)",
                                          msg.size(), kMaxBytes));

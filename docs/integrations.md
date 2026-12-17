@@ -2,6 +2,8 @@
 
 Built-in manifest nodes (`nodes/*.json`, compiled into the binary). Each takes a `credential` parameter: the id of a vault credential of the listed type. The manifest format is in [workflow-format.md](workflow-format.md#manifest-nodes); every node here has a replayed-response test in `engine/tests/fixtures/nodes/`.
 
+Google accounts (Gmail, Sheets, Drive, Calendar) connect with one button once the instance has its OAuth client: see [Connect with Google](integrations/google.md).
+
 Most nodes take a `baseUrl` parameter, defaulting to the public API, for self-hosted or Enterprise servers and for tests.
 
 | Node | Credential type (fields) | What it does |

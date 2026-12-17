@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "core/log.hpp"
 #include "core/nodes.hpp"
 #include "security/vault.hpp"
 #include "storage/db.hpp"
@@ -66,11 +67,25 @@ std::string pct(std::string_view s) {
 
 json OAuth2::load(const std::string& id) {
   auto r = db_.read();
-  return load_credential(*r, key_, id);
+  auto c = load_credential(*r, key_, id);
+  if (c["type"] != "google") return c;
+  // ponytail: the first googleApp credential is the instance app; one per instance.
+  auto q = r->query("SELECT id FROM credentials WHERE type = 'googleApp' LIMIT 1");
+  if (!q.step())
+    throw std::invalid_argument("Google is not set up: add the OAuth client in Settings > Google");
+  const auto app = load_credential(*r, key_, std::string{q.text(0)})["data"];
+  auto& d = c["data"];
+  d["clientId"] = app.value("clientId", "");
+  d["clientSecret"] = app.value("clientSecret", "");
+  d["authUrl"] = google.auth;
+  d["tokenUrl"] = google.token;
+  return c;
 }
 
-void OAuth2::save(const std::string& id, const json& data) {
-  const auto s = seal(key_, credential_aad(id, "oauth2"), data.dump());
+void OAuth2::save(const std::string& id, const std::string& type, json data) {
+  if (type == "google")  // the instance app's, filled in by load
+    for (const auto* k : {"clientId", "clientSecret", "authUrl", "tokenUrl"}) data.erase(k);
+  const auto s = seal(key_, credential_aad(id, type), data.dump());
   writer_
       .submit([&](storage::Connection& c) {
         c.query(
@@ -114,7 +129,7 @@ json OAuth2::credential(const std::string& id, std::string_view rejected) {
     return expiring(d) || (!rejected.empty() && d.value("accessToken", "") == rejected);
   };
   auto c = load(id);
-  if (c["type"] != "oauth2" || !due(c)) return c;
+  if (!oauth_type(c["type"].get<std::string>()) || !due(c)) return c;
 
   std::promise<json> p;
   std::shared_future<json> f;
@@ -141,7 +156,7 @@ json OAuth2::credential(const std::string& id, std::string_view rejected) {
           throw std::runtime_error(
               "OAUTH_REFRESH_FAILED: no refresh token; connect the credential again");
         }
-        save(id, d);  // persisted before any waiter sees the new token
+        save(id, c["type"], d);  // persisted before any waiter sees the new token
       }
       p.set_value(c);
     } catch (const std::exception& e) {
@@ -161,7 +176,8 @@ json OAuth2::credential(const std::string& id, std::string_view rejected) {
 
 std::string OAuth2::auth_url(const std::string& id, const std::string& redirect_uri) {
   const auto c = load(id);
-  if (c["type"] != "oauth2") throw std::invalid_argument("not an oauth2 credential");
+  const std::string type = c["type"];
+  if (!oauth_type(type)) throw std::invalid_argument("not an oauth2 credential");
   const auto& d = c["data"];
   const auto base = d.value("authUrl", "");
   if (base.empty()) throw std::invalid_argument("the credential has no authUrl");
@@ -180,6 +196,9 @@ std::string OAuth2::auth_url(const std::string& id, const std::string& redirect_
              "response_type=code&client_id=" + pct(d.value("clientId", "")) +
              "&redirect_uri=" + pct(redirect_uri) + "&state=" + state +
              "&code_challenge=" + base64url(digest, len) + "&code_challenge_method=S256";
+  if (type == "google")  // a refresh token every time; added scopes keep the earlier ones
+    return url + "&access_type=offline&prompt=consent&include_granted_scopes=true&scope=" +
+           pct("openid email " + d.value("scope", ""));
   if (const auto s = d.value("scope", ""); !s.empty()) url += "&scope=" + pct(s);
   return url;
 }
@@ -199,8 +218,44 @@ std::string OAuth2::callback(const std::string& state, const std::string& code) 
                             {"code", code},
                             {"redirect_uri", p.redirect_uri},
                             {"code_verifier", p.verifier}});
-  save(p.id, c["data"]);
+  if (c["type"] == "google") {  // the account it connected, shown in the UI
+    try {
+      const auto u =
+          http_fetch({{"url", google.userinfo},
+                      {"headers",
+                       {{"Authorization", "Bearer " + c["data"].value("accessToken", "")}}},
+                      {"timeoutMs", 30'000}});
+      if (u.contains("email") && u["email"].is_string()) c["data"]["email"] = u["email"];
+    } catch (const std::exception& e) {
+      log::warn("google userinfo: {}", e.what());
+    }
+  }
+  save(p.id, c["type"], c["data"]);
   return c["name"];
+}
+
+void OAuth2::revoke(const std::string& id) {
+  json c;
+  try {
+    auto r = db_.read();
+    c = load_credential(*r, key_, id);  // Google's revoke needs only the token
+  } catch (const std::exception&) {
+    return;  // missing or undecryptable: the delete reports that
+  }
+  if (c["type"] != "google") return;
+  try {
+    const auto& d = c["data"];
+    const auto t = d.value("refreshToken", "").empty() ? d.value("accessToken", "")
+                                                       : d.value("refreshToken", "");
+    if (t.empty()) return;
+    http_fetch({{"method", "POST"},
+                {"url", google.revoke},
+                {"bodyType", "form-urlencoded"},
+                {"body", {{"token", t}}},
+                {"timeoutMs", 30'000}});
+  } catch (const std::exception& e) {
+    log::warn("google revoke {}: {}", id, e.what());
+  }
 }
 
 }  // namespace sutra::security

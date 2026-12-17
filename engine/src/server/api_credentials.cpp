@@ -171,6 +171,7 @@ ApiResponse Api::update_credential(const Req& rq) {
 }
 
 ApiResponse Api::delete_credential(const Req& rq) {
+  if (oauth_) oauth_->revoke(rq.seg[1]);  // google: disconnect at Google too
   write(writer_, "credential", [&](storage::Connection& c) {
     c.query("DELETE FROM credentials WHERE id = ?").bind(rq.seg[1]).run();
     auto s = c.query("SELECT changes()");
@@ -193,7 +194,7 @@ ApiResponse Api::test_credential(const Req& rq) {
   } catch (const std::runtime_error&) {
     throw not_found("credential");
   }
-  if (c["type"] == "oauth2" && oauth_) {  // fetch or refresh a token if one is due
+  if (security::oauth_type(c["type"].get<std::string>()) && oauth_) {  // fetch or refresh a token if one is due
     try {
       oauth_->credential(rq.seg[1]);
       return reply({{"ok", true}, {"message", "access token valid"}});

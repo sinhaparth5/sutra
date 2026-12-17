@@ -101,6 +101,15 @@ std::span<const CredentialType> credential_types() {
         {"accessToken", true},
         {"refreshToken", true},
         {"expiresAt", false}}},  // unix seconds; set by the refresh
+      // Connect with Google (#75): the instance's OAuth client, and one account's tokens. The
+      // client fields are filled in from googleApp when a token is fetched, never stored here.
+      {"googleApp", {{"clientId", false}, {"clientSecret", true}}},
+      {"google",
+       {{"email", false},  // the connected account
+        {"scope", false},
+        {"accessToken", true},
+        {"refreshToken", true},
+        {"expiresAt", false}}},
   };
   return types;
 }
