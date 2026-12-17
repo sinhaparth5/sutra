@@ -245,7 +245,8 @@ TEST_CASE("manifest: every built-in node passes its recorded fixture") {
   json fx;
   test::MockServer srv{[&](const auto&, auto& res) {
     res.result(fx["response"]["status"].get<unsigned>());
-    res.body() = fx["response"]["body"].dump();
+    const auto& r = fx["response"];  // bodyText: sent as is (XML, plain text, bytes)
+    res.body() = r.contains("bodyText") ? r["bodyText"].get<std::string>() : r["body"].dump();
   }};
   REQUIRE(embedded_manifests().size() >= 20);
   for (const auto& [file, text] : embedded_manifests()) {
@@ -253,7 +254,7 @@ TEST_CASE("manifest: every built-in node passes its recorded fixture") {
     const auto type = m["type"].get<std::string>();
     INFO(type);
     CHECK(m.value("icon", "").starts_with("<svg"));
-    CHECK(m.contains("credentialType"));
+    CHECK((m.contains("credentialType") || type.starts_with("ollama.")));  // local server
     std::ifstream in{fs::path{SUTRA_FIXTURES_DIR} / "nodes" / (type + ".json")};
     REQUIRE(in);
     std::string raw{std::istreambuf_iterator<char>{in}, {}};
@@ -263,8 +264,9 @@ TEST_CASE("manifest: every built-in node passes its recorded fixture") {
     auto params = fx["parameters"];
     params["credential"] = "c1";
     const auto before = srv.seen().size();
-    const auto r = run(*builtin_registry().find(type), params, {Item{}},
-                       vault({{"type", m["credentialType"]}, {"data", fx["credential"]}}));
+    const auto r =
+        run(*builtin_registry().find(type), params, {Item{}},
+            vault({{"type", m.value("credentialType", "")}, {"data", fx["credential"]}}));
     REQUIRE(r);
     json items = json::array();
     for (const auto& i : r->at("main")) items.push_back(i.json);

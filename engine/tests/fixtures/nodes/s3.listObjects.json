@@ -1,0 +1,36 @@
+{
+  "credential": {
+    "accessKeyId": "AKID",
+    "secretAccessKey": "secret"
+  },
+  "parameters": {
+    "endpoint": "http://mock",
+    "bucket": "b1",
+    "prefix": "reports/"
+  },
+  "response": {
+    "status": 200,
+    "bodyText": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Name>b1</Name><Prefix>reports/</Prefix><KeyCount>2</KeyCount><IsTruncated>false</IsTruncated><Contents><Key>reports/1.csv</Key><LastModified>2026-12-17T10:00:00.000Z</LastModified><ETag>\"e1\"</ETag><Size>12</Size></Contents><Contents><Key>reports/2.csv</Key><LastModified>2026-12-17T11:00:00.000Z</LastModified><ETag>\"e2\"</ETag><Size>34</Size></Contents></ListBucketResult>"
+  },
+  "request": {
+    "method": "GET",
+    "target": "/b1?list-type=2&prefix=reports%2F",
+    "headers": {
+      "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "items": [
+    {
+      "Key": "reports/1.csv",
+      "LastModified": "2026-12-17T10:00:00.000Z",
+      "ETag": "\"e1\"",
+      "Size": "12"
+    },
+    {
+      "Key": "reports/2.csv",
+      "LastModified": "2026-12-17T11:00:00.000Z",
+      "ETag": "\"e2\"",
+      "Size": "34"
+    }
+  ]
+}

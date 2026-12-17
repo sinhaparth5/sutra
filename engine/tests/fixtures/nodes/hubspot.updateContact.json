@@ -1,0 +1,46 @@
+{
+  "credential": {
+    "token": "pat-na1-x"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "contactId": "ada@example.com",
+    "idProperty": "email",
+    "properties": {
+      "lifecyclestage": "customer"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "501",
+      "properties": {
+        "lifecyclestage": "customer"
+      },
+      "createdAt": "2026-12-17T10:00:00Z",
+      "archived": false
+    }
+  },
+  "request": {
+    "method": "PATCH",
+    "target": "/crm/v3/objects/contacts/ada%40example.com?idProperty=email",
+    "headers": {
+      "authorization": "Bearer pat-na1-x"
+    },
+    "body": {
+      "properties": {
+        "lifecyclestage": "customer"
+      }
+    }
+  },
+  "items": [
+    {
+      "id": "501",
+      "properties": {
+        "lifecyclestage": "customer"
+      },
+      "createdAt": "2026-12-17T10:00:00Z",
+      "archived": false
+    }
+  ]
+}

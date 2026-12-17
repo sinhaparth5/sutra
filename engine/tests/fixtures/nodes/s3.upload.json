@@ -1,0 +1,29 @@
+{
+  "credential": {
+    "accessKeyId": "AKID",
+    "secretAccessKey": "secret"
+  },
+  "parameters": {
+    "endpoint": "http://mock",
+    "bucket": "b1",
+    "key": "reports/a b.txt",
+    "data": "aGVsbG8=",
+    "contentType": "text/plain"
+  },
+  "response": {
+    "status": 200,
+    "bodyText": ""
+  },
+  "request": {
+    "method": "PUT",
+    "target": "/b1/reports/a%20b.txt",
+    "headers": {
+      "content-type": "text/plain",
+      "x-amz-content-sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+    },
+    "bodyText": "hello"
+  },
+  "items": [
+    {}
+  ]
+}

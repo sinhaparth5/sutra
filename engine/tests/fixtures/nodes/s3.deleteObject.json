@@ -1,0 +1,25 @@
+{
+  "credential": {
+    "accessKeyId": "AKID",
+    "secretAccessKey": "secret"
+  },
+  "parameters": {
+    "endpoint": "http://mock",
+    "bucket": "b1",
+    "key": "a.txt"
+  },
+  "response": {
+    "status": 204,
+    "bodyText": ""
+  },
+  "request": {
+    "method": "DELETE",
+    "target": "/b1/a.txt",
+    "headers": {
+      "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "items": [
+    {}
+  ]
+}

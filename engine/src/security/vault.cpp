@@ -84,6 +84,13 @@ std::span<const CredentialType> credential_types() {
       {"resendApiKey", {{"token", true}}},
       {"openaiApiKey", {{"token", true}}},
       {"anthropicApiKey", {{"token", true}}},
+      {"airtableToken", {{"token", true}}},
+      {"hubspotToken", {{"token", true}}},
+      {"twilioApi", {{"accountSid", false}, {"authToken", true}}},
+      {"whatsappToken", {{"token", true}}},
+      {"teamsWebhook", {{"url", true}}},
+      {"geminiApiKey", {{"token", true}}},
+      {"awsS3", {{"accessKeyId", false}, {"secretAccessKey", true}}},
       // Email sender (#71); security: starttls (default) | tls | none.
       {"smtp",
        {{"host", false},

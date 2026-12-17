@@ -1,0 +1,41 @@
+{
+  "credential": {
+    "url": "http://mock/webhookb2/abc"
+  },
+  "parameters": {
+    "text": "Deploy finished"
+  },
+  "response": {
+    "status": 200,
+    "bodyText": "1"
+  },
+  "request": {
+    "method": "POST",
+    "target": "/webhookb2/abc",
+    "headers": {},
+    "body": {
+      "type": "message",
+      "attachments": [
+        {
+          "contentType": "application/vnd.microsoft.card.adaptive",
+          "content": {
+            "type": "AdaptiveCard",
+            "version": "1.4",
+            "body": [
+              {
+                "type": "TextBlock",
+                "text": "Deploy finished",
+                "wrap": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "items": [
+    {
+      "data": "1"
+    }
+  ]
+}

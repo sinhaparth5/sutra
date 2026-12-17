@@ -180,10 +180,10 @@ No parameters.
 
 | Parameter | Type | Required |
 |---|---|---|
-| `auth` | object {`credential`, `password`, `token`, `type`, `user`} |  |
+| `auth` | object {`accessKeyId`, `credential`, `password`, `region`, `secretAccessKey`, `service`, `token`, `type`, `user`} |  |
 | `batch` | boolean |  |
 | `body` | any |  |
-| `bodyType` | `"none"` \| `"json"` \| `"form-urlencoded"` \| `"multipart"` \| `"raw"` |  |
+| `bodyType` | `"none"` \| `"json"` \| `"form-urlencoded"` \| `"multipart"` \| `"raw"` \| `"binary"` |  |
 | `contentType` | string |  |
 | `followRedirects` | boolean |  |
 | `fullResponse` | boolean |  |
@@ -192,7 +192,7 @@ No parameters.
 | `maxTries` | integer |  |
 | `method` | `"GET"` \| `"HEAD"` \| `"POST"` \| `"PUT"` \| `"PATCH"` \| `"DELETE"` \| `"OPTIONS"` |  |
 | `query` | object |  |
-| `responseFormat` | `"json"` \| `"text"` \| `"binary"` |  |
+| `responseFormat` | `"json"` \| `"text"` \| `"xml"` \| `"binary"` |  |
 | `retryBaseMs` | integer |  |
 | `retryNonIdempotent` | boolean |  |
 | `timeoutMs` | integer |  |

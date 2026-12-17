@@ -187,11 +187,14 @@ Response send(const json& p, std::stop_token stop) {
     }
     curl_easy_setopt(e, CURLOPT_MIMEPOST, mime.get());
     has_body = false;  // MIMEPOST carries it
-  } else if (type == "raw") {
+  } else if (type == "raw" || type == "binary") {
+    // binary: the body is base64, sent decoded
     body = text(p.value("body", json("")));
+    if (type == "binary") body = unbase64(std::move(body));
     if (p.contains("contentType")) content_type(p.at("contentType").get<std::string>());
   } else {
-    throw std::runtime_error("bodyType must be none, json, form-urlencoded, multipart or raw");
+    throw std::runtime_error(
+        "bodyType must be none, json, form-urlencoded, multipart, raw or binary");
   }
   if (!has_body && type == "none" && (method == "POST" || method == "PUT" || method == "PATCH"))
     has_body = true;  // empty body, Content-Length: 0
@@ -213,8 +216,15 @@ Response send(const json& p, std::stop_token stop) {
     curl_easy_setopt(e, CURLOPT_PASSWORD, password.c_str());
   } else if (auth_type == "bearer") {
     add_header("Authorization: Bearer " + auth.value("token", ""));
+  } else if (auth_type == "aws") {  // SigV4, signed by curl (S3 also gets x-amz-content-sha256)
+    const auto sigv4 =
+        "aws:amz:" + auth.value("region", "us-east-1") + ":" + auth.value("service", "s3");
+    const auto user = auth.value("accessKeyId", ""), password = auth.value("secretAccessKey", "");
+    curl_easy_setopt(e, CURLOPT_AWS_SIGV4, sigv4.c_str());
+    curl_easy_setopt(e, CURLOPT_USERNAME, user.c_str());
+    curl_easy_setopt(e, CURLOPT_PASSWORD, password.c_str());
   } else if (auth_type != "none") {
-    throw std::runtime_error("auth.type must be none, basic or bearer");
+    throw std::runtime_error("auth.type must be none, basic, bearer or aws");
   }
   curl_easy_setopt(e, CURLOPT_HTTPHEADER, headers.get());
 
@@ -308,13 +318,15 @@ json result(const json& p, const Response& r) {
     }
   } else if (format == "text") {
     body = r.body;
+  } else if (format == "xml") {
+    if (!r.body.empty()) body = xml_to_json(r.body);
   } else if (format == "binary") {
     // ponytail: base64 inline until items get binary storage.
     body = {{"data", base64(r.body)},
             {"mimeType", r.headers.value("content-type", "application/octet-stream")},
             {"size", r.body.size()}};
   } else {
-    throw std::runtime_error("responseFormat must be json, text or binary");
+    throw std::runtime_error("responseFormat must be json, text, xml or binary");
   }
   if (p.value("fullResponse", false))
     return {{"statusCode", r.status}, {"headers", r.headers}, {"body", std::move(body)}};
@@ -350,6 +362,20 @@ std::string apply_credential(json& p, NodeContext& ctx, std::string_view rejecte
 }
 
 }  // namespace
+
+std::string unbase64(std::string s) {
+  std::erase_if(s, [](char c) { return std::isspace(static_cast<unsigned char>(c)); });
+  std::ranges::replace(s, '-', '+');  // base64url too
+  std::ranges::replace(s, '_', '/');
+  while (s.size() % 4) s += '=';
+  std::string out(s.size() / 4 * 3, '\0');
+  const int n =
+      EVP_DecodeBlock(reinterpret_cast<unsigned char*>(out.data()),
+                      reinterpret_cast<const unsigned char*>(s.data()), static_cast<int>(s.size()));
+  if (n < 0) throw std::runtime_error("data is not base64");
+  out.resize(static_cast<std::size_t>(n) - (s.ends_with("==") ? 2 : s.ends_with('=') ? 1 : 0));
+  return out;
+}
 
 void set_http_ca_file(std::string path) { g_ca_file = std::move(path); }
 

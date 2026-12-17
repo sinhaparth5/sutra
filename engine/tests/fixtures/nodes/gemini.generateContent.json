@@ -1,0 +1,85 @@
+{
+  "credential": {
+    "token": "AIza1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "model": "gemini-2.5-flash",
+    "prompt": "Hi",
+    "system": "Be brief"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "candidates": [
+        {
+          "content": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "Hello!"
+              }
+            ]
+          },
+          "finishReason": "STOP"
+        }
+      ],
+      "usageMetadata": {
+        "promptTokenCount": 2,
+        "candidatesTokenCount": 2,
+        "totalTokenCount": 4
+      },
+      "modelVersion": "gemini-2.5-flash"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/models/gemini-2.5-flash:generateContent",
+    "headers": {
+      "x-goog-api-key": "AIza1"
+    },
+    "body": {
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "Hi"
+            }
+          ]
+        }
+      ],
+      "systemInstruction": {
+        "parts": [
+          {
+            "text": "Be brief"
+          }
+        ]
+      },
+      "generationConfig": {}
+    }
+  },
+  "items": [
+    {
+      "candidates": [
+        {
+          "content": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "Hello!"
+              }
+            ]
+          },
+          "finishReason": "STOP"
+        }
+      ],
+      "usageMetadata": {
+        "promptTokenCount": 2,
+        "candidatesTokenCount": 2,
+        "totalTokenCount": 4
+      },
+      "modelVersion": "gemini-2.5-flash"
+    }
+  ]
+}

@@ -222,11 +222,11 @@ Field names are dot paths (`a.b.0`). Unless noted, parameters are resolved on th
 | `method` | `GET` | `GET HEAD POST PUT PATCH DELETE OPTIONS`. |
 | `url` | required | `http` or `https` only, also for redirects. |
 | `query`, `headers` | `{}` | Objects; query values are URL-encoded and appended. |
-| `bodyType` | `none` | `json` (sends `body`), `form-urlencoded` / `multipart` (fields of `body`), `raw` (`body` as text, with `contentType`). |
-| `auth` | `{"type": "none"}` | `basic` (`user`, `password`), `bearer` (`token`) or `credential` (`credential`: a vault credential id; `bearerToken`, `githubToken`, `oauth2`, `httpBasic`, `httpHeader`; the service types in [integrations.md](integrations.md) are for manifest nodes; an `oauth2` token is refreshed when due and once more after a 401). Needs `sutra serve`. |
+| `bodyType` | `none` | `json` (sends `body`), `form-urlencoded` / `multipart` (fields of `body`), `raw` (`body` as text, with `contentType`), `binary` (`body` is base64, sent decoded, with `contentType`). |
+| `auth` | `{"type": "none"}` | `basic` (`user`, `password`), `bearer` (`token`), `aws` (SigV4: `accessKeyId`, `secretAccessKey`, `region` default `us-east-1`, `service` default `s3`) or `credential` (`credential`: a vault credential id; `bearerToken`, `githubToken`, `oauth2`, `httpBasic`, `httpHeader`; the service types in [integrations.md](integrations.md) are for manifest nodes; an `oauth2` token is refreshed when due and once more after a 401). Needs `sutra serve`. |
 | `timeoutMs` | `0` | Whole request; `0` = none. |
 | `followRedirects` | `true` | Up to 10 hops. |
-| `responseFormat` | `json` | `json`, `text`, or `binary` (base64 in `data`). A non-object body is wrapped as `{"data": …}`. |
+| `responseFormat` | `json` | `json`, `text`, `xml` (parsed like the `xml` node: `{root: …}`, attributes as `@name`), or `binary` (base64 in `data`). A non-object body is wrapped as `{"data": …}`. |
 | `fullResponse` | `false` | Output `{statusCode, headers, body}` instead. |
 | `batch` | `false` | `true`: one request in total, with the first item's values. Default: one per item. |
 | `maxResponseBytes` | 50 MB | Larger responses fail the node. |

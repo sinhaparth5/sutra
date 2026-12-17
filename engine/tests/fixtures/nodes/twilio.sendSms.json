@@ -1,0 +1,39 @@
+{
+  "credential": {
+    "accountSid": "AC1",
+    "authToken": "tw"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "to": "+15550001",
+    "from": "+15550002",
+    "body": "Hi"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "sid": "SM1",
+      "status": "queued",
+      "to": "+15550001",
+      "from": "+15550002",
+      "body": "Hi"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/2010-04-01/Accounts/AC1/Messages.json",
+    "headers": {
+      "authorization": "Basic QUMxOnR3"
+    },
+    "bodyText": "Body=Hi&From=%2B15550002&To=%2B15550001"
+  },
+  "items": [
+    {
+      "sid": "SM1",
+      "status": "queued",
+      "to": "+15550001",
+      "from": "+15550002",
+      "body": "Hi"
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "credential": {
+    "token": "pat1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "baseId": "app1",
+    "table": "Tasks",
+    "recordId": "rec1",
+    "fields": {
+      "Status": "Done"
+    },
+    "typecast": true
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "rec1",
+      "createdTime": "2026-12-17T10:00:00.000Z",
+      "fields": {
+        "Name": "Ada",
+        "Status": "Done"
+      }
+    }
+  },
+  "request": {
+    "method": "PATCH",
+    "target": "/app1/Tasks/rec1",
+    "headers": {
+      "authorization": "Bearer pat1"
+    },
+    "body": {
+      "fields": {
+        "Status": "Done"
+      },
+      "typecast": true
+    }
+  },
+  "items": [
+    {
+      "id": "rec1",
+      "createdTime": "2026-12-17T10:00:00.000Z",
+      "fields": {
+        "Name": "Ada",
+        "Status": "Done"
+      }
+    }
+  ]
+}

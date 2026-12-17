@@ -1042,13 +1042,15 @@ components:
         expiresAt (unix seconds). An oauth2 token within 60 s of expiresAt, or answered with 401,
         is refreshed once (single-flight per credential) and stored; a failure is the node error
         OAUTH_REFRESH_FAILED. Service types for the built-in manifest nodes (docs/integrations.md):
-        jiraApiToken email, token*; discordWebhook url*; the others token*. smtp host, port,
+        jiraApiToken email, token*; discordWebhook and teamsWebhook url*; twilioApi accountSid,
+        authToken*; awsS3 accessKeyId, secretAccessKey*; the others token*. smtp host, port,
         security, user, password*. googleApp clientId, clientSecret* (the instance's Google OAuth
         client); google email, scope, accessToken*, refreshToken*, expiresAt: an oauth2 credential
         that uses the googleApp client; deleting one revokes its token at Google.
       enum: [httpBasic, httpHeader, bearerToken, githubToken, oauth2, gitlabToken, slackToken,
         discordWebhook, telegramBotToken, linearApiKey, notionToken, jiraApiToken, stripeSecretKey,
-        cloudflareToken, resendApiKey, openaiApiKey, anthropicApiKey, smtp, googleApp, google]
+        cloudflareToken, resendApiKey, openaiApiKey, anthropicApiKey, airtableToken, hubspotToken,
+        twilioApi, whatsappToken, teamsWebhook, geminiApiKey, awsS3, smtp, googleApp, google]
 
     Credential:
       type: object

@@ -1,0 +1,54 @@
+{
+  "$schema": "./schema.json",
+  "type": "twilio.sendSms",
+  "displayName": "Twilio: send SMS",
+  "description": "Sends an SMS from a Twilio number or messaging service.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><path fill=\"#f12e45\" d=\"M128 0c70.656 0 128 57.344 128 128s-57.344 128-128 128S0 198.656 0 128S57.344 0 128 0m0 33.792c-52.224 0-94.208 41.984-94.208 94.208S75.776 222.208 128 222.208s94.208-41.984 94.208-94.208S180.224 33.792 128 33.792m31.744 99.328c14.704 0 26.624 11.92 26.624 26.624s-11.92 26.624-26.624 26.624s-26.624-11.92-26.624-26.624s11.92-26.624 26.624-26.624m-63.488 0c14.704 0 26.624 11.92 26.624 26.624s-11.92 26.624-26.624 26.624s-26.624-11.92-26.624-26.624s11.92-26.624 26.624-26.624m63.488-63.488c14.704 0 26.624 11.92 26.624 26.624s-11.92 26.624-26.624 26.624s-26.624-11.92-26.624-26.624s11.92-26.624 26.624-26.624m-63.488 0c14.704 0 26.624 11.92 26.624 26.624s-11.92 26.624-26.624 26.624s-26.624-11.92-26.624-26.624s11.92-26.624 26.624-26.624\"/></svg>",
+  "category": "Communication",
+  "credentialType": "twilioApi",
+  "parameters": [
+    {
+      "name": "to",
+      "type": "string",
+      "minLength": 1,
+      "required": true,
+      "description": "E.164, e.g. +15550001"
+    },
+    {
+      "name": "from",
+      "type": "string",
+      "description": "E.164 Twilio number; or set messagingServiceSid"
+    },
+    {
+      "name": "messagingServiceSid",
+      "type": "string"
+    },
+    {
+      "name": "body",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://api.twilio.com"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/2010-04-01/Accounts/{{ encodeURIComponent($credential.accountSid) }}/Messages.json",
+    "auth": {
+      "type": "basic",
+      "user": "{{ $credential.accountSid }}",
+      "password": "{{ $credential.authToken }}"
+    },
+    "bodyType": "form-urlencoded",
+    "body": {
+      "To": "{{ $parameter.to }}",
+      "From": "{{ $parameter.from }}",
+      "MessagingServiceSid": "{{ $parameter.messagingServiceSid }}",
+      "Body": "{{ $parameter.body }}"
+    }
+  }
+}

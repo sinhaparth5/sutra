@@ -1,0 +1,64 @@
+{
+  "credential": {
+    "token": "pat-na1-x"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "properties": {
+      "dealname": "Acme renewal",
+      "amount": "5000",
+      "dealstage": "appointmentscheduled"
+    },
+    "contactId": "501"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": "901",
+      "properties": {
+        "dealname": "Acme renewal",
+        "amount": "5000",
+        "dealstage": "appointmentscheduled"
+      },
+      "archived": false
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/crm/v3/objects/deals",
+    "headers": {
+      "authorization": "Bearer pat-na1-x"
+    },
+    "body": {
+      "properties": {
+        "dealname": "Acme renewal",
+        "amount": "5000",
+        "dealstage": "appointmentscheduled"
+      },
+      "associations": [
+        {
+          "to": {
+            "id": "501"
+          },
+          "types": [
+            {
+              "associationCategory": "HUBSPOT_DEFINED",
+              "associationTypeId": 3
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "items": [
+    {
+      "id": "901",
+      "properties": {
+        "dealname": "Acme renewal",
+        "amount": "5000",
+        "dealstage": "appointmentscheduled"
+      },
+      "archived": false
+    }
+  ]
+}

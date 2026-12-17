@@ -81,20 +81,6 @@ json rows_of(const json& res, bool header) {
   return out;
 }
 
-std::string unbase64(std::string s) {
-  std::erase_if(s, [](char c) { return std::isspace(static_cast<unsigned char>(c)); });
-  std::ranges::replace(s, '-', '+');  // base64url too
-  std::ranges::replace(s, '_', '/');
-  while (s.size() % 4) s += '=';
-  std::string out(s.size() / 4 * 3, '\0');
-  const int n =
-      EVP_DecodeBlock(reinterpret_cast<unsigned char*>(out.data()),
-                      reinterpret_cast<const unsigned char*>(s.data()), static_cast<int>(s.size()));
-  if (n < 0) throw std::runtime_error("data is not base64");
-  out.resize(static_cast<std::size_t>(n) - (s.ends_with("==") ? 2 : s.ends_with('=') ? 1 : 0));
-  return out;
-}
-
 const Items& main_in(const NodeContext& ctx) {
   static const Items none;
   return ctx.inputs.empty() ? none : ctx.inputs[0];

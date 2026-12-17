@@ -51,6 +51,10 @@ nlohmann::json http_fetch(const nlohmann::json& params, std::stop_token stop = {
 // is applied, and an oauth2 token answered with 401 is refreshed once and retried.
 nlohmann::json http_send(nlohmann::json params, NodeContext& ctx, std::stop_token stop);
 void set_http_ca_file(std::string path);  // overrides the system CA bundle; call before any run
+// Base64 (or base64url, padding optional) -> bytes; throws when it is not base64.
+std::string unbase64(std::string s);
+// XML text -> {root: ...}, as the xml node's toJson mode; throws on invalid XML.
+nlohmann::json xml_to_json(std::string_view xml);
 // One process per input item (argv, no shell unless parameters.shell) in its own process group,
 // stdout/stderr captured up to maxOutputBytes each. On `stop`: SIGTERM to the group, SIGKILL
 // after 2 s; always reaped. Throws when SUTRA_DISABLE_EXECUTE_COMMAND=1.

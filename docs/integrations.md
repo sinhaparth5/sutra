@@ -1,18 +1,26 @@
 # Integrations
 
-Built-in manifest nodes (`nodes/*.json`, compiled into the binary). Each takes a `credential` parameter: the id of a vault credential of the listed type. The manifest format is in [workflow-format.md](workflow-format.md#manifest-nodes); every node here has a replayed-response test in `engine/tests/fixtures/nodes/`.
+Built-in manifest nodes (`nodes/*.json`, compiled into the binary). Each takes a `credential` parameter, the id of a vault credential of the listed type (Ollama's take none). The manifest format is in [workflow-format.md](workflow-format.md#manifest-nodes); every node here has a replayed-response test in `engine/tests/fixtures/nodes/`.
 
 Google accounts (Gmail, Sheets, Drive, Calendar) connect with one button once the instance has its OAuth client: see [Connect with Google](integrations/google.md).
 
 Most nodes take a `baseUrl` parameter, defaulting to the public API, for self-hosted or Enterprise servers and for tests.
 
+The `s3.*` nodes sign with AWS SigV4 and work with any S3-compatible store: set `endpoint` (and `region`; `auto` for Cloudflare R2). Objects travel as base64 `data`, the same shape `googleDrive.download` and `s3.download` produce.
+
+Postgres and MySQL nodes are not built yet.
+
 | Node | Credential type (fields) | What it does |
 |---|---|---|
+| [`airtable.createRecord`](#airtablecreaterecord) | `airtableToken` (`token`) | Creates a record from fields (by field name). |
+| [`airtable.listRecords`](#airtablelistrecords) | `airtableToken` (`token`) | Lists a table's records, one item each ({id, createdTime, fields}), following every page. |
+| [`airtable.updateRecord`](#airtableupdaterecord) | `airtableToken` (`token`) | Updates the given fields of a record; the others keep their values. |
 | [`anthropic.createMessage`](#anthropiccreatemessage) | `anthropicApiKey` (`token`) | Sends messages to Claude and returns its reply. |
 | [`cloudflare.createDnsRecord`](#cloudflarecreatednsrecord) | `cloudflareToken` (`token`) | Creates a DNS record. |
 | [`cloudflare.purgeCache`](#cloudflarepurgecache) | `cloudflareToken` (`token`) | Purges everything, or the given files, tags, hosts or prefixes. |
 | [`cloudflare.updateDnsRecord`](#cloudflareupdatednsrecord) | `cloudflareToken` (`token`) | Overwrites a DNS record by id. |
 | [`discord.sendWebhookMessage`](#discordsendwebhookmessage) | `discordWebhook` (`url`: the webhook URL) | Posts to a channel through its webhook URL (the credential). |
+| [`gemini.generateContent`](#geminigeneratecontent) | `geminiApiKey` (`token`) | Generates a reply with a Gemini model (Google AI Studio API key). |
 | [`github.createComment`](#githubcreatecomment) | `githubToken` (`token`) | Comments on an issue or pull request. |
 | [`github.createIssue`](#githubcreateissue) | `githubToken` (`token`) | Opens an issue in a repository. |
 | [`github.listPullRequests`](#githublistpullrequests) | `githubToken` (`token`) | Lists a repository's pull requests, one item each, following every page. |
@@ -25,17 +33,69 @@ Most nodes take a `baseUrl` parameter, defaulting to the public API, for self-ho
 | [`googleDrive.download`](#googledrivedownload) | `google` (Connect with Google) | Downloads a file's content as base64 (data, mimeType, size). Google Docs, Sheets and Slides cannot be downloaded this way. |
 | [`googleDrive.listFiles`](#googledrivelistfiles) | `google` (Connect with Google) | Lists the files in a folder, one item each. |
 | [`googleSheets.appendRow`](#googlesheetsappendrow) | `google` (Connect with Google) | Appends one row of values after the last row of the table in range. |
+| [`hubspot.createContact`](#hubspotcreatecontact) | `hubspotToken` (`token`) | Creates a contact (a private app token with crm.objects.contacts.write). |
+| [`hubspot.createDeal`](#hubspotcreatedeal) | `hubspotToken` (`token`) | Creates a deal, optionally associated with a contact. |
+| [`hubspot.updateContact`](#hubspotupdatecontact) | `hubspotToken` (`token`) | Updates a contact by id, or by email with idProperty email. |
 | [`jira.createIssue`](#jiracreateissue) | `jiraApiToken` (`email`, `token`) | Creates an issue (Jira Cloud REST v2). |
 | [`linear.createIssue`](#linearcreateissue) | `linearApiKey` (`token`) | Creates an issue in a team. |
 | [`notion.createPage`](#notioncreatepage) | `notionToken` (`token`) | Adds a page (row) to a database. |
 | [`notion.queryDatabase`](#notionquerydatabase) | `notionToken` (`token`) | Returns a database's pages, one item each, following every page. |
+| [`ollama.chat`](#ollamachat) | none | Chat with a model on an Ollama server (no credential). |
+| [`ollama.generate`](#ollamagenerate) | none | Completes a prompt on an Ollama server (no credential). |
 | [`openai.chatCompletion`](#openaichatcompletion) | `openaiApiKey` (`token`) | Chat completion on OpenAI or any OpenAI-compatible server (set baseUrl). |
 | [`resend.sendEmail`](#resendsendemail) | `resendApiKey` (`token`) | Sends an email. |
+| [`s3.deleteObject`](#s3deleteobject) | `awsS3` (`accessKeyId`, `secretAccessKey`) | Deletes an object (a missing key is not an error). |
+| [`s3.download`](#s3download) | `awsS3` (`accessKeyId`, `secretAccessKey`) | Downloads an object's content as base64 (data, mimeType, size). |
+| [`s3.listObjects`](#s3listobjects) | `awsS3` (`accessKeyId`, `secretAccessKey`) | Lists the objects under a prefix, one item each ({Key, LastModified, ETag, Size}), following every page. |
+| [`s3.upload`](#s3upload) | `awsS3` (`accessKeyId`, `secretAccessKey`) | Uploads base64 data as an object (AWS S3, Cloudflare R2, MinIO and other S3-compatible stores). |
 | [`slack.listChannels`](#slacklistchannels) | `slackToken` (`token`) | Lists conversations, one item each, following every page. |
 | [`slack.postMessage`](#slackpostmessage) | `slackToken` (`token`) | Posts a message to a channel or thread. |
 | [`stripe.createCustomer`](#stripecreatecustomer) | `stripeSecretKey` (`token`) | Creates a customer. |
 | [`stripe.listCharges`](#stripelistcharges) | `stripeSecretKey` (`token`) | Lists charges, newest first, one item each. |
+| [`teams.sendWebhookMessage`](#teamssendwebhookmessage) | `teamsWebhook` (`url`: the webhook URL) | Posts to a channel through its incoming webhook or Workflows webhook URL (the credential), as an Adaptive Card. |
 | [`telegram.sendMessage`](#telegramsendmessage) | `telegramBotToken` (`token`) | Sends a text message from a bot. |
+| [`twilio.sendSms`](#twiliosendsms) | `twilioApi` (`accountSid`, `authToken`) | Sends an SMS from a Twilio number or messaging service. |
+| [`whatsapp.sendMessage`](#whatsappsendmessage) | `whatsappToken` (`token`) | Sends a text, or a template message outside the 24-hour window (Cloud API). |
+
+## airtable.createRecord
+
+Airtable: create record. Creates a record from fields (by field name).
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `baseId` | string | yes |  | app... |
+| `table` | string | yes |  | Table name or id |
+| `fields` | object | yes |  | {"Name": "Ada", "Status": "Open"} |
+| `typecast` | boolean |  |  | Convert strings to the field types, creating select options |
+| `baseUrl` | string |  | `"https://api.airtable.com/v0"` |  |
+
+## airtable.listRecords
+
+Airtable: list records. Lists a table's records, one item each ({id, createdTime, fields}), following every page.
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `baseId` | string | yes |  | app... |
+| `table` | string | yes |  | Table name or id |
+| `view` | string |  |  |  |
+| `filterByFormula` | string |  |  | e.g. {Status} = 'Open' |
+| `maxRecords` | integer |  |  |  |
+| `baseUrl` | string |  | `"https://api.airtable.com/v0"` |  |
+
+Output: `records` of the response, one item per element.
+
+## airtable.updateRecord
+
+Airtable: update record. Updates the given fields of a record; the others keep their values.
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `baseId` | string | yes |  | app... |
+| `table` | string | yes |  | Table name or id |
+| `recordId` | string | yes |  | rec... |
+| `fields` | object | yes |  | {"Status": "Done"} |
+| `typecast` | boolean |  |  |  |
+| `baseUrl` | string |  | `"https://api.airtable.com/v0"` |  |
 
 ## anthropic.createMessage
 
@@ -111,6 +171,21 @@ Discord: send webhook message. Posts to a channel through its webhook URL (the c
 | `username` | string |  |  | Overrides the webhook's name |
 | `avatarUrl` | string |  |  |  |
 | `embeds` | array |  |  |  |
+
+## gemini.generateContent
+
+Gemini: generate content. Generates a reply with a Gemini model (Google AI Studio API key).
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `model` | string | yes |  | e.g. gemini-2.5-flash |
+| `prompt` | string |  |  | One user turn; or set contents |
+| `contents` | array |  |  | [{"role": "user", "parts": [{"text": "..."}]}] |
+| `system` | string |  |  | System instruction |
+| `temperature` | number |  |  |  |
+| `maxOutputTokens` | integer |  |  |  |
+| `responseMimeType` | string |  |  | application/json for JSON output |
+| `baseUrl` | string |  | `"https://generativelanguage.googleapis.com/v1beta"` |  |
 
 ## github.createComment
 
@@ -268,6 +343,36 @@ Google Sheets: append row. Appends one row of values after the last row of the t
 
 Output: `updates` of the response.
 
+## hubspot.createContact
+
+HubSpot: create contact. Creates a contact (a private app token with crm.objects.contacts.write).
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `properties` | object | yes |  | {"email": "ada@example.com", "firstname": "Ada", "lastname": "Lovelace"} |
+| `baseUrl` | string |  | `"https://api.hubapi.com"` |  |
+
+## hubspot.createDeal
+
+HubSpot: create deal. Creates a deal, optionally associated with a contact.
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `properties` | object | yes |  | {"dealname": "Acme renewal", "amount": "5000", "pipeline": "default", "dealstage": "appointmentscheduled"} |
+| `contactId` | string |  |  | Associates the deal with this contact |
+| `baseUrl` | string |  | `"https://api.hubapi.com"` |  |
+
+## hubspot.updateContact
+
+HubSpot: update contact. Updates a contact by id, or by email with idProperty email.
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `contactId` | string | yes |  | Contact id, or the value of idProperty |
+| `idProperty` | string |  |  | e.g. email |
+| `properties` | object | yes |  | {"lifecyclestage": "customer"} |
+| `baseUrl` | string |  | `"https://api.hubapi.com"` |  |
+
 ## jira.createIssue
 
 Jira: create issue. Creates an issue (Jira Cloud REST v2).
@@ -318,6 +423,31 @@ Notion: query database. Returns a database's pages, one item each, following eve
 
 Follows every page (cursor, at most 50). Output: `results` of the response, one item per element.
 
+## ollama.chat
+
+Ollama: chat. Chat with a model on an Ollama server (no credential).
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `model` | string | yes |  | e.g. llama3.2 |
+| `messages` | array | yes |  | [{"role": "user", "content": "..."}] |
+| `format` | string |  |  | json, or a JSON schema as a string |
+| `options` | object |  |  | {"temperature": 0.2} |
+| `baseUrl` | string |  | `"http://localhost:11434"` |  |
+
+## ollama.generate
+
+Ollama: generate. Completes a prompt on an Ollama server (no credential).
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `model` | string | yes |  | e.g. llama3.2 |
+| `prompt` | string | yes |  |  |
+| `system` | string |  |  |  |
+| `format` | string |  |  | json, or a JSON schema as a string |
+| `options` | object |  |  | {"temperature": 0.2} |
+| `baseUrl` | string |  | `"http://localhost:11434"` |  |
+
 ## openai.chatCompletion
 
 OpenAI: chat completion. Chat completion on OpenAI or any OpenAI-compatible server (set baseUrl).
@@ -344,6 +474,55 @@ Resend: send email. Sends an email.
 | `text` | string |  |  |  |
 | `replyTo` | string |  |  |  |
 | `baseUrl` | string |  | `"https://api.resend.com"` |  |
+
+## s3.deleteObject
+
+S3: delete object. Deletes an object (a missing key is not an error).
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `key` | string | yes |  |  |
+| `bucket` | string | yes |  |  |
+| `endpoint` | string |  | `"https://s3.amazonaws.com"` | R2: https://<account>.r2.cloudflarestorage.com; MinIO: http://<host>:9000; other AWS regions: https://s3.<region>.amazonaws.com |
+| `region` | string |  | `"us-east-1"` | auto for R2 |
+
+## s3.download
+
+S3: download object. Downloads an object's content as base64 (data, mimeType, size).
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `key` | string | yes |  |  |
+| `bucket` | string | yes |  |  |
+| `endpoint` | string |  | `"https://s3.amazonaws.com"` | R2: https://<account>.r2.cloudflarestorage.com; MinIO: http://<host>:9000; other AWS regions: https://s3.<region>.amazonaws.com |
+| `region` | string |  | `"us-east-1"` | auto for R2 |
+
+## s3.listObjects
+
+S3: list objects. Lists the objects under a prefix, one item each ({Key, LastModified, ETag, Size}), following every page.
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `prefix` | string |  |  |  |
+| `maxKeys` | integer |  |  | Per page; default 1000 |
+| `bucket` | string | yes |  |  |
+| `endpoint` | string |  | `"https://s3.amazonaws.com"` | R2: https://<account>.r2.cloudflarestorage.com; MinIO: http://<host>:9000; other AWS regions: https://s3.<region>.amazonaws.com |
+| `region` | string |  | `"us-east-1"` | auto for R2 |
+
+Output: `ListBucketResult.Contents` of the response, one item per element.
+
+## s3.upload
+
+S3: upload object. Uploads base64 data as an object (AWS S3, Cloudflare R2, MinIO and other S3-compatible stores).
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `key` | string | yes |  | Object key, e.g. reports/2026/12.csv |
+| `data` | string | yes |  | Base64 content, e.g. {{ $json.data }} from a download |
+| `contentType` | string |  | `"application/octet-stream"` |  |
+| `bucket` | string | yes |  |  |
+| `endpoint` | string |  | `"https://s3.amazonaws.com"` | R2: https://<account>.r2.cloudflarestorage.com; MinIO: http://<host>:9000; other AWS regions: https://s3.<region>.amazonaws.com |
+| `region` | string |  | `"us-east-1"` | auto for R2 |
 
 ## slack.listChannels
 
@@ -396,6 +575,15 @@ Stripe: list charges. Lists charges, newest first, one item each.
 
 Output: `data` of the response, one item per element.
 
+## teams.sendWebhookMessage
+
+Microsoft Teams: send webhook message. Posts to a channel through its incoming webhook or Workflows webhook URL (the credential), as an Adaptive Card.
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `text` | string |  |  | Shown as one text block |
+| `card` | object |  |  | An Adaptive Card; sent instead of text |
+
 ## telegram.sendMessage
 
 Telegram: send message. Sends a text message from a bot.
@@ -409,3 +597,28 @@ Telegram: send message. Sends a text message from a bot.
 | `baseUrl` | string |  | `"https://api.telegram.org"` |  |
 
 Output: `result` of the response.
+
+## twilio.sendSms
+
+Twilio: send SMS. Sends an SMS from a Twilio number or messaging service.
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `to` | string | yes |  | E.164, e.g. +15550001 |
+| `from` | string |  |  | E.164 Twilio number; or set messagingServiceSid |
+| `messagingServiceSid` | string |  |  |  |
+| `body` | string | yes |  |  |
+| `baseUrl` | string |  | `"https://api.twilio.com"` |  |
+
+## whatsapp.sendMessage
+
+WhatsApp: send message. Sends a text, or a template message outside the 24-hour window (Cloud API).
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `phoneNumberId` | string | yes |  | The sending number id from the app dashboard |
+| `to` | string | yes |  | Recipient phone number with country code |
+| `text` | string |  |  |  |
+| `previewUrl` | boolean |  |  |  |
+| `template` | object |  |  | {"name": "hello_world", "language": {"code": "en_US"}}; sent instead of text |
+| `baseUrl` | string |  | `"https://graph.facebook.com/v21.0"` |  |

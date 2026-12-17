@@ -1,0 +1,59 @@
+{
+  "credential": {
+    "token": "EAAG1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "phoneNumberId": "1061",
+    "to": "15550001",
+    "text": "Hi"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "messaging_product": "whatsapp",
+      "contacts": [
+        {
+          "input": "15550001",
+          "wa_id": "15550001"
+        }
+      ],
+      "messages": [
+        {
+          "id": "wamid.1"
+        }
+      ]
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/1061/messages",
+    "headers": {
+      "authorization": "Bearer EAAG1"
+    },
+    "body": {
+      "messaging_product": "whatsapp",
+      "to": "15550001",
+      "type": "text",
+      "text": {
+        "body": "Hi"
+      }
+    }
+  },
+  "items": [
+    {
+      "messaging_product": "whatsapp",
+      "contacts": [
+        {
+          "input": "15550001",
+          "wa_id": "15550001"
+        }
+      ],
+      "messages": [
+        {
+          "id": "wamid.1"
+        }
+      ]
+    }
+  ]
+}

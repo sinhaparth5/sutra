@@ -890,12 +890,7 @@ json xml_op(const json& p) {
     doc.save(os, "", pugi::format_raw | pugi::format_no_declaration);
     return os.str();
   }
-  pugi::xml_document doc;
-  const auto src = text_of(p);
-  if (const auto r = doc.load_buffer(src.data(), src.size()); !r)
-    throw std::runtime_error(std::string("invalid XML: ") + r.description());
-  const auto root = doc.document_element();
-  return {{root.name(), from_xml(root)}};
+  return xml_to_json(text_of(p));
 }
 
 // Runs op on each item's resolved parameters and stores the result at outputField.
@@ -919,6 +914,14 @@ Outputs date_time(NodeContext& ctx) { return per_item(ctx, date_op); }
 Outputs crypto_node(NodeContext& ctx) { return per_item(ctx, crypto_op); }
 Outputs html_node(NodeContext& ctx) { return per_item(ctx, html_op); }
 Outputs xml_node(NodeContext& ctx) { return per_item(ctx, xml_op); }
+
+json xml_to_json(std::string_view xml) {
+  pugi::xml_document doc;
+  if (const auto r = doc.load_buffer(xml.data(), xml.size()); !r)
+    throw std::runtime_error(std::string("invalid XML: ") + r.description());
+  const auto root = doc.document_element();
+  return {{root.name(), from_xml(root)}};
+}
 
 // One email per item through an smtp or oauth2 (Gmail) credential.
 Outputs send_email(NodeContext& ctx) {

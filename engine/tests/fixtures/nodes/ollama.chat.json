@@ -1,0 +1,51 @@
+{
+  "credential": {},
+  "parameters": {
+    "baseUrl": "http://mock",
+    "model": "llama3.2",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Hi"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "model": "llama3.2",
+      "created_at": "2026-12-17T10:00:00Z",
+      "message": {
+        "role": "assistant",
+        "content": "Hello!"
+      },
+      "done": true
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/api/chat",
+    "headers": {},
+    "body": {
+      "model": "llama3.2",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Hi"
+        }
+      ],
+      "stream": false
+    }
+  },
+  "items": [
+    {
+      "model": "llama3.2",
+      "created_at": "2026-12-17T10:00:00Z",
+      "message": {
+        "role": "assistant",
+        "content": "Hello!"
+      },
+      "done": true
+    }
+  ]
+}

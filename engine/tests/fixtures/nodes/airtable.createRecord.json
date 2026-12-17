@@ -1,0 +1,48 @@
+{
+  "credential": {
+    "token": "pat1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "baseId": "app1",
+    "table": "Tasks",
+    "fields": {
+      "Name": "Ada",
+      "Status": "Open"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "rec1",
+      "createdTime": "2026-12-17T10:00:00.000Z",
+      "fields": {
+        "Name": "Ada",
+        "Status": "Open"
+      }
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/app1/Tasks",
+    "headers": {
+      "authorization": "Bearer pat1"
+    },
+    "body": {
+      "fields": {
+        "Name": "Ada",
+        "Status": "Open"
+      }
+    }
+  },
+  "items": [
+    {
+      "id": "rec1",
+      "createdTime": "2026-12-17T10:00:00.000Z",
+      "fields": {
+        "Name": "Ada",
+        "Status": "Open"
+      }
+    }
+  ]
+}

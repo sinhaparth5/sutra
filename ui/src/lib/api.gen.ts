@@ -785,7 +785,7 @@ export interface components {
       }
     }[]
     /**
-     * @description Fields (secret ones marked *): httpBasic user, password*; httpHeader name, value*; bearerToken token*; githubToken token*; oauth2 clientId, clientSecret*, authUrl, tokenUrl, scope, grantType (authorization_code or client_credentials), accessToken*, refreshToken*, expiresAt (unix seconds). An oauth2 token within 60 s of expiresAt, or answered with 401, is refreshed once (single-flight per credential) and stored; a failure is the node error OAUTH_REFRESH_FAILED. Service types for the built-in manifest nodes (docs/integrations.md): jiraApiToken email, token*; discordWebhook url*; the others token*.
+     * @description Fields (secret ones marked *): httpBasic user, password*; httpHeader name, value*; bearerToken token*; githubToken token*; oauth2 clientId, clientSecret*, authUrl, tokenUrl, scope, grantType (authorization_code or client_credentials), accessToken*, refreshToken*, expiresAt (unix seconds). An oauth2 token within 60 s of expiresAt, or answered with 401, is refreshed once (single-flight per credential) and stored; a failure is the node error OAUTH_REFRESH_FAILED. Service types for the built-in manifest nodes (docs/integrations.md): jiraApiToken email, token*; discordWebhook and teamsWebhook url*; twilioApi accountSid, authToken*; awsS3 accessKeyId, secretAccessKey*; the others token*.
      * @enum {string}
      */
     CredentialType:
@@ -806,6 +806,13 @@ export interface components {
       | 'resendApiKey'
       | 'openaiApiKey'
       | 'anthropicApiKey'
+      | 'airtableToken'
+      | 'hubspotToken'
+      | 'twilioApi'
+      | 'whatsappToken'
+      | 'teamsWebhook'
+      | 'geminiApiKey'
+      | 'awsS3'
       | 'smtp'
       | 'googleApp'
       | 'google'

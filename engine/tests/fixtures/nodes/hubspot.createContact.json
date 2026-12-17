@@ -1,0 +1,48 @@
+{
+  "credential": {
+    "token": "pat-na1-x"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "properties": {
+      "email": "ada@example.com",
+      "firstname": "Ada"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": "501",
+      "properties": {
+        "email": "ada@example.com",
+        "firstname": "Ada"
+      },
+      "createdAt": "2026-12-17T10:00:00Z",
+      "archived": false
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/crm/v3/objects/contacts",
+    "headers": {
+      "authorization": "Bearer pat-na1-x"
+    },
+    "body": {
+      "properties": {
+        "email": "ada@example.com",
+        "firstname": "Ada"
+      }
+    }
+  },
+  "items": [
+    {
+      "id": "501",
+      "properties": {
+        "email": "ada@example.com",
+        "firstname": "Ada"
+      },
+      "createdAt": "2026-12-17T10:00:00Z",
+      "archived": false
+    }
+  ]
+}
