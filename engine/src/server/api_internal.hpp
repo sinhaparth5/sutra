@@ -45,6 +45,18 @@ inline ApiResponse reply(const json& j, unsigned status = 200) {
   r.body = j.dump();
   return r;
 }
+// An Auth::Result with a status, as the error body.
+inline ApiResponse denied(const Auth::Result& a) {
+  const auto code = a.status == 401   ? "unauthorized"
+                    : a.status == 403 ? "forbidden"
+                    : a.status == 404 ? "not_found"
+                    : a.status == 409 ? "conflict"
+                                      : "rate_limited";
+  auto r =
+      reply({{"error", {{"code", code}, {"message", a.message}, {"details", nullptr}}}}, a.status);
+  r.retry_after = a.retry_after;
+  return r;
+}
 inline ApiResponse no_content() {
   ApiResponse r;
   r.status = 204;

@@ -77,6 +77,14 @@ class Auth {
   // session and the Result carries a fresh cookie. Throws std::invalid_argument like setup.
   Result update_account(const Caller& c, std::string_view name, std::string_view email,
                         std::string_view current, std::string_view new_password);
+  // POST /auth/forgot: when `email` is the account's address, stores a new reset token (SHA-256
+  // only, single use, 30 minutes) and returns it in `token`; otherwise `token` stays empty and the
+  // Result is the same, so the reply does not tell addresses apart. 429 per client IP like login;
+  // per address, extra requests are dropped silently.
+  Result forgot(const Caller& c, std::string_view email, std::string& token);
+  // POST /auth/reset: sets the password with a token from forgot, logs out every session and logs
+  // this one in. 403 on an unknown, used or expired token; throws std::invalid_argument under 8.
+  Result reset(const Caller& c, std::string_view token, std::string_view password);
   // POST /auth/logout: deletes the cookie's session; the Set-Cookie clears it.
   Result logout(const Caller& c);
 

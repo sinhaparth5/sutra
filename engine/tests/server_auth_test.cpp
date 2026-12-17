@@ -272,3 +272,61 @@ TEST_CASE("auth: account edits need the current password; a new one logs out oth
   CHECK(f.login(kPassword, "10.0.0.3").status == 401);
   CHECK(f.login("a-new-password", "10.0.0.4").status == 204);
 }
+
+TEST_CASE("auth: a reset token works once, expires, and logs out every session", "[auth]") {
+  Fixture f;
+  f.auth.set_password(kPassword);
+  f.writer
+      .submit([](sutra::storage::Connection& c) {
+        c.exec("UPDATE users SET email = 'Admin@Example.com' WHERE id = 1");
+      })
+      .get();
+  const auto who = [](std::string peer) {
+    return Caller{.origin = "http://sutra.test", .host = "sutra.test", .peer = std::move(peer)};
+  };
+  const auto old_session = cookie_of(f.login(kPassword));
+  // Email off: the endpoint says so, and the login page hides the link.
+  CHECK(f.api.handle("POST", "/api/v1/auth/forgot", R"({"email":"admin@example.com"})", who("a"))
+            .status == 503);
+  CHECK(json::parse(f.api.handle("GET", "/api/v1/auth/status", "").body)["emailReset"] == false);
+
+  std::string token;
+  CHECK(f.auth.forgot(who("b"), "someone@else.com", token).status == 0);
+  CHECK(token.empty());  // same answer, no token
+  CHECK(f.auth.forgot(who("b"), "admin@EXAMPLE.com", token).status == 0);
+  REQUIRE(token.size() == 64);
+  {  // only the hash is stored
+    auto r = f.db.read();
+    auto s = r->query("SELECT hash FROM password_resets");
+    REQUIRE(s.step());
+    CHECK(s.text(0) != token);
+  }
+
+  CHECK_THROWS_AS(f.auth.reset(who("c"), token, "short"), std::invalid_argument);
+  const auto ok = f.auth.reset(who("c"), token, "a brand new password");
+  CHECK(ok.status == 0);
+  CHECK_FALSE(ok.set_cookie.empty());
+  CHECK(f.api.handle("GET", "/api/v1/auth/me", "", {.cookie = old_session}).status == 401);
+  CHECK(f.auth.reset(who("c"), token, "another password!").status == 403);  // single use
+  CHECK(f.login("a brand new password", "10.0.0.9").status == 204);
+
+  f.auth.forgot(who("d"), "admin@example.com", token);
+  f.writer
+      .submit([](sutra::storage::Connection& c) {
+        c.exec("UPDATE password_resets SET expires_at = '2000-01-01T00:00:00.000Z'");
+      })
+      .get();
+  CHECK(f.auth.reset(who("d"), token, "a third password").status == 403);  // expired
+}
+
+#include "server/mail.hpp"
+
+TEST_CASE("mail: headers refuse line breaks; the body uses CRLF", "[auth]") {
+  using sutra::server::mime;
+  CHECK_THROWS_AS(
+      mime({.from = "a@b.c", .to = "x@y.z\r\nBcc: evil@e.vil", .subject = "", .text = ""}),
+      std::invalid_argument);
+  const auto m = mime({.from = "a@b.c", .to = "x@y.z", .subject = "Hi", .text = "one\ntwo"});
+  CHECK(m.find("\r\nTo: x@y.z\r\nSubject: Hi\r\n") != std::string::npos);
+  CHECK(m.ends_with("\r\n\r\none\r\ntwo\r\n"));
+}

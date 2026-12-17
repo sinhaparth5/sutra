@@ -237,7 +237,7 @@ void Auth::set_password(std::string_view password) {
                             kNow))
             .bind(h)
             .run();
-        c.exec("DELETE FROM sessions");
+        c.exec("DELETE FROM sessions; DELETE FROM password_resets");
       })
       .get();
   log::info("{}", old.empty() ? "admin password set"
@@ -428,7 +428,7 @@ Auth::Result Auth::update_account(const Caller& c, std::string_view name, std::s
         w.query("UPDATE users SET name = ?, email = ? WHERE id = 1").bind(name, email).run();
         if (h.empty()) return;
         w.query("UPDATE users SET password_hash = ? WHERE id = 1").bind(h).run();
-        w.exec("DELETE FROM sessions");
+        w.exec("DELETE FROM sessions; DELETE FROM password_resets");
       })
       .get();
   if (h.empty()) {
@@ -437,6 +437,53 @@ Auth::Result Auth::update_account(const Caller& c, std::string_view name, std::s
     return {};
   }
   log::info("admin password changed; every session logged out");
+  return new_session(c);
+}
+
+Auth::Result Auth::forgot(const Caller& c, std::string_view email, std::string& token) {
+  if (!c.origin.empty() && !same_origin(c)) return fail(403, "cross-origin request refused");
+  if (auto r = throttle(client_ip(c)); r.status) return r;
+  const auto [name, want] = me();
+  if (want.empty() || lower(email) != lower(want)) return {};
+  if (throttle("mail:" + lower(want)).status) return {};  // no mailbox flooding
+  auto t = random_hex(32);
+  writer_
+      .submit([&](storage::Connection& w) {
+        w.exec(std::format("DELETE FROM password_resets WHERE expires_at <= {}", kNow));
+        w.query(
+             "INSERT INTO password_resets(hash, expires_at) VALUES (?, "
+             "strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 minutes'))")
+            .bind(sha256_hex(t))
+            .run();
+      })
+      .get();
+  token = std::move(t);
+  return {};
+}
+
+Auth::Result Auth::reset(const Caller& c, std::string_view token, std::string_view password) {
+  if (!c.origin.empty() && !same_origin(c)) return fail(403, "cross-origin request refused");
+  if (auto r = throttle(client_ip(c)); r.status) return r;
+  if (password.size() < 8) throw std::invalid_argument("password: at least 8 characters");
+  const auto h = hash_password(password);
+  const auto used = writer_
+                        .submit([&](storage::Connection& w) {
+                          // Deleting it is the check: a token works once, even when raced.
+                          w.query(std::format("DELETE FROM password_resets WHERE hash = ? AND "
+                                              "expires_at > {}",
+                                              kNow))
+                              .bind(sha256_hex(token))
+                              .run();
+                          auto s = w.query("SELECT changes()");
+                          s.step();
+                          if (s.int64(0) == 0) return false;
+                          w.query("UPDATE users SET password_hash = ? WHERE id = 1").bind(h).run();
+                          w.exec("DELETE FROM sessions; DELETE FROM password_resets");
+                          return true;
+                        })
+                        .get();
+  if (!used) return fail(403, "this reset link is invalid, used or expired; ask for a new one");
+  log::info("admin password reset by email; every session logged out");
   return new_session(c);
 }
 

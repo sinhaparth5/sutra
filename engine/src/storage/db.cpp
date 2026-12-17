@@ -238,6 +238,18 @@ CREATE TABLE tokens(
 )sql",
     // v8: first-run setup page (#70): the admin's email, for login and password reset.
     "ALTER TABLE users ADD COLUMN email TEXT;",
+    // v9: password reset by email (#71). Only the SHA-256 of a reset token; settings holds the
+    // email sender (a credential id, from-address and the link base URL).
+    R"sql(
+CREATE TABLE password_resets(
+  hash       TEXT PRIMARY KEY,
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE settings(
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+)sql",
 };
 }  // namespace
 

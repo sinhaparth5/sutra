@@ -93,6 +93,40 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/auth/forgot': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Email a password reset link (single use, 30 minutes) when the address is the account's. The answer is the same either way. Rate limited per client IP; extra requests for one address are dropped silently. */
+    post: operations['forgotPassword']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/auth/reset': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Set a new password with a reset link's token; logs out every session and logs in */
+    post: operations['resetPassword']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/node-types': {
     parameters: {
       query?: never
@@ -529,10 +563,51 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/settings/email': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** The email sender for password reset links */
+    get: operations['getEmailSettings']
+    /** Set the email sender: an smtp or oauth2 (Gmail, scope gmail.send) credential, the From address, and the base URL reset links start with. An empty credentialId turns email off. */
+    put: operations['putEmailSettings']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/settings/email/test': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Send a test email to the account's address */
+    post: operations['testEmail']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export interface components {
   schemas: {
+    EmailSettings: {
+      credentialId: string
+      from: string
+      /** @description e.g. https://sutra.example.com */
+      baseUrl: string
+    }
     Error: {
       error: {
         /** @enum {string} */
@@ -830,6 +905,8 @@ export interface operations {
         content: {
           'application/json': {
             setupRequired: boolean
+            /** @description An email sender is set up, so the login page offers "Forgot password?" */
+            emailReset: boolean
           }
         }
       }
@@ -970,6 +1047,69 @@ export interface operations {
         }
         content?: never
       }
+    }
+  }
+  forgotPassword: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          email: string
+        }
+      }
+    }
+    responses: {
+      /** @description Accepted */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      403: components['responses']['AuthError']
+      429: components['responses']['AuthError']
+      /** @description No email sender is set up (Settings → Email) */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
+  resetPassword: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          token: string
+          password: string
+        }
+      }
+    }
+    responses: {
+      /** @description Password set (Set-Cookie carries the new session) */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      400: components['responses']['BadRequest']
+      403: components['responses']['AuthError']
+      429: components['responses']['AuthError']
     }
   }
   listNodeTypes: {
@@ -1835,6 +1975,77 @@ export interface operations {
       400: components['responses']['BadRequest']
       404: components['responses']['NotFound']
       503: components['responses']['VaultUnavailable']
+    }
+  }
+  getEmailSettings: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Empty strings when unset */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['EmailSettings']
+        }
+      }
+    }
+  }
+  putEmailSettings: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['EmailSettings']
+      }
+    }
+    responses: {
+      /** @description Saved */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['EmailSettings']
+        }
+      }
+      400: components['responses']['BadRequest']
+      404: components['responses']['NotFound']
+      503: components['responses']['VaultUnavailable']
+    }
+  }
+  testEmail: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description ok false carries the mail server's reason */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            ok: boolean
+            message: string
+          }
+        }
+      }
+      400: components['responses']['BadRequest']
     }
   }
 }

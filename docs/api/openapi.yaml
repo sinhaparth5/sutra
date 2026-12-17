@@ -30,9 +30,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [setupRequired]
+                required: [setupRequired, emailReset]
                 properties:
                   setupRequired: { type: boolean }
+                  emailReset:
+                    type: boolean
+                    description: An email sender is set up, so the login page offers "Forgot password?"
 
   /auth/setup:
     post:
@@ -129,6 +132,53 @@ paths:
       security: []
       responses:
         "204": { description: Logged out (Set-Cookie clears sutra_session) }
+
+  /auth/forgot:
+    post:
+      summary: >
+        Email a password reset link (single use, 30 minutes) when the address is the account's.
+        The answer is the same either way. Rate limited per client IP; extra requests for one
+        address are dropped silently.
+      operationId: forgotPassword
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties: { email: { type: string } }
+      responses:
+        "204": { description: Accepted }
+        "403": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/AuthError" }
+        "503":
+          description: No email sender is set up (Settings → Email)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /auth/reset:
+    post:
+      summary: Set a new password with a reset link's token; logs out every session and logs in
+      operationId: resetPassword
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string }
+                password: { type: string, minLength: 8 }
+      responses:
+        "204": { description: Password set (Set-Cookie carries the new session) }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/AuthError" }
 
   /node-types:
     get:
@@ -708,6 +758,53 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/VaultUnavailable" }
 
+  /settings/email:
+    get:
+      summary: The email sender for password reset links
+      operationId: getEmailSettings
+      responses:
+        "200":
+          description: Empty strings when unset
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailSettings" }
+    put:
+      summary: >
+        Set the email sender: an smtp or oauth2 (Gmail, scope gmail.send) credential, the From
+        address, and the base URL reset links start with. An empty credentialId turns email off.
+      operationId: putEmailSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailSettings" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailSettings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/VaultUnavailable" }
+
+  /settings/email/test:
+    post:
+      summary: Send a test email to the account's address
+      operationId: testEmail
+      responses:
+        "200":
+          description: ok false carries the mail server's reason
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, message]
+                properties:
+                  ok: { type: boolean }
+                  message: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -748,6 +845,13 @@ components:
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   schemas:
+    EmailSettings:
+      type: object
+      required: [credentialId, from, baseUrl]
+      properties:
+        credentialId: { type: string }
+        from: { type: string }
+        baseUrl: { type: string, description: "e.g. https://sutra.example.com" }
     Error:
       type: object
       required: [error]

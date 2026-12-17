@@ -38,13 +38,13 @@ TEST_CASE("fresh database migrates to latest and re-running is a no-op") {
   {
     Database db{dir.path, 2};
     auto& w = db.writer();
-    CHECK(schema_version(w) == 8);
+    CHECK(schema_version(w) == 9);
     CHECK(count(w, "PRAGMA auto_vacuum") == 2);  // INCREMENTAL
     for (auto t : {"workflows", "executions", "node_runs", "pinned_data", "credentials", "users",
                    "sessions", "tokens"})
       CHECK(has_table(w, t));
     migrate(w);
-    CHECK(count(w, "SELECT count(*) FROM schema_migrations") == 8);
+    CHECK(count(w, "SELECT count(*) FROM schema_migrations") == 9);
 
     // FK cascade + CHECK constraints are live.
     w.exec("INSERT INTO workflows(id, name, definition_json) VALUES ('w1', 'n', '{}')");
@@ -58,7 +58,7 @@ TEST_CASE("fresh database migrates to latest and re-running is a no-op") {
     CHECK(count(w, "SELECT count(*) FROM executions") == 0);
   }
   Database again{dir.path, 2};  // reopen: nothing re-applied
-  CHECK(count(again.writer(), "SELECT count(*) FROM schema_migrations") == 8);
+  CHECK(count(again.writer(), "SELECT count(*) FROM schema_migrations") == 9);
 }
 
 TEST_CASE("a failing migration rolls back fully and names its number") {

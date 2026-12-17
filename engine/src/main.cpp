@@ -1,4 +1,6 @@
 
+#include <termios.h>
+#include <unistd.h>
 #include <csignal>
 #include <ctime>
 
@@ -12,6 +14,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <mutex>
 #include <optional>
@@ -55,6 +58,7 @@ constexpr Command kCommands[] = {
     {"keygen", "Generate a master key for the credential vault"},
     {"node-types", "Print every node type's ports and parameter schema as JSON"},
     {"token", "Create, list or revoke API tokens"},
+    {"user", "reset-password: set the admin password (reads it from stdin)"},
     {"export", "Back up workflows (and optionally credentials) to a JSON file"},
     {"import", "Restore workflows and credentials from an export"},
 };
@@ -101,6 +105,7 @@ void usage(std::FILE* out) {
       "import <file> [--data <dir>] [--overwrite | --skip-existing] [--passphrase-file <f>]\n"
       "  existing ids fail the whole import unless --overwrite or --skip-existing;\n"
       "  restart serve to pick up imported active triggers\n"
+      "\nuser reset-password [--data <dir>]   new admin password from stdin\n"
       "\ntoken create [--name <n>] | list | revoke <id>   [--data <dir>]\n"
       "  API tokens for scripts: send Authorization: Bearer <token>\n"
       "\n  --version       print version\n  --help          show this help\n");
@@ -151,6 +156,44 @@ int token(std::span<char*> args) {
     return 0;
   } catch (const std::exception& e) {
     std::fprintf(stderr, "sutra token: %s\n", e.what());
+    return 1;
+  }
+}
+
+// The fallback when email is not set up (#71): `sutra user reset-password [--data <dir>]`.
+// Reads one line from stdin (not echoed on a terminal), so it also takes a pipe.
+int user(std::span<char*> args) {
+  std::string data_dir = "./sutra-data";
+  bool ok = !args.empty() && std::string_view{args[0]} == "reset-password";
+  for (std::size_t i = 1; ok && i < args.size(); ++i)
+    ok = std::string_view{args[i]} == "--data" && i + 1 < args.size() &&
+         (data_dir = args[++i], true);
+  if (!ok) {
+    std::fprintf(stderr, "Usage: sutra user reset-password [--data <dir>]\n");
+    return kExitUsage;
+  }
+  termios t{};
+  const bool tty = isatty(STDIN_FILENO) && tcgetattr(STDIN_FILENO, &t) == 0;
+  if (tty) {
+    std::fprintf(stderr, "New admin password: ");
+    auto quiet = t;
+    quiet.c_lflag &= ~static_cast<tcflag_t>(ECHO);
+    tcsetattr(STDIN_FILENO, TCSANOW, &quiet);
+  }
+  std::string pw;
+  std::getline(std::cin, pw);
+  if (tty) {
+    tcsetattr(STDIN_FILENO, TCSANOW, &t);
+    std::fprintf(stderr, "\n");
+  }
+  try {
+    sutra::storage::Database db{data_dir, 1};
+    sutra::storage::Writer writer{db.writer()};
+    sutra::server::Auth{db, writer}.set_password(pw);
+    std::fprintf(stderr, "password set; every session is logged out\n");
+    return 0;
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "sutra user: %s\n", e.what());
     return 1;
   }
 }
@@ -629,6 +672,7 @@ int main(int argc, char** argv) {
   if (cmd == "run") return run(args.subspan(1));
   if (cmd == "export" || cmd == "import") return backup(cmd, args.subspan(1));
   if (cmd == "token") return token(args.subspan(1));
+  if (cmd == "user") return user(args.subspan(1));
   if (cmd == "node-types") {
     std::printf("%s\n", sutra::builtin_registry().schemas().dump(2).c_str());
     return 0;

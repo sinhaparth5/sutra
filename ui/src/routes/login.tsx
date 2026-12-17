@@ -12,13 +12,16 @@ export const Route = createFileRoute('/login')({
   head: () => ({ meta: [{ title: 'Log in · sutra' }] }),
   validateSearch: (s: Record<string, unknown>) => ({ next: typeof s.next === 'string' ? s.next : undefined }),
   beforeLoad: async () => {
-    if ((await api.authStatus()).setupRequired) throw redirect({ to: '/setup' })
+    const s = await api.authStatus()
+    if (s.setupRequired) throw redirect({ to: '/setup' })
+    return { emailReset: s.emailReset }
   },
   component: LoginPage,
 })
 
 function LoginPage() {
   const { next } = Route.useSearch()
+  const { emailReset } = Route.useRouteContext()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -71,8 +74,13 @@ function LoginPage() {
           id="password"
           label="Password"
           action={
+            // No email sender: the docs explain `sutra user reset-password`.
             <a
-              href="https://github.com/sinhaparth5/sutra/blob/master/docs/security.md#login"
+              href={
+                emailReset
+                  ? '/forgot'
+                  : 'https://github.com/sinhaparth5/sutra/blob/master/docs/security.md#login'
+              }
               className="text-[13px] font-medium text-brand hover:underline"
             >
               Forgot password?

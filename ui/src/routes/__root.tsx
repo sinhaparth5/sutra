@@ -8,6 +8,7 @@ import { TopBar } from '@/components/top-bar'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { PUBLIC_PAGES } from '@/lib/api'
 
 const Devtools = import.meta.env.DEV
   ? lazy(async () => {
@@ -33,7 +34,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootLayout() {
   const [searchOpen, setSearchOpen] = useState(false)
-  const bare = useRouterState({ select: (s) => ['/login', '/setup'].includes(s.location.pathname) })
+  const bare = useRouterState({ select: (s) => PUBLIC_PAGES.includes(s.location.pathname) })
   if (bare)
     return (
       <>

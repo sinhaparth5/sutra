@@ -117,6 +117,13 @@ class Api {
   ApiResponse update_credential(const Req& rq);
   const security::MasterKey& vault_key() const;  // 503 without one
   ApiResponse oauth2_auth_url(const Req& rq);
+  // api_settings.cpp: the email sender (#71).
+  ApiResponse get_email_settings(const Req& rq);
+  ApiResponse put_email_settings(const Req& rq);
+  ApiResponse test_email(const Req& rq);
+  nlohmann::json email_settings();  // {credentialId, from, baseUrl}; "" when unset
+  void send_email(const std::string& to, const std::string& subject, const std::string& text);
+  ApiResponse forgot_password(std::string_view body, const Caller& caller);
   ApiResponse check_workflow(const Req& rq);
   ApiResponse create_workflow(const Req& rq);
   ApiResponse delete_execution(const Req& rq);

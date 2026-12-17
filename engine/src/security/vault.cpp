@@ -84,6 +84,13 @@ std::span<const CredentialType> credential_types() {
       {"resendApiKey", {{"token", true}}},
       {"openaiApiKey", {{"token", true}}},
       {"anthropicApiKey", {{"token", true}}},
+      // Email sender (#71); security: starttls (default) | tls | none.
+      {"smtp",
+       {{"host", false},
+        {"port", false},
+        {"security", false},
+        {"user", false},
+        {"password", true}}},
       {"oauth2",
        {{"clientId", false},
         {"clientSecret", true},

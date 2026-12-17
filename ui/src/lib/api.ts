@@ -49,6 +49,9 @@ function url(path: string, query?: Record<string, string | number | undefined>) 
   return `/api/v1${path}${s ? `?${s}` : ''}`
 }
 
+/** Pages without the app shell that work logged out. */
+export const PUBLIC_PAGES = ['/login', '/setup', '/forgot', '/reset']
+
 async function request<T>(
   method: string,
   path: string,
@@ -67,7 +70,7 @@ async function request<T>(
     throw new ApiError(0, 'network', e instanceof Error ? e.message : 'network error')
   }
   // The session cookie is missing or expired: log in (or finish setup), then come back here.
-  if (res.status === 401 && !path.startsWith('/auth/') && !['/login', '/setup'].includes(location.pathname))
+  if (res.status === 401 && !path.startsWith('/auth/') && !PUBLIC_PAGES.includes(location.pathname))
     location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`)
   if (res.status === 204) return undefined as T
   const body: unknown = await res.json().catch(() => undefined)
@@ -88,6 +91,13 @@ export const api = {
   setup: (body: { username: string; email: string; password: string; code: string }) =>
     request<void>('POST', '/auth/setup', { body }),
   logout: () => request<void>('POST', '/auth/logout'),
+  forgotPassword: (email: string) => request<void>('POST', '/auth/forgot', { body: { email } }),
+  resetPassword: (token: string, password: string) =>
+    request<void>('POST', '/auth/reset', { body: { token, password } }),
+  emailSettings: () => request<Ok<'getEmailSettings'>>('GET', '/settings/email'),
+  putEmailSettings: (body: Ok<'getEmailSettings'>) =>
+    request<Ok<'putEmailSettings'>>('PUT', '/settings/email', { body }),
+  testEmail: () => request<Ok<'testEmail'>>('POST', '/settings/email/test'),
   nodeTypes: () => request<Ok<'listNodeTypes'>>('GET', '/node-types'),
   workflows: (query: Query<'listWorkflows'> = {}) => request<WorkflowPage>('GET', '/workflows', { query }),
   workflow: (id: string) => request<Workflow>('GET', `/workflows/${enc(id)}`),
