@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(sutra VERSION 0.1.0 LANGUAGES CXX)
+project(sutra VERSION 0.2.0 LANGUAGES CXX)
 
 # GCC 14+ / Clang 19+: <chrono> tzdb, std::jthread, and libstdc++ std::expected
 # (gated on __cpp_concepts >= 202002L, which Clang 18 does not report).
