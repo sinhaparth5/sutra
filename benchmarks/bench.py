@@ -86,7 +86,8 @@ def hey(url, n, c):
     ok = sum(int(x) for x in re.findall(r"\[200\]\s+(\d+) responses", out))
     if ok != n:
         raise SystemExit(f"{url}: only {ok}/{n} replies were 200\n{out}")
-    pct = lambda p: float(re.search(rf"{p}% in ([\d.]+) secs", out).group(1)) * 1000
+    # hey@latest prints "50%% in", older builds "50% in".
+    pct = lambda p: float(re.search(rf"{p}%+ in ([\d.]+) secs", out).group(1)) * 1000
     return float(re.search(r"Requests/sec:\s+([\d.]+)", out).group(1)), pct(50), pct(99)
 
 
