@@ -230,6 +230,7 @@ void Api::load_triggers() {
       const auto wf = parse_workflow(s.text(1));
       set_webhooks(id, wf, webhooks_of(wf, secrets(id)));
       scheduler_.set(id, schedules_of(wf), parse_iso(std::string{s.text(2)}));
+      poll_now(id, wf);  // catch up on what arrived while the server was down
     } catch (const std::exception& e) {
       log::warn("workflow {} not scheduled: {}", id, e.what());
     }
@@ -254,12 +255,7 @@ void Api::fire_cron(const std::string& workflow_id, const std::string& trigger_i
     if (!s.step()) return;  // deactivated or deleted while the fire was due
     auto wf = parse_workflow(s.text(0));
     if (const auto* n = find_node(wf, trigger_id); n && is_polled(n->type)) {
-      {
-        std::lock_guard l{poll_mu_};
-        if (std::ranges::find(polls_, std::pair{workflow_id, trigger_id}) == polls_.end())
-          polls_.emplace_back(workflow_id, trigger_id);
-      }
-      poll_cv_.notify_one();
+      queue_poll(workflow_id, trigger_id);
       return;
     }
     Item tick;
@@ -275,6 +271,20 @@ void Api::fire_cron(const std::string& workflow_id, const std::string& trigger_i
   } catch (const std::exception& e) {
     log::warn("cron {} MISSED: {}", workflow_id, e.what());
   }
+}
+
+void Api::queue_poll(const std::string& workflow_id, const std::string& trigger_id) {
+  {
+    std::lock_guard l{poll_mu_};
+    if (std::ranges::find(polls_, std::pair{workflow_id, trigger_id}) == polls_.end())
+      polls_.emplace_back(workflow_id, trigger_id);
+  }
+  poll_cv_.notify_one();
+}
+
+void Api::poll_now(const std::string& workflow_id, const Workflow& wf) {
+  for (const auto& n : wf.nodes)
+    if (is_polled(n.type) && !n.disabled) queue_poll(workflow_id, n.id);
 }
 
 void Api::poll_loop(std::stop_token stop) {

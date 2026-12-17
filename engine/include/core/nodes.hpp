@@ -34,6 +34,7 @@ Outputs stop_and_error(NodeContext& ctx);  // throws parameters.message (resolve
 Outputs wait_node(NodeContext& ctx, std::stop_token stop);
 // Runs the stored workflow parameters.workflowId through ctx.run_workflow with the input items,
 // all at once or batchSize at a time (one run per batch, in order), and outputs what it returned.
+// waitForCompletion false: only queues the runs and passes the input items on.
 Outputs execute_workflow(NodeContext& ctx,
                          std::stop_token stop);  // set / rename / remove dot-path fields
 // append: every input in input order. joinByKey: input 1 x input 2 where input1Field ==

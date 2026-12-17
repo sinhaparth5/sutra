@@ -17,6 +17,12 @@ out=$("$sutra" run "$ex/hello.json" --no-persist --output json --input "$tmp/in.
 out=$("$sutra" run "$ex/hello.json" --no-persist --output json --node Start 2>/dev/null)
 [ "$out" = '[{}]' ] || fail "--node printed $out"
 
+# executeWorkflow loads loop-batch.json next to loop.json; persisted, so its sub-runs are
+# recorded without a workflow id.
+out=$("$sutra" run "$ex/loop.json" --data "$tmp/loop" --output json 2>/dev/null) || fail "loop exited $?"
+[ "$out" = '[{"batch":[1,2,3],"sum":6},{"batch":[4,5,6],"sum":15},{"batch":[7],"sum":7}]' ] ||
+  fail "loop printed $out"
+
 "$sutra" run "$fx/cycle.json" --no-persist 2>/dev/null; rc=$?
 [ "$rc" -eq 2 ] || fail "cycle.json exited $rc, want 2"
 "$sutra" run "$ex/hello.json" --output yaml 2>/dev/null; rc=$?

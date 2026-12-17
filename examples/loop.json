@@ -1,0 +1,15 @@
+{
+  "edges": [
+    {"source": "01936f3a-0000-7000-8000-0000000000b1", "sourcePort": "main", "target": "01936f3a-0000-7000-8000-0000000000b2", "targetPort": 0},
+    {"source": "01936f3a-0000-7000-8000-0000000000b2", "sourcePort": "main", "target": "01936f3a-0000-7000-8000-0000000000b3", "targetPort": 0}
+  ],
+  "name": "Loop over items in batches",
+  "nodes": [
+    {"id": "01936f3a-0000-7000-8000-0000000000b1", "name": "Start", "type": "manualTrigger"},
+    {"id": "01936f3a-0000-7000-8000-0000000000b2", "name": "Items", "type": "code",
+     "parameters": {"code": "return Array.from({ length: 7 }, (_, i) => ({ n: i + 1 }))"}},
+    {"id": "01936f3a-0000-7000-8000-0000000000b3", "name": "Each batch", "type": "executeWorkflow",
+     "parameters": {"workflowId": "loop-batch.json", "batchSize": 3}}
+  ],
+  "version": 1
+}

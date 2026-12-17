@@ -145,6 +145,7 @@ ApiResponse Api::update_workflow(const Req& rq) {
   if (active) {
     set_webhooks(rq.seg[1], wf, std::move(hooks));
     scheduler_.set(rq.seg[1], schedules);
+    poll_now(rq.seg[1], wf);
     sync_remote(rq.seg[1], &before, &wf);  // after the save, so a 409 changes nothing remote
   }
   return reply(get_workflow(rq.seg[1]));
@@ -195,6 +196,7 @@ ApiResponse Api::toggle_workflow(const Req& rq) {
   });
   set_webhooks(rq.seg[1], wf, std::move(hooks));
   scheduler_.set(rq.seg[1], std::move(schedules));
+  if (on) poll_now(rq.seg[1], wf);
   return reply(get_workflow(rq.seg[1]));
 }
 

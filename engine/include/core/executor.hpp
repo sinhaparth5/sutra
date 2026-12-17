@@ -101,12 +101,18 @@ class Executor {
   // nodes fail.
   std::function<Workflow(const std::string& id)> load_workflow;
   int depth = 0;  // sub-workflow nesting of the executions this executor runs
+  // Queues an execution without waiting (serve: ExecutionQueue::submit); false when the queue is
+  // full. Empty: executeWorkflow with waitForCompletion false fails.
+  std::function<bool(Workflow wf, ExecutionRequest& req)> submit;
 
   // NodeContext::run_workflow: runs workflow `id` from its executeWorkflowTrigger (else its
   // manualTrigger) in mode "subworkflow" on a pool of its own, so a parent node blocking a worker
   // cannot starve it. Returns the items of the last node to finish with output; throws when the
-  // run does not succeed or nesting passes 10.
-  Items run_workflow(const std::string& id, Items items, std::stop_token stop);
+  // run does not succeed or nesting passes 10. With wait = false the run goes through `submit`
+  // instead and nothing is returned. A parent with no stored workflow id (sutra run) records its
+  // sub-runs without one too.
+  Items run_workflow(const std::string& id, Items items, std::stop_token stop, bool wait,
+                     const ExecutionInfo& parent);
 
  private:
   WorkerPool& pool_;

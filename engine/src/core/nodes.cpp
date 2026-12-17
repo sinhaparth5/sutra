@@ -383,6 +383,8 @@ Outputs execute_workflow(NodeContext& ctx, std::stop_token stop) {
   const auto size = p.value("batchSize", json(0));
   if (!size.is_number_integer() || size.get<std::int64_t>() < 0)
     throw std::runtime_error("batchSize must be an integer >= 0");
+  const auto wait = p.value("waitForCompletion", json(true));
+  if (!wait.is_boolean()) throw std::runtime_error("waitForCompletion must be a boolean");
   const auto& in = main_input(ctx);
   const auto n =
       size.get<std::size_t>() ? size.get<std::size_t>() : std::max<std::size_t>(1, in.size());
@@ -391,10 +393,11 @@ Outputs execute_workflow(NodeContext& ctx, std::stop_token stop) {
     Items batch;
     for (std::size_t i = b; i < std::min(in.size(), b + n); ++i) batch.push_back(derive(in[i], i));
     if (batch.empty()) batch.emplace_back();  // no input: one run with an empty item
-    auto res = ctx.run_workflow(id.get<std::string>(), std::move(batch), stop);
+    auto res = ctx.run_workflow(id.get<std::string>(), std::move(batch), stop, wait.get<bool>());
     out.insert(out.end(), std::make_move_iterator(res.begin()), std::make_move_iterator(res.end()));
     if (stop.stop_requested()) break;
   }
+  if (!wait.get<bool>()) return {{"main", in}};  // runs only queued: pass the input on
   return {{"main", std::move(out)}};
 }
 

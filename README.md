@@ -31,9 +31,6 @@ On the same hardware and workflow, sutra starts about 45× faster than n8n, idle
 
 ## Quick start
 
-> [!NOTE]
-> The download link below works once v0.1.0 is published on the [releases page](https://github.com/sinhaparth5/sutra/releases). Until then, use [Docker](#docker) or [build from source](#build-from-source).
-
 Download the binary for Linux (x86-64 or arm64) and start the server:
 
 ```sh

@@ -105,6 +105,7 @@ Behaviour: [workflow-format.md](workflow-format.md#executecommand-parameters).
 | Parameter | Type | Required |
 |---|---|---|
 | `batchSize` | integer |  |
+| `waitForCompletion` | boolean |  |
 | `workflowId` | string | yes |
 
 ## executeWorkflowTrigger

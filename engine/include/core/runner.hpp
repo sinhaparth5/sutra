@@ -53,8 +53,10 @@ struct NodeContext {
   // `rejected`: an OAuth2 access token the service just answered 401 to, forcing one refresh.
   CredentialFn credential;
   // executeWorkflow: runs the stored workflow `id` with `items` as its trigger items and returns
-  // the output of its last node; throws when it fails. Empty in `sutra run`.
-  std::function<Items(const std::string& id, Items items, std::stop_token stop)> run_workflow;
+  // the output of its last node; throws when it fails. With wait = false it only queues the run
+  // and returns no items. Empty in tests that do not need it.
+  std::function<Items(const std::string& id, Items items, std::stop_token stop, bool wait)>
+      run_workflow;
 };
 
 struct NodeRunner {

@@ -79,7 +79,7 @@ class Api {
   WebhookReply oauth2_callback(std::string_view query);
 
   // Boot: registers the scheduleTriggers (honouring missedRuns since each workflow's last cron
-  // run) and webhookTriggers of every active workflow.
+  // run) and webhookTriggers of every active workflow, and polls its polling triggers once.
   void load_triggers();
   std::chrono::steady_clock::time_point scheduler_heartbeat() const {
     return scheduler_.heartbeat();
@@ -161,11 +161,16 @@ class Api {
                        const std::string& mode, const std::string& start,
                        const std::string& trigger, Workflow wf);
   void fire_cron(const std::string& workflow_id, const std::string& trigger_id);
-  // Polling triggers (gmailTrigger): fire_cron queues them here, off the scheduler thread. Each
-  // poll reads and stores its cursor in settings ("poll:<workflow>:<node>") and starts a run only
-  // when it found new items.
+  // Polling triggers (gmailTrigger, rssTrigger): fire_cron queues them here, off the scheduler
+  // thread. Each poll reads and stores its cursor in settings ("poll:<workflow>:<node>") and starts
+  // a run only when it found new items.
   void poll_loop(std::stop_token stop);
   void poll(const std::string& workflow_id, const std::string& trigger_id);
+  void queue_poll(const std::string& workflow_id, const std::string& trigger_id);
+  // Every enabled polling trigger of `wf`, now: on activation, edit and boot. A trigger's first
+  // poll only records where the source is, so without this whatever arrived before the first
+  // scheduled poll (pollMinutes later) would never fire.
+  void poll_now(const std::string& workflow_id, const Workflow& wf);
   // A context for a trigger's own service calls (poll, webhook registration): its parameters and
   // the vault's credentials.
   NodeContext service_ctx(const Node& n);

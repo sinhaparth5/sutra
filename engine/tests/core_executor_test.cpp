@@ -343,6 +343,48 @@ TEST_CASE("executeWorkflow: a failing child fails the node; self-recursion stops
   CHECK(r.error.contains("nest more than 10 deep"));
 }
 
+TEST_CASE("executeWorkflow without waiting queues one run per batch and passes its input on") {
+  WorkerPool pool{2};
+  Executor ex{pool, builtin_registry()};
+  ex.load_workflow = [](const std::string&) {
+    return chain("child", {real("In", "executeWorkflowTrigger")});
+  };
+  const auto wf = chain(
+      "parent", {real("T", "manualTrigger"),
+                 real("E", "executeWorkflow",
+                      {{"workflowId", "child"}, {"batchSize", 2}, {"waitForCompletion", false}})});
+  const auto start = [&] {
+    auto req = from("T");
+    req.trigger_items = numbered(3);
+    return ex.run(wf, std::move(req));
+  };
+
+  auto r = start();  // no queue: sutra run
+  CHECK(r.status == "FAILED");
+  CHECK(r.error.contains("waitForCompletion false needs sutra serve"));
+
+  std::vector<ExecutionRequest> queued;
+  ex.submit = [&](Workflow, ExecutionRequest& req) {
+    queued.push_back(std::move(req));
+    return true;
+  };
+  r = start();
+  REQUIRE(r.status == "SUCCESS");
+  REQUIRE(queued.size() == 2);
+  CHECK(queued[0].info.mode == "subworkflow");
+  CHECK(queued[0].start == "In");
+  CHECK(queued[0].trigger_items->size() == 2);
+  CHECK(queued[1].trigger_items->size() == 1);
+  const auto& out = r.nodes.at("E").outputs.at("main");
+  REQUIRE(out.size() == 3);
+  CHECK(out[2].json["n"] == 2);
+
+  ex.submit = [](Workflow, ExecutionRequest&) { return false; };
+  r = start();
+  CHECK(r.status == "FAILED");
+  CHECK(r.error.contains("execution queue is full"));
+}
+
 TEST_CASE("wait nodes sleep off the pool, so parallel waits overlap on a 1-thread pool") {
   WorkerPool pool{1};
   Executor ex{pool, builtin_registry()};

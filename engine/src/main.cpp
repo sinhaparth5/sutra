@@ -270,6 +270,9 @@ int serve(std::span<char*> args) {
       return sutra::parse_workflow(s.text(0));
     };
     sutra::ExecutionQueue queue{executor, &writer, {}};
+    executor.submit = [&queue](sutra::Workflow w, sutra::ExecutionRequest& r) {
+      return queue.submit(std::move(w), r);
+    };
     if (!auth_opts.proxy_header.empty() && auth_opts.trusted_proxies.empty())
       throw std::runtime_error("--trust-proxy-auth needs at least one --trusted-proxy");
     sutra::server::Auth auth{db, writer, auth_opts};
@@ -519,6 +522,13 @@ int run(std::span<char*> args) {
                          e.data["status"] == "SUCCESS" ? "+" : "-", n->name.c_str(),
                          e.data.value("status", "").c_str(), e.data.value("items", 0));
         }};
+    // No stored workflows here: executeWorkflow's workflowId is a file next to this one.
+    executor.load_workflow =
+        [dir = std::filesystem::path{file}.parent_path()](const std::string& id) {
+          const auto sub = read_file((dir / id).string());
+          if (!sub) throw std::runtime_error("workflow file " + (dir / id).string() + " not found");
+          return sutra::parse_workflow(*sub);
+        };
 
     // First SIGINT/SIGTERM (or --timeout) cancels; a second signal exits at once.
     std::stop_source cancel;

@@ -258,8 +258,8 @@ struct Run {
                     {},
                     req.respond,
                     credentials,
-                    [this](const std::string& id, Items items, std::stop_token st) {
-                      return exec.run_workflow(id, std::move(items), st);
+                    [this](const std::string& id, Items items, std::stop_token st, bool wait) {
+                      return exec.run_workflow(id, std::move(items), st, wait, req.info);
                     }};
     const bool test_mode = req.info.mode == "manual" || req.info.mode == "test";
     const auto pinned = test_mode ? req.pinned.find(node.id) : req.pinned.end();
@@ -425,7 +425,8 @@ ExecutionResult Executor::run(const Workflow& wf, ExecutionRequest req, std::sto
   return result;
 }
 
-Items Executor::run_workflow(const std::string& id, Items items, std::stop_token stop) {
+Items Executor::run_workflow(const std::string& id, Items items, std::stop_token stop, bool wait,
+                             const ExecutionInfo& parent) {
   if (!load_workflow)
     throw std::runtime_error("executeWorkflow needs sutra serve (no stored workflows here)");
   if (depth >= 10) throw std::runtime_error("sub-workflows nest more than 10 deep");
@@ -438,6 +439,21 @@ Items Executor::run_workflow(const std::string& id, Items items, std::stop_token
   if (start == wf.nodes.end())
     throw std::runtime_error("workflow \"" + wf.name +
                              "\" has no executeWorkflowTrigger or manualTrigger node");
+  ExecutionRequest req{.info = {.id = "",
+                                .workflow_id = parent.workflow_id.empty() ? "" : id,
+                                .mode = "subworkflow",
+                                .workflow_name = ""},
+                       .start = start->id,
+                       .trigger_items = std::move(items),
+                       .pinned = {},
+                       .respond = {}};
+  if (!wait) {
+    // ponytail: a queued run starts at depth 0, so a workflow that starts itself without waiting
+    // runs until it is deactivated; carry depth in ExecutionRequest if that bites.
+    if (!submit) throw std::runtime_error("waitForCompletion false needs sutra serve");
+    if (!submit(wf, req)) throw std::runtime_error("execution queue is full");
+    return {};
+  }
   // ponytail: 2 fresh threads per sub-run; a shared pool that grows while workers block if
   // sub-workflows get hot.
   WorkerPool pool{2};
@@ -445,15 +461,9 @@ Items Executor::run_workflow(const std::string& id, Items items, std::stop_token
   child.backoff = backoff;
   child.credentials = credentials;
   child.load_workflow = load_workflow;
+  child.submit = submit;
   child.depth = depth + 1;
-  const auto res =
-      child.run(wf,
-                {.info = {.id = "", .workflow_id = id, .mode = "subworkflow", .workflow_name = ""},
-                 .start = start->id,
-                 .trigger_items = std::move(items),
-                 .pinned = {},
-                 .respond = {}},
-                stop);
+  const auto res = child.run(wf, std::move(req), stop);
   if (res.status != "SUCCESS")
     throw std::runtime_error("sub-workflow \"" + wf.name + "\" " +
                              (res.status == "CANCELED" ? "was canceled" : "failed: " + res.error) +

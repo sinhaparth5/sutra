@@ -8,6 +8,7 @@
 #include <format>
 #include <fstream>
 #include <future>
+#include <mutex>
 #include <random>
 #include <set>
 #include <string>
@@ -22,6 +23,7 @@
 
 #include "core/node_types.hpp"
 #include "core/queue.hpp"
+#include "mock_server.hpp"
 #include "server/api.hpp"
 #include "storage/codec.hpp"
 #include "storage/db.hpp"
@@ -41,12 +43,15 @@ struct Server {
   sutra::Executor executor{pool, sutra::builtin_registry(), &writer};
   sutra::ExecutionQueue queue;
   sutra::server::Api api;
+  bool keep = false;  // leave `dir` for the next Server (a restart)
   explicit Server(sutra::ExecutionQueue::Options q = {})
       : queue{executor, &writer, q}, api{db, writer, queue} {}
+  Server(fs::path d, bool keep_dir)
+      : dir{std::move(d)}, queue{executor, &writer, {}}, api{db, writer, queue}, keep{keep_dir} {}
   ~Server() {
     // Members are destroyed after this body; remove the directory last.
     std::error_code ec;
-    fs::remove_all(dir, ec);
+    if (!keep) fs::remove_all(dir, ec);
   }
 
   std::pair<unsigned, json> call(std::string_view method, std::string_view target,
@@ -1017,4 +1022,72 @@ TEST_CASE("api: saveSuccessfulExecutions drops unattended runs", "[api][retentio
   auto bogus = workflow("w");
   bogus["saveSuccessfulExecutions"] = "some";
   CHECK_THROWS_AS(sutra::parse_workflow(bogus.dump()), sutra::WorkflowError);
+}
+
+TEST_CASE("api: a poll trigger's cursor survives a restart, so nothing fires twice", "[api]") {
+  std::string feed;
+  std::mutex mu;
+  std::atomic<int> hits = 0;
+  sutra::test::MockServer srv{[&](const auto&, auto& res) {
+    std::lock_guard l{mu};
+    res.body() = feed;
+    ++hits;
+  }};
+  const auto set_feed = [&](std::initializer_list<const char*> guids) {
+    std::string s = "<rss version=\"2.0\"><channel><title>t</title>";
+    for (const auto* g : guids)
+      s += std::string{"<item><title>"} + g + "</title><guid>" + g + "</guid></item>";
+    std::lock_guard l{mu};
+    feed = s + "</channel></rss>";
+  };
+  const auto polled = [&](int n) {  // waits for the n-th feed request
+    for (int i = 0; i < 500 && hits < n; ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    REQUIRE(hits >= n);
+  };
+  const auto dir =
+      fs::temp_directory_path() / ("sutra-poll-" + std::to_string(std::random_device{}()));
+  std::string wid;
+  const auto runs = [&](Server& s) {
+    return s.call("GET", "/api/v1/executions?workflowId=" + wid).second["items"];
+  };
+
+  set_feed({"b", "a"});
+  {
+    Server s{dir, true};
+    const json def = {{"version", 1},
+                      {"name", "feed"},
+                      {"nodes",
+                       {{{"id", "t"},
+                         {"name", "Feed"},
+                         {"type", "rssTrigger"},
+                         {"parameters", {{"url", srv.url("/feed")}, {"pollMinutes", 60}}}},
+                        {{"id", "n"}, {"name", "Pass"}, {"type", "noOp"}}}},
+                      {"edges", {{{"source", "t"}, {"target", "n"}}}}};
+    wid = s.call("POST", "/api/v1/workflows", {{"definition", def}}).second["id"];
+    REQUIRE(s.call("POST", "/api/v1/workflows/" + wid + "/activate").first == 200);
+    polled(1);  // activation polls at once: only records b, a
+  }
+  set_feed({"c", "b", "a"});
+  {
+    Server s{dir, true};
+    s.api.load_triggers();  // boot polls at once: c is new
+    polled(2);
+    json items;
+    for (int i = 0; i < 500 && (items = runs(s)).empty(); ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    REQUIRE(items.size() == 1);
+    const std::string eid = items[0]["id"];
+    s.finished(eid);
+    const auto out = s.call("GET", "/api/v1/executions/" + eid + "/nodes/t").second["output"];
+    REQUIRE(out.size() == 1);
+    CHECK(out[0]["json"]["id"] == "c");
+  }
+  {
+    Server s{dir, false};
+    s.api.load_triggers();  // same feed: the stored cursor already has c
+    polled(3);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    CHECK(runs(s).size() == 1);
+  }
 }

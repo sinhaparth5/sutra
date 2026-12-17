@@ -1,0 +1,12 @@
+{
+  "edges": [
+    {"source": "01936f3a-0000-7000-8000-0000000000c1", "sourcePort": "main", "target": "01936f3a-0000-7000-8000-0000000000c2", "targetPort": 0}
+  ],
+  "name": "Loop body: one batch",
+  "nodes": [
+    {"id": "01936f3a-0000-7000-8000-0000000000c1", "name": "Batch", "type": "executeWorkflowTrigger"},
+    {"id": "01936f3a-0000-7000-8000-0000000000c2", "name": "Sum", "type": "code",
+     "parameters": {"code": "const ns = items.map((i) => i.json.n)\nreturn { batch: ns, sum: ns.reduce((a, b) => a + b, 0) }"}}
+  ],
+  "version": 1
+}
