@@ -97,6 +97,30 @@ paths:
                   name: { type: string }
                   email: { type: string }
         "401": { $ref: "#/components/responses/AuthError" }
+    patch:
+      summary: Change the account's name, email or password
+      description: >
+        Needs the current password, and is rate limited like login. A new password logs out every
+        other session; the reply sets a fresh session cookie.
+      operationId: updateMe
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, email, currentPassword]
+              properties:
+                username: { type: string }
+                email: { type: string }
+                currentPassword: { type: string }
+                newPassword: { type: string, description: Empty or absent keeps the password }
+      responses:
+        "204": { description: Saved }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "403": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/AuthError" }
 
   /auth/logout:
     post:

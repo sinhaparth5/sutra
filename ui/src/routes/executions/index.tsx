@@ -19,6 +19,10 @@ import {
 } from '@/lib/queries'
 import { useNow } from '@/lib/use-now'
 
+import progress from '@/assets/illustrations/in-progress.svg?raw'
+import voidArt from '@/assets/illustrations/void.svg?raw'
+import { EmptyState } from '@/components/illustration'
+
 const STATUSES = ['QUEUED', 'RUNNING', 'SUCCESS', 'FAILED', 'CANCELED', 'INTERRUPTED'] as const
 const MODES = ['manual', 'test', 'webhook', 'cron', 'cli'] as const
 const RETRYABLE = new Set<Execution['status']>(['FAILED', 'CANCELED', 'INTERRUPTED'])
@@ -237,8 +241,25 @@ function ExecutionsPage() {
             ))}
             {!rows.length && (
               <TableRow>
-                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
-                  No executions match these filters.
+                <TableCell colSpan={7} className="p-0">
+                  {Object.values(search).some(Boolean) ? (
+                    <EmptyState
+                      svg={voidArt}
+                      title="No executions match these filters"
+                      className="border-0 bg-transparent"
+                    >
+                      Widen the date range or clear a filter.
+                    </EmptyState>
+                  ) : (
+                    <EmptyState
+                      svg={progress}
+                      title="Nothing has run yet"
+                      className="border-0 bg-transparent"
+                    >
+                      Every run, from a webhook, a schedule or the editor's Run button, is recorded here with
+                      its input and output per node.
+                    </EmptyState>
+                  )}
                 </TableCell>
               </TableRow>
             )}

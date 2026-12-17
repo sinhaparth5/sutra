@@ -128,6 +128,19 @@ std::string_view cookie_value(std::string_view header) {
   return {};
 }
 
+// Setup and account edits; throws std::invalid_argument naming the field.
+void validate_account(std::string_view name, std::string_view email, std::string_view password) {
+  if (name.empty() || name.size() > 64 || !std::ranges::all_of(name, [](char ch) {
+        return std::isalnum(static_cast<unsigned char>(ch)) || ch == '.' || ch == '_' || ch == '-';
+      }))
+    throw std::invalid_argument("username: 1-64 letters, digits, '.', '_' or '-'");
+  const auto at = email.find('@');
+  if (email.size() > 254 || at == email.npos || at == 0 || email.find('.', at) == email.npos ||
+      email.find_first_of(" \t\r\n") != email.npos)
+    throw std::invalid_argument("email: not a valid address");
+  if (password.size() < 8) throw std::invalid_argument("password: at least 8 characters");
+}
+
 Auth::Result fail(unsigned status, std::string message) {
   Auth::Result r;
   r.status = status;
@@ -377,15 +390,7 @@ Auth::Result Auth::setup(const Caller& c, std::string_view name, std::string_vie
     if (got.size() != want.size() || CRYPTO_memcmp(got.data(), want.data(), want.size()) != 0)
       return fail(403, "wrong setup code; it is printed in the server log");
   }
-  if (name.empty() || name.size() > 64 || !std::ranges::all_of(name, [](char ch) {
-        return std::isalnum(static_cast<unsigned char>(ch)) || ch == '.' || ch == '_' || ch == '-';
-      }))
-    throw std::invalid_argument("username: 1-64 letters, digits, '.', '_' or '-'");
-  const auto at = email.find('@');
-  if (email.size() > 254 || at == email.npos || at == 0 || email.find('.', at) == email.npos ||
-      email.find_first_of(" \t\r\n") != email.npos)
-    throw std::invalid_argument("email: not a valid address");
-  if (password.size() < 8) throw std::invalid_argument("password: at least 8 characters");
+  validate_account(name, email, password);
   const auto h = hash_password(password);
   {
     std::lock_guard lock{mu_};
@@ -410,6 +415,29 @@ std::pair<std::string, std::string> Auth::me() {
   auto s = r->query("SELECT name, coalesce(email, '') FROM users WHERE id = 1");
   if (!s.step()) return {};
   return {std::string{s.text(0)}, std::string{s.text(1)}};
+}
+
+Auth::Result Auth::update_account(const Caller& c, std::string_view name, std::string_view email,
+                                  std::string_view current, std::string_view new_password) {
+  if (auto r = throttle(client_ip(c)); r.status) return r;
+  if (!verify_password(current, stored_hash(db_))) return fail(403, "wrong current password");
+  validate_account(name, email, new_password.empty() ? current : new_password);
+  const auto h = new_password.empty() ? std::string{} : hash_password(new_password);
+  writer_
+      .submit([&](storage::Connection& w) {
+        w.query("UPDATE users SET name = ?, email = ? WHERE id = 1").bind(name, email).run();
+        if (h.empty()) return;
+        w.query("UPDATE users SET password_hash = ? WHERE id = 1").bind(h).run();
+        w.exec("DELETE FROM sessions");
+      })
+      .get();
+  if (h.empty()) {
+    std::lock_guard lock{mu_};
+    fails_.erase(client_ip(c));
+    return {};
+  }
+  log::info("admin password changed; every session logged out");
+  return new_session(c);
 }
 
 Auth::Result Auth::logout(const Caller& c) {

@@ -23,6 +23,9 @@ import {
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 
+import scheduleArt from '@/assets/illustrations/schedule.svg?raw'
+import { EmptyState } from '@/components/illustration'
+
 type Search = { day?: string; view?: View; workflowId?: string }
 
 export const Route = createFileRoute('/schedules')({
@@ -166,7 +169,18 @@ function SchedulesPage() {
         </>
       }
     >
-      <div className="overflow-hidden rounded-xl border bg-muted/40 [contain:inline-size]">
+      {!all.length && (
+        <EmptyState svg={scheduleArt} title="No active schedules">
+          Add a Schedule trigger to a workflow and switch it on. Its runs, past and upcoming, line up here by
+          hour.
+        </EmptyState>
+      )}
+      <div
+        className={cn(
+          'overflow-hidden rounded-xl border bg-muted/40 [contain:inline-size]',
+          !all.length && 'hidden',
+        )}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
           <span className="label-mono">
             {new Date(t0).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} · by

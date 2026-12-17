@@ -69,7 +69,11 @@ export interface paths {
     delete?: never
     options?: never
     head?: never
-    patch?: never
+    /**
+     * Change the account's name, email or password
+     * @description Needs the current password, and is rate limited like login. A new password logs out every other session; the reply sets a fresh session cookie.
+     */
+    patch: operations['updateMe']
     trace?: never
   }
   '/auth/logout': {
@@ -916,6 +920,38 @@ export interface operations {
         }
       }
       401: components['responses']['AuthError']
+    }
+  }
+  updateMe: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          username: string
+          email: string
+          currentPassword: string
+          /** @description Empty or absent keeps the password */
+          newPassword?: string
+        }
+      }
+    }
+    responses: {
+      /** @description Saved */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      400: components['responses']['BadRequest']
+      401: components['responses']['AuthError']
+      403: components['responses']['AuthError']
+      429: components['responses']['AuthError']
     }
   }
   logout: {

@@ -10,6 +10,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { labelOf } from '@/lib/graph'
 import { nodeTypesQuery, useNodeTypes } from '@/lib/queries'
 
+import connected from '@/assets/illustrations/connected.svg?raw'
+import { EmptyState } from '@/components/illustration'
+
 export const Route = createFileRoute('/integrations')({
   loader: ({ context }) => context.queryClient.ensureQueryData(nodeTypesQuery()),
   head: () => ({ meta: [{ title: 'Integrations · sutra' }] }),
@@ -72,6 +75,11 @@ function IntegrationsPage() {
           })}
         </TableBody>
       </Table>
+      {!rows.length && (
+        <EmptyState svg={connected} title={`No node type matches “${q}”`}>
+          New integrations are declarative manifests; see the node reference in the docs.
+        </EmptyState>
+      )}
     </Page>
   )
 }

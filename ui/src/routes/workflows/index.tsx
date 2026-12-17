@@ -7,6 +7,7 @@ import {
   Download,
   LayoutGrid,
   MoreHorizontal,
+  Plus,
   Search,
   Table2,
   Trash2,
@@ -51,6 +52,10 @@ import {
 } from '@/lib/queries'
 import { useNow } from '@/lib/use-now'
 import { applyView, parseImport, triggerLabel, type Filters, type Sort, type SortKey } from '@/lib/workflows'
+
+import blocks from '@/assets/illustrations/building-blocks.svg?raw'
+import voidArt from '@/assets/illustrations/void.svg?raw'
+import { EmptyState } from '@/components/illustration'
 
 type View = 'cards' | 'table'
 
@@ -215,9 +220,34 @@ function WorkflowsPage() {
         </div>
 
         {!all.length ? (
-          <div className="grid h-64 place-items-center rounded-xl border border-dashed bg-muted/40 text-sm text-muted-foreground">
-            No workflows yet. Create one, or drop an exported JSON file here.
-          </div>
+          <EmptyState
+            svg={blocks}
+            title="Build your first workflow"
+            action={
+              <>
+                <Button
+                  disabled={create.isPending}
+                  onClick={() =>
+                    create.mutate(
+                      { version: 1, name: 'Untitled workflow', nodes: [], edges: [] },
+                      {
+                        onSuccess: (w) =>
+                          void navigate({ to: '/workflows/$workflowId', params: { workflowId: w.id } }),
+                      },
+                    )
+                  }
+                >
+                  <Plus /> New workflow
+                </Button>
+                <Button variant="outline" onClick={() => file.current?.click()}>
+                  <Upload /> Import JSON
+                </Button>
+              </>
+            }
+          >
+            Chain a trigger (webhook, schedule or manual) to the nodes that do the work. You can also drop an
+            exported workflow file anywhere on this page.
+          </EmptyState>
         ) : view === 'cards' ? (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {rows.map((w) => (
@@ -228,7 +258,9 @@ function WorkflowsPage() {
           <WorkflowTable rows={rows} now={now} sort={sort} setSort={setSort} actions={actions} />
         )}
         {!!all.length && !rows.length && (
-          <p className="text-center text-sm text-muted-foreground">No workflows match these filters.</p>
+          <EmptyState svg={voidArt} title="No workflows match these filters">
+            Try another name or clear the filters.
+          </EmptyState>
         )}
       </Page>
 

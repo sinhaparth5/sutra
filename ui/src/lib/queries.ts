@@ -57,6 +57,7 @@ export const schedulesQuery = (from?: string, to?: string) =>
 export const statsQuery = () =>
   queryOptions({ queryKey: keys.stats, queryFn: api.stats, refetchInterval: 60_000 })
 
+export const meQuery = () => queryOptions({ queryKey: ['me'], queryFn: api.me, staleTime: Infinity })
 export const credentialsQuery = () => queryOptions({ queryKey: keys.credentials, queryFn: api.credentials })
 export const credentialTypesQuery = () =>
   queryOptions({ queryKey: keys.credentialTypes, queryFn: api.credentialTypes, staleTime: Infinity })
@@ -68,6 +69,7 @@ export const useExecution = (id: string) => useQuery(executionQuery(id))
 export const useNodeTypes = () => useQuery(nodeTypesQuery())
 export const useSchedules = (from?: string, to?: string) => useQuery(schedulesQuery(from, to))
 export const useStats = () => useQuery(statsQuery())
+export const useMe = () => useQuery(meQuery())
 export const useCredentials = () => useQuery(credentialsQuery())
 export const useCredentialTypes = () => useQuery(credentialTypesQuery())
 

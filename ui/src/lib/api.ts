@@ -81,6 +81,8 @@ const enc = encodeURIComponent
 export const api = {
   authStatus: () => request<Ok<'authStatus'>>('GET', '/auth/status'),
   me: () => request<Ok<'me'>>('GET', '/auth/me'),
+  updateMe: (body: { username: string; email: string; currentPassword: string; newPassword?: string }) =>
+    request<void>('PATCH', '/auth/me', { body }),
   login: (username: string, password: string) =>
     request<void>('POST', '/auth/login', { body: { username, password } }),
   setup: (body: { username: string; email: string; password: string; code: string }) =>

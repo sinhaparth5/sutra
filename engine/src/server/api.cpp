@@ -286,6 +286,21 @@ ApiResponse Api::handle(std::string_view method, std::string_view target, std::s
       if (a.status) return denied(a);
       set_cookie = std::move(a.set_cookie);
     }
+    if (method == "PATCH" && path == "/api/v1/auth/me" && auth_) {
+      const auto b = parse_body(body);
+      const auto str = [&](const char* k) { return b.value(k, std::string{}); };
+      Auth::Result a;
+      try {
+        a = auth_->update_account(caller, str("username"), str("email"), str("currentPassword"),
+                                  str("newPassword"));
+      } catch (const std::invalid_argument& e) {
+        throw HttpError{400, "invalid", e.what()};
+      }
+      if (a.status) return denied(a);
+      auto r = no_content();
+      r.set_cookie = a.set_cookie.empty() ? std::move(set_cookie) : a.set_cookie;
+      return r;
+    }
     if (method == "GET" && path == "/api/v1/auth/me") {
       const auto [name, email] = auth_ ? auth_->me() : std::pair<std::string, std::string>{};
       auto r = reply({{"name", name}, {"email", email}});
@@ -347,8 +362,9 @@ std::span<const Api::Route> Api::routes() {
 }
 
 std::vector<std::string> Api::route_list() {
-  std::vector<std::string> out{"GET /auth/status", "POST /auth/setup", "POST /auth/login",
-                               "POST /auth/logout", "GET /auth/me"};  // handled in handle()
+  std::vector<std::string> out{"GET /auth/status", "POST /auth/setup",
+                               "POST /auth/login", "POST /auth/logout",
+                               "GET /auth/me",     "PATCH /auth/me"};  // handled in handle()
   for (const auto& r : routes()) out.push_back(std::string{r.method} + " " + std::string{r.path});
   return out;
 }

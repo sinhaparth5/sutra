@@ -72,6 +72,11 @@ class Auth {
                std::string_view password, std::string_view code);
   // GET /auth/me: {name, email} of the account; empty name in setup mode.
   std::pair<std::string, std::string> me();
+  // PATCH /auth/me: change name and email, and the password when new_password is not empty.
+  // Needs the current password (403, rate limited like login); a new password logs out every other
+  // session and the Result carries a fresh cookie. Throws std::invalid_argument like setup.
+  Result update_account(const Caller& c, std::string_view name, std::string_view email,
+                        std::string_view current, std::string_view new_password);
   // POST /auth/logout: deletes the cookie's session; the Set-Cookie clears it.
   Result logout(const Caller& c);
 

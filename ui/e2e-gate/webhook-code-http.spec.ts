@@ -11,7 +11,7 @@ test('build, activate and trigger Webhook → Code → HTTP Request', async ({ p
   await page.getByLabel('Password', { exact: true }).fill('gate-test-password')
   await page.getByRole('button', { name: 'Log in' }).click()
   await expect(page).toHaveURL(/\/workflows$/)
-  await page.getByRole('button', { name: 'New workflow' }).click()
+  await page.getByRole('button', { name: 'New workflow' }).first().click() // top bar; the empty state has one too
   await expect(page).toHaveURL(/\/workflows\/[\w-]+$/)
   const id = new URL(page.url()).pathname.split('/').pop()!
 

@@ -242,3 +242,33 @@ TEST_CASE("auth: guessing the setup code hits the same rate limit as login", "[a
   for (int i = 0; i < 5; ++i) CHECK(post().status == 403);
   CHECK(post().status == 429);
 }
+
+TEST_CASE("auth: account edits need the current password; a new one logs out other sessions",
+          "[auth]") {
+  Fixture f;
+  f.auth.set_password(kPassword);
+  const auto mine = cookie_of(f.login(kPassword, "10.0.0.1"));
+  const auto other = cookie_of(f.login(kPassword, "10.0.0.2"));
+  const auto patch = [&](json body) {
+    return f.api.handle(
+        "PATCH", "/api/v1/auth/me", body.dump(),
+        {.cookie = mine, .origin = "http://sutra.test", .host = "sutra.test", .peer = "10.0.0.1"});
+  };
+  json edit{{"username", "parth"}, {"email", "p@example.com"}, {"currentPassword", "nope-nope"}};
+  CHECK(patch(edit).status == 403);
+  edit["currentPassword"] = kPassword;
+  edit["email"] = "bad";
+  CHECK(patch(edit).status == 400);
+  edit["email"] = "p@example.com";
+  REQUIRE(patch(edit).status == 204);  // no new password: every session stays
+  CHECK(f.api.handle("GET", "/api/v1/auth/me", "", {.cookie = other}).body ==
+        json{{"name", "parth"}, {"email", "p@example.com"}}.dump());
+
+  edit["newPassword"] = "a-new-password";
+  const auto r = patch(edit);
+  REQUIRE(r.status == 204);
+  CHECK(f.api.handle("GET", "/api/v1/auth/me", "", {.cookie = other}).status == 401);
+  CHECK(f.api.handle("GET", "/api/v1/auth/me", "", {.cookie = cookie_of(r)}).status == 200);
+  CHECK(f.login(kPassword, "10.0.0.3").status == 401);
+  CHECK(f.login("a-new-password", "10.0.0.4").status == 204);
+}

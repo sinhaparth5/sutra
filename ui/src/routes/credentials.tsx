@@ -22,6 +22,9 @@ import { relative } from '@/lib/format'
 import { credentialsQuery, useCredentials, useDeleteCredential } from '@/lib/queries'
 import { useNow } from '@/lib/use-now'
 
+import secure from '@/assets/illustrations/secure-server.svg?raw'
+import { EmptyState } from '@/components/illustration'
+
 export const Route = createFileRoute('/credentials')({
   loader: ({ context }) => context.queryClient.ensureQueryData(credentialsQuery()).catch(() => {}),
   head: () => ({ meta: [{ title: 'Credentials · sutra' }] }),
@@ -105,8 +108,20 @@ function CredentialsPage() {
             })}
             {!data.length && (
               <TableRow>
-                <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
-                  No credentials yet.
+                <TableCell colSpan={5} className="p-0">
+                  <EmptyState
+                    svg={secure}
+                    title="No credentials yet"
+                    className="border-0 bg-transparent"
+                    action={
+                      <Button onClick={() => setEditing({ open: true })}>
+                        <Plus /> New credential
+                      </Button>
+                    }
+                  >
+                    API keys, passwords and OAuth2 connections, encrypted at rest. Nodes pick them by name, so
+                    secrets never sit in a workflow.
+                  </EmptyState>
                 </TableCell>
               </TableRow>
             )}
