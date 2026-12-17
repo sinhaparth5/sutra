@@ -1,0 +1,39 @@
+{
+  "$schema": "./schema.json",
+  "type": "gmail.getMessage",
+  "displayName": "Gmail: get message",
+  "description": "Fetches one message by id.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"#4285F4\" d=\"M2 6.5V19h4V10z\"/><path fill=\"#34A853\" d=\"M18 10v9h4V6.5z\"/><path fill=\"#EA4335\" d=\"M2 6.5L12 14l10-7.5V5a2 2 0 0 0-3.2-1.6L12 8.5 5.2 3.4A2 2 0 0 0 2 5z\"/></svg>",
+  "category": "Google",
+  "credentialType": "google",
+  "parameters": [
+    {
+      "name": "messageId",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "format",
+      "type": "string",
+      "enum": [
+        "full",
+        "metadata",
+        "minimal",
+        "raw"
+      ],
+      "default": "full"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://gmail.googleapis.com/gmail/v1"
+    }
+  ],
+  "request": {
+    "url": "{{ $parameter.baseUrl }}/users/me/messages/{{ encodeURIComponent($parameter.messageId) }}",
+    "query": {
+      "format": "{{ $parameter.format }}"
+    }
+  }
+}

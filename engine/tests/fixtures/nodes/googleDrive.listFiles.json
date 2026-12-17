@@ -1,0 +1,35 @@
+{
+  "credential": {
+    "accessToken": "ya29.test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "folderId": "f1"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "files": [
+        {
+          "id": "1",
+          "name": "a.txt",
+          "mimeType": "text/plain"
+        }
+      ]
+    }
+  },
+  "request": {
+    "method": "GET",
+    "target": "/files?fields=nextPageToken%2C+files%28id%2C+name%2C+mimeType%2C+size%2C+modifiedTime%2C+webViewLink%29&pageSize=100&q=%27f1%27+in+parents+and+trashed+%3D+false",
+    "headers": {
+      "authorization": "Bearer ya29.test"
+    }
+  },
+  "items": [
+    {
+      "id": "1",
+      "name": "a.txt",
+      "mimeType": "text/plain"
+    }
+  ]
+}

@@ -17,6 +17,14 @@ Most nodes take a `baseUrl` parameter, defaulting to the public API, for self-ho
 | [`github.createIssue`](#githubcreateissue) | `githubToken` (`token`) | Opens an issue in a repository. |
 | [`github.listPullRequests`](#githublistpullrequests) | `githubToken` (`token`) | Lists a repository's pull requests, one item each, following every page. |
 | [`gitlab.createIssue`](#gitlabcreateissue) | `gitlabToken` (`token`) | Opens an issue in a project. |
+| [`gmail.getMessage`](#gmailgetmessage) | `google` (Connect with Google) | Fetches one message by id. |
+| [`gmail.modifyLabels`](#gmailmodifylabels) | `google` (Connect with Google) | Adds and removes label ids on a message (INBOX, UNREAD, STARRED or a Label_... id). |
+| [`gmail.searchMessages`](#gmailsearchmessages) | `google` (Connect with Google) | Lists message ids matching a Gmail search query (from:, subject:, is:unread ...), one item each. |
+| [`googleCalendar.createEvent`](#googlecalendarcreateevent) | `google` (Connect with Google) | Creates an event. start and end are RFC 3339 times (2026-12-17T10:00:00+05:30). |
+| [`googleCalendar.listEvents`](#googlecalendarlistevents) | `google` (Connect with Google) | Lists events between timeMin and timeMax (RFC 3339), recurring ones expanded, in start order. |
+| [`googleDrive.download`](#googledrivedownload) | `google` (Connect with Google) | Downloads a file's content as base64 (data, mimeType, size). Google Docs, Sheets and Slides cannot be downloaded this way. |
+| [`googleDrive.listFiles`](#googledrivelistfiles) | `google` (Connect with Google) | Lists the files in a folder, one item each. |
+| [`googleSheets.appendRow`](#googlesheetsappendrow) | `google` (Connect with Google) | Appends one row of values after the last row of the table in range. |
 | [`jira.createIssue`](#jiracreateissue) | `jiraApiToken` (`email`, `token`) | Creates an issue (Jira Cloud REST v2). |
 | [`linear.createIssue`](#linearcreateissue) | `linearApiKey` (`token`) | Creates an issue in a team. |
 | [`notion.createPage`](#notioncreatepage) | `notionToken` (`token`) | Adds a page (row) to a database. |
@@ -155,6 +163,110 @@ GitLab: create issue. Opens an issue in a project.
 | `description` | string |  |  |  |
 | `labels` | string |  |  | Comma-separated |
 | `baseUrl` | string |  | `"https://gitlab.com/api/v4"` | Self-managed: https://<host>/api/v4 |
+
+## gmail.getMessage
+
+Gmail: get message. Fetches one message by id.
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `messageId` | string | yes |  |  |
+| `format` | string |  | `"full"` | One of `full`, `metadata`, `minimal`, `raw`. |
+| `baseUrl` | string |  | `"https://gmail.googleapis.com/gmail/v1"` |  |
+
+Output: the response body.
+
+## gmail.modifyLabels
+
+Gmail: add / remove labels. Adds and removes label ids on a message (INBOX, UNREAD, STARRED or a Label_... id).
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `messageId` | string | yes |  |  |
+| `addLabelIds` | array |  |  |  |
+| `removeLabelIds` | array |  |  |  |
+| `baseUrl` | string |  | `"https://gmail.googleapis.com/gmail/v1"` |  |
+
+Output: the response body.
+
+## gmail.searchMessages
+
+Gmail: search messages. Lists message ids matching a Gmail search query (from:, subject:, is:unread ...), one item each.
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `query` | string |  |  | Gmail search syntax, e.g. is:unread from:alice@example.com |
+| `maxResults` | integer |  | `100` |  |
+| `baseUrl` | string |  | `"https://gmail.googleapis.com/gmail/v1"` |  |
+
+Output: `messages` of the response, one item per element.
+
+## googleCalendar.createEvent
+
+Google Calendar: create event. Creates an event. start and end are RFC 3339 times (2026-12-17T10:00:00+05:30).
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `calendarId` | string |  | `"primary"` |  |
+| `summary` | string | yes |  |  |
+| `start` | string | yes |  |  |
+| `end` | string | yes |  |  |
+| `timeZone` | string |  |  | IANA zone, e.g. Asia/Kolkata |
+| `description` | string |  |  |  |
+| `location` | string |  |  |  |
+| `attendees` | array |  |  | Email addresses |
+| `baseUrl` | string |  | `"https://www.googleapis.com/calendar/v3"` |  |
+
+Output: the response body.
+
+## googleCalendar.listEvents
+
+Google Calendar: list events. Lists events between timeMin and timeMax (RFC 3339), recurring ones expanded, in start order.
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `calendarId` | string |  | `"primary"` |  |
+| `timeMin` | string |  |  |  |
+| `timeMax` | string |  |  |  |
+| `query` | string |  |  | Free-text search |
+| `baseUrl` | string |  | `"https://www.googleapis.com/calendar/v3"` |  |
+
+Output: `items` of the response, one item per element.
+
+## googleDrive.download
+
+Google Drive: download file. Downloads a file's content as base64 (data, mimeType, size). Google Docs, Sheets and Slides cannot be downloaded this way.
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `fileId` | string | yes |  |  |
+| `baseUrl` | string |  | `"https://www.googleapis.com/drive/v3"` |  |
+
+Output: the response body.
+
+## googleDrive.listFiles
+
+Google Drive: list files. Lists the files in a folder, one item each.
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `folderId` | string |  | `"root"` |  |
+| `baseUrl` | string |  | `"https://www.googleapis.com/drive/v3"` |  |
+
+Output: `files` of the response, one item per element.
+
+## googleSheets.appendRow
+
+Google Sheets: append row. Appends one row of values after the last row of the table in range.
+
+| Parameter | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `spreadsheetId` | string | yes |  |  |
+| `range` | string |  | `"Sheet1"` |  |
+| `values` | array | yes |  | Cell values, left to right |
+| `baseUrl` | string |  | `"https://sheets.googleapis.com/v4"` |  |
+
+Output: `updates` of the response.
 
 ## jira.createIssue
 

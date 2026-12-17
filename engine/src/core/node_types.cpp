@@ -77,7 +77,20 @@ json condition_group() {
 struct Native {
   json properties;
   std::unique_ptr<NodeRunner> (*make)();
+  json meta = json::object();  // displayName, icon, category, credentialType: as manifests have
 };
+
+constexpr const char* kGmailIcon =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#4285F4" d="M2 6.5V19h4V10z"/><path fill="#34A853" d="M18 10v9h4V6.5z"/><path fill="#EA4335" d="M2 6.5L12 14l10-7.5V5a2 2 0 0 0-3.2-1.6L12 8.5 5.2 3.4A2 2 0 0 0 2 5z"/></svg>)svg";
+constexpr const char* kSheetsIcon =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#0F9D58" d="M14 1H5.5A1.5 1.5 0 0 0 4 2.5v19A1.5 1.5 0 0 0 5.5 23h13a1.5 1.5 0 0 0 1.5-1.5V7z"/><path fill="#87CEAC" d="M14 1v6h6z"/><path fill="#fff" d="M7 10h10v9H7zm1.5 1.5v2h3v-2zm4.5 0v2h3v-2zm-4.5 3.5v2.5h3V15zm4.5 0v2.5h3V15z"/></svg>)svg";
+constexpr const char* kDriveIcon =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#0066DA" d="M1 17.5L4.5 23l4-7H1.5z"/><path fill="#00AC47" d="M8.5 2L1 15.5l2.6 4.5L11 7z"/><path fill="#EA4335" d="M8.5 16l-3.4 6H19l3.5-6z"/><path fill="#FFBA00" d="M15.5 2h-7L16 15.5h7z"/></svg>)svg";
+
+json google_meta(const char* name, const char* icon) {
+  return {
+      {"displayName", name}, {"icon", icon}, {"category", "Google"}, {"credentialType", "google"}};
+}
 
 std::map<std::string_view, Native> natives() {
   const json group = condition_group();
@@ -224,6 +237,40 @@ std::map<std::string_view, Native> natives() {
                {"mimeType", {{"type", "string"}}},
                {"content", {{"type", "string"}}}}}}}}}},
         native<send_email>}},
+      // Polled by the server every pollMinutes (core/google.cpp gmail_poll); run directly it acts
+      // as a manual trigger.
+      {"gmailTrigger",
+       {{{"credential", {{"type", "string"}, {"credentialType", "google"}}},
+         {"query", {{"type", "string"}}},
+         {"pollMinutes", {{"type", "integer"}, {"minimum", 1}}}},
+        native<manual_trigger>,
+        google_meta("Gmail: new email", kGmailIcon)}},
+      {"googleSheets.readRows",
+       {{{"credential", {{"type", "string"}, {"credentialType", "google"}}},
+         {"spreadsheetId", path},
+         {"range", {{"type", "string"}}},
+         {"headerRow", {{"type", "boolean"}}},
+         {"baseUrl", {{"type", "string"}}}},
+        native<sheets_read_rows>,
+        google_meta("Google Sheets: read rows", kSheetsIcon)}},
+      {"googleSheets.updateRow",
+       {{{"credential", {{"type", "string"}, {"credentialType", "google"}}},
+         {"spreadsheetId", path},
+         {"sheet", {{"type", "string"}}},
+         {"keyColumn", path},
+         {"values", {{"type", "object"}}},
+         {"baseUrl", {{"type", "string"}}}},
+        native<sheets_update_row>,
+        google_meta("Google Sheets: update row", kSheetsIcon)}},
+      {"googleDrive.upload",
+       {{{"credential", {{"type", "string"}, {"credentialType", "google"}}},
+         {"name", path},
+         {"folderId", {{"type", "string"}}},
+         {"data", {{"type", "string"}}},
+         {"mimeType", {{"type", "string"}}},
+         {"baseUrl", {{"type", "string"}}}},
+        native<drive_upload>,
+        google_meta("Google Drive: upload file", kDriveIcon)}},
       {"switch",
        {{{"mode", {{"enum", {"rules", "expression"}}}},
          {"rules", {{"type", "array"}, {"items", group}}},
@@ -348,6 +395,20 @@ NodeRegistry& registry() {
         {.type = "html", .outputs = {"main"}},
         {.type = "xml", .outputs = {"main"}},
         {.type = "sendEmail", .outputs = {"main"}, .required = {"credential", "from", "to"}},
+        {.type = "gmailTrigger",
+         .trigger = true,
+         .inputs = 0,
+         .outputs = {"main"},
+         .required = {"credential"}},
+        {.type = "googleSheets.readRows",
+         .outputs = {"main"},
+         .required = {"credential", "spreadsheetId"}},
+        {.type = "googleSheets.updateRow",
+         .outputs = {"main"},
+         .required = {"credential", "spreadsheetId", "keyColumn", "values"}},
+        {.type = "googleDrive.upload",
+         .outputs = {"main"},
+         .required = {"credential", "name", "data"}},
         {.type = "merge", .inputs = -1, .outputs = {"main"}},
         {.type = "httpRequest", .outputs = {"main"}, .required = {"url"}},
         {.type = "code", .outputs = {"main"}, .required = {"code"}},
@@ -367,10 +428,12 @@ NodeRegistry& registry() {
         for (auto k : t.required) req.push_back(k);
         schema["required"] = std::move(req);
       }
+      json meta = it != impl.end() ? it->second.meta : json::object();
+      meta["source"] = "builtin";
       r.add({.type = t,
              .schema = std::move(schema),
              .make = it != impl.end() ? it->second.make : nullptr,
-             .meta = {{"source", "builtin"}}});
+             .meta = std::move(meta)});
     }
     for (const auto& [file, text] : embedded_manifests()) add_manifest(r, file, text, "manifest");
     return r;

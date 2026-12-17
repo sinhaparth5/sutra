@@ -1,0 +1,47 @@
+{
+  "$schema": "./schema.json",
+  "type": "googleSheets.appendRow",
+  "displayName": "Google Sheets: append row",
+  "description": "Appends one row of values after the last row of the table in range.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"#0F9D58\" d=\"M14 1H5.5A1.5 1.5 0 0 0 4 2.5v19A1.5 1.5 0 0 0 5.5 23h13a1.5 1.5 0 0 0 1.5-1.5V7z\"/><path fill=\"#87CEAC\" d=\"M14 1v6h6z\"/><path fill=\"#fff\" d=\"M7 10h10v9H7zm1.5 1.5v2h3v-2zm4.5 0v2h3v-2zm-4.5 3.5v2.5h3V15zm4.5 0v2.5h3V15z\"/></svg>",
+  "category": "Google",
+  "credentialType": "google",
+  "parameters": [
+    {
+      "name": "spreadsheetId",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "range",
+      "type": "string",
+      "default": "Sheet1"
+    },
+    {
+      "name": "values",
+      "type": "array",
+      "required": true,
+      "description": "Cell values, left to right"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://sheets.googleapis.com/v4"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/spreadsheets/{{ encodeURIComponent($parameter.spreadsheetId) }}/values/{{ encodeURIComponent($parameter.range) }}:append",
+    "query": {
+      "valueInputOption": "USER_ENTERED",
+      "insertDataOption": "INSERT_ROWS"
+    },
+    "body": {
+      "values": [
+        "{{ $parameter.values }}"
+      ]
+    }
+  },
+  "output": "updates"
+}

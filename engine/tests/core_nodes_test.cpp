@@ -407,15 +407,22 @@ TEST_CASE("html extracts by CSS selector") {
     <a class="x" href="/a">A</a><a class="x" href="/b">B <b>bold</b></a></body></html>)"},
              {"extract",
               {{{"key", "title"}, {"selector", "title"}},
-               {{"key", "links"}, {"selector", "a.x"}, {"returnValue", "attribute"},
-                {"attribute", "href"}, {"returnArray", true}},
+               {{"key", "links"},
+                {"selector", "a.x"},
+                {"returnValue", "attribute"},
+                {"attribute", "href"},
+                {"returnArray", true}},
                {{"key", "inner"}, {"selector", "a.x + a"}, {"returnValue", "html"}},
                {{"key", "none"}, {"selector", "p"}}}}},
             items({json::object()})};
-  CHECK(jsons(html_node(f.ctx), "main").at(0)["data"] ==
-        json{{"title", "Hi"}, {"links", {"/a", "/b"}}, {"inner", "B <b>bold</b>"}, {"none", nullptr}});
-  Fixture bad{{{"value", "<p></p>"}, {"extract", {{{"key", "k"}, {"selector", "p"}}, {{"key", "k"}, {"selector", "[["}}}}},
-              items({json::object()})};
+  CHECK(jsons(html_node(f.ctx), "main").at(0)["data"] == json{{"title", "Hi"},
+                                                              {"links", {"/a", "/b"}},
+                                                              {"inner", "B <b>bold</b>"},
+                                                              {"none", nullptr}});
+  Fixture bad{
+      {{"value", "<p></p>"},
+       {"extract", {{{"key", "k"}, {"selector", "p"}}, {{"key", "k"}, {"selector", "[["}}}}},
+      items({json::object()})};
   CHECK_THROWS_WITH(html_node(bad.ctx), "invalid CSS selector: [[");
 }
 
@@ -425,9 +432,11 @@ TEST_CASE("xml converts both ways") {
     return jsons(xml_node(f.ctx), "main").at(0)["data"];
   };
   const json j = {{"feed", {{"@lang", "en"}, {"title", "T"}, {"item", {"a", "b"}}}}};
-  CHECK(run({{"value", R"(<feed lang="en"><title>T</title><item>a</item><item>b</item></feed>)"}}) == j);
+  CHECK(run({{"value",
+              R"(<feed lang="en"><title>T</title><item>a</item><item>b</item></feed>)"}}) == j);
   CHECK(run({{"mode", "toXml"}, {"value", j}}) ==
         R"(<feed lang="en"><item>a</item><item>b</item><title>T</title></feed>)");
-  CHECK(run({{"mode", "toXml"}, {"value", {{"a", 1}, {"b", true}}}}) == "<root><a>1</a><b>true</b></root>");
+  CHECK(run({{"mode", "toXml"}, {"value", {{"a", 1}, {"b", true}}}}) ==
+        "<root><a>1</a><b>true</b></root>");
   CHECK_THROWS_WITH(run({{"value", "<a>"}}), Catch::Matchers::StartsWith("invalid XML"));
 }

@@ -1,0 +1,37 @@
+{
+  "credential": {
+    "accessToken": "ya29.test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "messageId": "18c1"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "18c1",
+      "threadId": "18c1",
+      "labelIds": [
+        "INBOX"
+      ],
+      "snippet": "Hi"
+    }
+  },
+  "request": {
+    "method": "GET",
+    "target": "/users/me/messages/18c1?format=full",
+    "headers": {
+      "authorization": "Bearer ya29.test"
+    }
+  },
+  "items": [
+    {
+      "id": "18c1",
+      "threadId": "18c1",
+      "labelIds": [
+        "INBOX"
+      ],
+      "snippet": "Hi"
+    }
+  ]
+}

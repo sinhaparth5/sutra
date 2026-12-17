@@ -1,0 +1,37 @@
+{
+  "$schema": "./schema.json",
+  "type": "googleDrive.listFiles",
+  "displayName": "Google Drive: list files",
+  "description": "Lists the files in a folder, one item each.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"#0066DA\" d=\"M1 17.5L4.5 23l4-7H1.5z\"/><path fill=\"#00AC47\" d=\"M8.5 2L1 15.5l2.6 4.5L11 7z\"/><path fill=\"#EA4335\" d=\"M8.5 16l-3.4 6H19l3.5-6z\"/><path fill=\"#FFBA00\" d=\"M15.5 2h-7L16 15.5h7z\"/></svg>",
+  "category": "Google",
+  "credentialType": "google",
+  "parameters": [
+    {
+      "name": "folderId",
+      "type": "string",
+      "default": "root"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://www.googleapis.com/drive/v3"
+    }
+  ],
+  "request": {
+    "url": "{{ $parameter.baseUrl }}/files",
+    "query": {
+      "q": "'{{ $parameter.folderId }}' in parents and trashed = false",
+      "pageSize": 100,
+      "fields": "nextPageToken, files(id, name, mimeType, size, modifiedTime, webViewLink)"
+    }
+  },
+  "pagination": {
+    "type": "cursor",
+    "in": "query",
+    "param": "pageToken",
+    "next": "nextPageToken",
+    "maxPages": 20
+  },
+  "output": "files"
+}

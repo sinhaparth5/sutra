@@ -1,0 +1,50 @@
+{
+  "credential": {
+    "accessToken": "ya29.test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "summary": "Standup",
+    "start": "2026-12-17T10:00:00Z",
+    "end": "2026-12-17T10:15:00Z",
+    "attendees": [
+      "a@example.com"
+    ]
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "e1",
+      "status": "confirmed",
+      "htmlLink": "https://calendar.google.com/event?eid=e1"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/calendars/primary/events",
+    "headers": {
+      "authorization": "Bearer ya29.test"
+    },
+    "body": {
+      "summary": "Standup",
+      "start": {
+        "dateTime": "2026-12-17T10:00:00Z"
+      },
+      "end": {
+        "dateTime": "2026-12-17T10:15:00Z"
+      },
+      "attendees": [
+        {
+          "email": "a@example.com"
+        }
+      ]
+    }
+  },
+  "items": [
+    {
+      "id": "e1",
+      "status": "confirmed",
+      "htmlLink": "https://calendar.google.com/event?eid=e1"
+    }
+  ]
+}

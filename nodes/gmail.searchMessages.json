@@ -1,0 +1,43 @@
+{
+  "$schema": "./schema.json",
+  "type": "gmail.searchMessages",
+  "displayName": "Gmail: search messages",
+  "description": "Lists message ids matching a Gmail search query (from:, subject:, is:unread ...), one item each.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"#4285F4\" d=\"M2 6.5V19h4V10z\"/><path fill=\"#34A853\" d=\"M18 10v9h4V6.5z\"/><path fill=\"#EA4335\" d=\"M2 6.5L12 14l10-7.5V5a2 2 0 0 0-3.2-1.6L12 8.5 5.2 3.4A2 2 0 0 0 2 5z\"/></svg>",
+  "category": "Google",
+  "credentialType": "google",
+  "parameters": [
+    {
+      "name": "query",
+      "type": "string",
+      "description": "Gmail search syntax, e.g. is:unread from:alice@example.com"
+    },
+    {
+      "name": "maxResults",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 500,
+      "default": 100
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://gmail.googleapis.com/gmail/v1"
+    }
+  ],
+  "request": {
+    "url": "{{ $parameter.baseUrl }}/users/me/messages",
+    "query": {
+      "q": "{{ $parameter.query }}",
+      "maxResults": "{{ $parameter.maxResults }}"
+    }
+  },
+  "pagination": {
+    "type": "cursor",
+    "in": "query",
+    "param": "pageToken",
+    "next": "nextPageToken",
+    "maxPages": 20
+  },
+  "output": "messages"
+}

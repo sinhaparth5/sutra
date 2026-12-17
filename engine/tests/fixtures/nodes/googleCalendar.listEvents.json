@@ -1,0 +1,33 @@
+{
+  "credential": {
+    "accessToken": "ya29.test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "timeMin": "2026-12-17T00:00:00Z"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "e1",
+          "summary": "Standup"
+        }
+      ]
+    }
+  },
+  "request": {
+    "method": "GET",
+    "target": "/calendars/primary/events?maxResults=250&orderBy=startTime&singleEvents=true&timeMin=2026-12-17T00%3A00%3A00Z",
+    "headers": {
+      "authorization": "Bearer ya29.test"
+    }
+  },
+  "items": [
+    {
+      "id": "e1",
+      "summary": "Standup"
+    }
+  ]
+}

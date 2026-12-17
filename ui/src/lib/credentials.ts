@@ -6,6 +6,7 @@ export const MASK = '••••'
 export const GOOGLE_SCOPES: Record<string, string> = {
   'Gmail: send': 'https://www.googleapis.com/auth/gmail.send',
   'Gmail: read': 'https://www.googleapis.com/auth/gmail.readonly',
+  'Gmail: labels': 'https://www.googleapis.com/auth/gmail.modify',
   Sheets: 'https://www.googleapis.com/auth/spreadsheets',
   'Drive files': 'https://www.googleapis.com/auth/drive.file',
   'Calendar events': 'https://www.googleapis.com/auth/calendar.events',

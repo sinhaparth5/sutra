@@ -1,0 +1,53 @@
+{
+  "$schema": "./schema.json",
+  "type": "googleCalendar.listEvents",
+  "displayName": "Google Calendar: list events",
+  "description": "Lists events between timeMin and timeMax (RFC 3339), recurring ones expanded, in start order.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"20\" height=\"20\" x=\"2\" y=\"2\" fill=\"#4285F4\" rx=\"2.5\"/><rect width=\"14\" height=\"12\" x=\"5\" y=\"8\" fill=\"#fff\" rx=\"1\"/><path fill=\"#1967D2\" d=\"M7 4h2v3H7zm8 0h2v3h-2zM8 11h3v3H8zm5 0h3v3h-3zm-5 4h3v3H8z\"/></svg>",
+  "category": "Google",
+  "credentialType": "google",
+  "parameters": [
+    {
+      "name": "calendarId",
+      "type": "string",
+      "default": "primary"
+    },
+    {
+      "name": "timeMin",
+      "type": "string"
+    },
+    {
+      "name": "timeMax",
+      "type": "string"
+    },
+    {
+      "name": "query",
+      "type": "string",
+      "description": "Free-text search"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://www.googleapis.com/calendar/v3"
+    }
+  ],
+  "request": {
+    "url": "{{ $parameter.baseUrl }}/calendars/{{ encodeURIComponent($parameter.calendarId) }}/events",
+    "query": {
+      "timeMin": "{{ $parameter.timeMin }}",
+      "timeMax": "{{ $parameter.timeMax }}",
+      "q": "{{ $parameter.query }}",
+      "singleEvents": true,
+      "orderBy": "startTime",
+      "maxResults": 250
+    }
+  },
+  "pagination": {
+    "type": "cursor",
+    "in": "query",
+    "param": "pageToken",
+    "next": "nextPageToken",
+    "maxPages": 20
+  },
+  "output": "items"
+}

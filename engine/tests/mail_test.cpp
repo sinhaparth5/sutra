@@ -104,15 +104,15 @@ Outputs send(const json& params, const json& cred) {
 }  // namespace
 
 TEST_CASE("mail: html plus attachment is multipart/mixed with wrapped base64", "[mail]") {
-  const auto m = server::mime({.from = "a@b.c",
-                               .to = "x@y.z",
-                               .subject = "Héllo",
-                               .text = "plain",
-                               .bcc = "hidden@y.z",
-                               .html = "<b>bold</b>",
-                               .attachments = {{.file_name = "a.txt",
-                                                .mime_type = "text/plain",
-                                                .base64 = std::string(100, 'A')}}});
+  const auto m = server::mime(
+      {.from = "a@b.c",
+       .to = "x@y.z",
+       .subject = "Héllo",
+       .text = "plain",
+       .bcc = "hidden@y.z",
+       .html = "<b>bold</b>",
+       .attachments = {
+           {.file_name = "a.txt", .mime_type = "text/plain", .base64 = std::string(100, 'A')}}});
   CHECK(m.find("Subject: =?UTF-8?B?") != std::string::npos);
   CHECK(m.find("Bcc:") == std::string::npos);  // SMTP must not see it
   CHECK(m.find("Content-Type: multipart/mixed; boundary=") != std::string::npos);
@@ -120,24 +120,25 @@ TEST_CASE("mail: html plus attachment is multipart/mixed with wrapped base64", "
   CHECK(m.find("text/html; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n<b>bold</b>") !=
         std::string::npos);
   CHECK(m.find("filename=\"a.txt\"\r\nContent-Transfer-Encoding: base64\r\n\r\n" +
-               std::string(76, 'A') + "\r\n" + std::string(24, 'A') + "\r\n") !=
-        std::string::npos);
+               std::string(76, 'A') + "\r\n" + std::string(24, 'A') + "\r\n") != std::string::npos);
   CHECK(server::mime({.from = "a@b.c", .to = "x@y.z", .subject = "", .text = "", .bcc = "h@y.z"},
                      true)
             .find("Bcc: h@y.z\r\n") != std::string::npos);
-  CHECK_THROWS_AS(server::mime({.from = "a",
-                                .to = "b",
-                                .subject = "",
-                                .text = "",
-                                .attachments = {{.file_name = "x", .mime_type = "", .base64 = "not base64!"}}}),
-                  std::invalid_argument);
+  CHECK_THROWS_AS(
+      server::mime({.from = "a",
+                    .to = "b",
+                    .subject = "",
+                    .text = "",
+                    .attachments = {{.file_name = "x", .mime_type = "", .base64 = "not base64!"}}}),
+      std::invalid_argument);
   CHECK(server::addresses("Ann <a@b.c>, d@e.f ,") == std::vector<std::string>{"a@b.c", "d@e.f"});
 }
 
 TEST_CASE("sendEmail: one message per item through SMTP; a rejected recipient fails", "[mail]") {
   const auto cred = [](int port) {
-    return json{{"type", "smtp"},
-                {"data", {{"host", "127.0.0.1"}, {"port", std::to_string(port)}, {"security", "none"}}}};
+    return json{
+        {"type", "smtp"},
+        {"data", {{"host", "127.0.0.1"}, {"port", std::to_string(port)}, {"security", "none"}}}};
   };
   {
     FakeSmtp srv;
@@ -161,7 +162,7 @@ TEST_CASE("sendEmail: one message per item through SMTP; a rejected recipient fa
   }
   {
     FakeSmtp srv;
-    CHECK_THROWS(send({{"credential", "c"}, {"from", "me@ex.com"}, {"to", "bad@x.com"}},
-                      cred(srv.port)));
+    CHECK_THROWS(
+        send({{"credential", "c"}, {"from", "me@ex.com"}, {"to", "bad@x.com"}}, cred(srv.port)));
   }
 }

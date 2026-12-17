@@ -1,0 +1,44 @@
+{
+  "$schema": "./schema.json",
+  "type": "gmail.modifyLabels",
+  "displayName": "Gmail: add / remove labels",
+  "description": "Adds and removes label ids on a message (INBOX, UNREAD, STARRED or a Label_... id).",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"#4285F4\" d=\"M2 6.5V19h4V10z\"/><path fill=\"#34A853\" d=\"M18 10v9h4V6.5z\"/><path fill=\"#EA4335\" d=\"M2 6.5L12 14l10-7.5V5a2 2 0 0 0-3.2-1.6L12 8.5 5.2 3.4A2 2 0 0 0 2 5z\"/></svg>",
+  "category": "Google",
+  "credentialType": "google",
+  "parameters": [
+    {
+      "name": "messageId",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "addLabelIds",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "removeLabelIds",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://gmail.googleapis.com/gmail/v1"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/users/me/messages/{{ encodeURIComponent($parameter.messageId) }}/modify",
+    "body": {
+      "addLabelIds": "{{ $parameter.addLabelIds }}",
+      "removeLabelIds": "{{ $parameter.removeLabelIds }}"
+    }
+  }
+}

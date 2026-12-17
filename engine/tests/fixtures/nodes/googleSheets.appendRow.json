@@ -1,0 +1,44 @@
+{
+  "credential": {
+    "accessToken": "ya29.test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "spreadsheetId": "s1",
+    "values": [
+      "Ada",
+      36
+    ]
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "spreadsheetId": "s1",
+      "updates": {
+        "updatedRange": "Sheet1!A5:B5",
+        "updatedRows": 1
+      }
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/spreadsheets/s1/values/Sheet1:append?insertDataOption=INSERT_ROWS&valueInputOption=USER_ENTERED",
+    "headers": {
+      "authorization": "Bearer ya29.test"
+    },
+    "body": {
+      "values": [
+        [
+          "Ada",
+          36
+        ]
+      ]
+    }
+  },
+  "items": [
+    {
+      "updatedRange": "Sheet1!A5:B5",
+      "updatedRows": 1
+    }
+  ]
+}

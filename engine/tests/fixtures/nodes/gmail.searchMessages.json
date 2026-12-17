@@ -1,0 +1,42 @@
+{
+  "credential": {
+    "accessToken": "ya29.test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "query": "is:unread"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "messages": [
+        {
+          "id": "a",
+          "threadId": "a"
+        },
+        {
+          "id": "b",
+          "threadId": "b"
+        }
+      ],
+      "resultSizeEstimate": 2
+    }
+  },
+  "request": {
+    "method": "GET",
+    "target": "/users/me/messages?maxResults=100&q=is%3Aunread",
+    "headers": {
+      "authorization": "Bearer ya29.test"
+    }
+  },
+  "items": [
+    {
+      "id": "a",
+      "threadId": "a"
+    },
+    {
+      "id": "b",
+      "threadId": "b"
+    }
+  ]
+}

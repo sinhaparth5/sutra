@@ -1,0 +1,78 @@
+{
+  "$schema": "./schema.json",
+  "type": "googleCalendar.createEvent",
+  "displayName": "Google Calendar: create event",
+  "description": "Creates an event. start and end are RFC 3339 times (2026-12-17T10:00:00+05:30).",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"20\" height=\"20\" x=\"2\" y=\"2\" fill=\"#4285F4\" rx=\"2.5\"/><rect width=\"14\" height=\"12\" x=\"5\" y=\"8\" fill=\"#fff\" rx=\"1\"/><path fill=\"#1967D2\" d=\"M7 4h2v3H7zm8 0h2v3h-2zM8 11h3v3H8zm5 0h3v3h-3zm-5 4h3v3H8z\"/></svg>",
+  "category": "Google",
+  "credentialType": "google",
+  "parameters": [
+    {
+      "name": "calendarId",
+      "type": "string",
+      "default": "primary"
+    },
+    {
+      "name": "summary",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "start",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "end",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "timeZone",
+      "type": "string",
+      "description": "IANA zone, e.g. Asia/Kolkata"
+    },
+    {
+      "name": "description",
+      "type": "string"
+    },
+    {
+      "name": "location",
+      "type": "string"
+    },
+    {
+      "name": "attendees",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Email addresses"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://www.googleapis.com/calendar/v3"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/calendars/{{ encodeURIComponent($parameter.calendarId) }}/events",
+    "body": {
+      "summary": "{{ $parameter.summary }}",
+      "description": "{{ $parameter.description }}",
+      "location": "{{ $parameter.location }}",
+      "start": {
+        "dateTime": "{{ $parameter.start }}",
+        "timeZone": "{{ $parameter.timeZone }}"
+      },
+      "end": {
+        "dateTime": "{{ $parameter.end }}",
+        "timeZone": "{{ $parameter.timeZone }}"
+      },
+      "attendees": "{{ $parameter.attendees ? $parameter.attendees.map(email => ({ email })) : null }}"
+    }
+  }
+}

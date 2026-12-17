@@ -31,8 +31,10 @@ std::string b64(std::string_view s) {
 std::string crlf(const std::string& s) {
   std::string o;
   for (const char c : s)
-    if (c == '\n') o += "\r\n";
-    else if (c != '\r') o += c;
+    if (c == '\n')
+      o += "\r\n";
+    else if (c != '\r')
+      o += c;
   return o;
 }
 
@@ -98,9 +100,10 @@ std::string mime(const Mail& m, bool bcc_header) {
   for (const auto* h : {&m.from, &m.to, &m.subject, &m.cc, &m.bcc, &m.reply_to, &m.message_id})
     if (h->find_first_of("\r\n") != std::string::npos)
       throw std::invalid_argument("mail header holds a line break");
-  auto out = std::format("Date: {:%a, %d %b %Y %H:%M:%S} +0000\r\nFrom: {}\r\nTo: {}\r\nSubject: {}\r\n",
-                         std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()),
-                         m.from, m.to, encoded(m.subject));
+  auto out =
+      std::format("Date: {:%a, %d %b %Y %H:%M:%S} +0000\r\nFrom: {}\r\nTo: {}\r\nSubject: {}\r\n",
+                  std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()),
+                  m.from, m.to, encoded(m.subject));
   if (!m.cc.empty()) out += "Cc: " + m.cc + "\r\n";
   if (bcc_header && !m.bcc.empty()) out += "Bcc: " + m.bcc + "\r\n";
   if (!m.reply_to.empty()) out += "Reply-To: " + m.reply_to + "\r\n";
@@ -199,10 +202,12 @@ std::string send_mail(const nlohmann::json& credential, Mail m) {
     throw std::runtime_error("email needs an smtp, google or oauth2 credential, not " + type);
   const auto msg = mime(m, api);
   if (msg.size() > kMaxBytes)
-    throw std::runtime_error(std::format("the message is {} bytes; the limit is {} (25 MB)",
-                                         msg.size(), kMaxBytes));
-  if (type == "smtp") smtp(credential["data"], m, msg);
-  else gmail(credential["data"], msg);
+    throw std::runtime_error(
+        std::format("the message is {} bytes; the limit is {} (25 MB)", msg.size(), kMaxBytes));
+  if (type == "smtp")
+    smtp(credential["data"], m, msg);
+  else
+    gmail(credential["data"], msg);
   return m.message_id;
 }
 

@@ -1,12 +1,17 @@
 #pragma once
 
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -156,6 +161,11 @@ class Api {
                        const std::string& mode, const std::string& start,
                        const std::string& trigger, Workflow wf);
   void fire_cron(const std::string& workflow_id, const std::string& trigger_id);
+  // Polling triggers (gmailTrigger): fire_cron queues them here, off the scheduler thread. Each
+  // poll reads and stores its cursor in settings ("poll:<workflow>:<node>") and starts a run only
+  // when it found new items.
+  void poll_loop(std::stop_token stop);
+  void poll(const std::string& workflow_id, const std::string& trigger_id);
 
   // Registers (or with an empty list removes) the workflow's live webhook routes.
   void set_webhooks(const std::string& workflow_id, const Workflow& wf,
@@ -168,6 +178,10 @@ class Api {
   const security::MasterKey* key_;
   security::OAuth2* oauth_;
   WebhookRouter router_;
+  std::mutex poll_mu_;
+  std::condition_variable_any poll_cv_;
+  std::deque<std::pair<std::string, std::string>> polls_;  // (workflow, trigger)
+  std::jthread poller_;                                    // before scheduler_, which feeds it
   Scheduler scheduler_;  // last: its thread calls fire_cron, so it stops first
 };
 

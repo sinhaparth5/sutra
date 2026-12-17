@@ -38,14 +38,23 @@ std::optional<SysMs> parse_iso(const std::string& s) {
   return t;
 }
 
-// The workflow's enabled scheduleTriggers, parsed; a bad one is a 400 naming its parameters.
+const Node* find_node(const Workflow& wf, const std::string& id) {
+  const auto it = std::ranges::find_if(wf.nodes, [&](const Node& n) { return n.id == id; });
+  return it == wf.nodes.end() ? nullptr : &*it;
+}
+
+// The workflow's enabled scheduleTriggers (and gmailTriggers, every pollMinutes), parsed; a bad one
+// is a 400 naming its parameters.
 std::vector<std::pair<std::string, Schedule>> schedules_of(const Workflow& wf) {
   std::vector<std::pair<std::string, Schedule>> out;
   for (std::size_t i = 0; i < wf.nodes.size(); ++i) {
     const auto& n = wf.nodes[i];
-    if (n.type != "scheduleTrigger" || n.disabled) continue;
+    if ((n.type != "scheduleTrigger" && n.type != "gmailTrigger") || n.disabled) continue;
     try {
-      out.emplace_back(n.id, parse_schedule(n.parameters));
+      out.emplace_back(
+          n.id, n.type == "gmailTrigger"
+                    ? parse_schedule({{"interval", 60 * n.parameters.value("pollMinutes", 1)}})
+                    : parse_schedule(n.parameters));
     } catch (const std::invalid_argument& e) {
       throw HttpError{400,
                       "invalid_workflow",
@@ -189,6 +198,7 @@ Api::Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, 
       auth_(auth),
       key_(key),
       oauth_(oauth),
+      poller_([this](std::stop_token st) { poll_loop(st); }),
       scheduler_([this](const std::string& w, const std::string& t) { fire_cron(w, t); }) {}
 
 void Api::load_triggers() {
@@ -226,6 +236,15 @@ void Api::fire_cron(const std::string& workflow_id, const std::string& trigger_i
     s.bind(workflow_id);
     if (!s.step()) return;  // deactivated or deleted while the fire was due
     auto wf = parse_workflow(s.text(0));
+    if (const auto* n = find_node(wf, trigger_id); n && n->type == "gmailTrigger") {
+      {
+        std::lock_guard l{poll_mu_};
+        if (std::ranges::find(polls_, std::pair{workflow_id, trigger_id}) == polls_.end())
+          polls_.emplace_back(workflow_id, trigger_id);
+      }
+      poll_cv_.notify_one();
+      return;
+    }
     Item tick;
     tick.json = {{"timestamp", now_iso()}};
     ExecutionRequest req{
@@ -238,6 +257,77 @@ void Api::fire_cron(const std::string& workflow_id, const std::string& trigger_i
       log::warn("cron {} MISSED: execution queue is full", workflow_id);
   } catch (const std::exception& e) {
     log::warn("cron {} MISSED: {}", workflow_id, e.what());
+  }
+}
+
+void Api::poll_loop(std::stop_token stop) {
+  while (true) {
+    std::pair<std::string, std::string> job;
+    {
+      std::unique_lock l{poll_mu_};
+      if (!poll_cv_.wait(l, stop, [&] { return !polls_.empty(); })) return;
+      job = polls_.front();
+    }
+    poll(job.first, job.second);
+    std::lock_guard l{poll_mu_};
+    polls_.pop_front();
+  }
+}
+
+void Api::poll(const std::string& workflow_id, const std::string& trigger_id) {
+  try {
+    if (!oauth_) return;
+    const auto key = "poll:" + workflow_id + ":" + trigger_id;
+    std::string definition, cursor;
+    {
+      auto r = db_.read();
+      auto s = r->query("SELECT definition_json FROM workflows WHERE id = ? AND active = 1");
+      s.bind(workflow_id);
+      if (!s.step()) return;
+      definition = s.text(0);
+      auto c = r->query("SELECT value FROM settings WHERE key = ?");
+      c.bind(key);
+      if (c.step()) cursor = c.text(0);
+    }
+    auto wf = parse_workflow(definition);
+    const auto* n = find_node(wf, trigger_id);
+    if (!n) return;
+    NodeContext ctx{.node = *n,
+                    .inputs = {},
+                    .parameters = n->parameters,
+                    .execution = {},
+                    .upstream = {},
+                    .log = {},
+                    .emit = {},
+                    .respond = {},
+                    .credential =
+                        [this](const std::string& id, std::string_view rejected) {
+                          return oauth_->credential(id, rejected);
+                        },
+                    .run_workflow = {}};
+    auto [items, next] = gmail_poll(n->parameters, cursor, ctx, poller_.get_stop_token());
+    if (!items.empty()) {
+      ExecutionRequest req{
+          .info = {.id = "", .workflow_id = workflow_id, .mode = "cron", .workflow_name = ""},
+          .start = trigger_id,
+          .trigger_items = std::move(items),
+          .pinned = {},
+          .respond = {}};
+      // ponytail: a full queue drops these messages; the cursor still moves on.
+      if (!queue_.submit(std::move(wf), req))
+        log::warn("poll {} MISSED: execution queue is full", workflow_id);
+    }
+    writer_
+        .submit([&](storage::Connection& w) {
+          w.query(
+               "INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET "
+               "value = excluded.value")
+              .bind(key, next)
+              .run();
+        })
+        .get();
+  } catch (const std::exception& e) {
+    log::warn("poll {} failed: {}", workflow_id, e.what());
   }
 }
 

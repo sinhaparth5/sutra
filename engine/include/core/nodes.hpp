@@ -4,6 +4,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
@@ -98,6 +99,20 @@ Outputs xml_node(NodeContext& ctx);
 // attachments: [{fileName, mimeType, content (base64)}]}. One email per item; outputs
 // {messageId, accepted}.
 Outputs send_email(NodeContext& ctx);
+
+// Google (core/google.cpp; the single-request ones are nodes/*.json). Per item, `google`
+// credential. readRows: `range` (default Sheet1) as objects keyed by the header row (headerRow,
+// default true) plus row_number. updateRow: the first row of `sheet` whose `keyColumn` equals
+// values[keyColumn] gets the other `values` by header name. upload: base64 `data` as `name` into
+// `folderId`.
+Outputs sheets_read_rows(NodeContext& ctx, std::stop_token stop);
+Outputs sheets_update_row(NodeContext& ctx, std::stop_token stop);
+Outputs drive_upload(NodeContext& ctx, std::stop_token stop);
+// gmailTrigger poll: the messages (format full) added since `cursor`, a Gmail history id, that
+// match params.query, and the new cursor. An empty or expired cursor yields none and the current
+// history id. Parameters are used as stored (no expressions).
+std::pair<Items, std::string> gmail_poll(const nlohmann::json& params, const std::string& cursor,
+                                         NodeContext& ctx, std::stop_token stop);
 
 // One already-resolved condition {left, operator, right, type}. A value that cannot be coerced
 // to `type` (missing field, null, "abc" as number) makes every operator false, except

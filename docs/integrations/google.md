@@ -33,6 +33,7 @@ Go to Credentials → New credential, choose type `google`, tick the services, a
 |---|---|
 | Gmail: send | `https://www.googleapis.com/auth/gmail.send` |
 | Gmail: read | `https://www.googleapis.com/auth/gmail.readonly` |
+| Gmail: labels | `https://www.googleapis.com/auth/gmail.modify` |
 | Sheets | `https://www.googleapis.com/auth/spreadsheets` |
 | Drive files | `https://www.googleapis.com/auth/drive.file` |
 | Calendar events | `https://www.googleapis.com/auth/calendar.events` |
@@ -40,6 +41,17 @@ Go to Credentials → New credential, choose type `google`, tick the services, a
 To add a service later, edit the credential, tick it and click **Reconnect**. sutra asks with `include_granted_scopes=true`, so the scopes you granted before are kept.
 
 Tokens refresh automatically, the same way as for `oauth2` credentials. A `google` credential works wherever an `oauth2` one does: the HTTP Request node (auth type *credential*), Send Email, and the password-reset sender (Settings → Email → Google account).
+
+## Nodes
+
+| Service | Nodes |
+|---|---|
+| Gmail | `gmailTrigger` (new mail matching a search), `gmail.getMessage`, `gmail.searchMessages`, `gmail.modifyLabels`; send with `sendEmail` |
+| Sheets | `googleSheets.readRows`, `googleSheets.appendRow`, `googleSheets.updateRow` |
+| Drive | `googleDrive.listFiles`, `googleDrive.download`, `googleDrive.upload` |
+| Calendar | `googleCalendar.listEvents`, `googleCalendar.createEvent` |
+
+Tick the matching service when connecting: `gmailTrigger`, `gmail.getMessage` and `gmail.searchMessages` need **Gmail: read**, `gmail.modifyLabels` needs **Gmail: labels**. A node whose scope was not granted fails with HTTP 403; reconnect with the box ticked. **Drive files** (`drive.file`) only reaches files sutra uploaded or created, so `googleDrive.listFiles` and `googleDrive.download` see just those. Parameters: [integrations.md](../integrations.md) and [workflow-format.md](../workflow-format.md#data-shaping-nodes).
 
 ## Disconnect
 

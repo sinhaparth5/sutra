@@ -4,12 +4,12 @@
 #include "runtime/expr.hpp"
 #include "server/mail.hpp"
 
+#include <lexbor/css/css.h>
+#include <lexbor/html/html.h>
+#include <lexbor/selectors/selectors.h>
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
-#include <lexbor/html/html.h>
-#include <lexbor/css/css.h>
-#include <lexbor/selectors/selectors.h>
 #include <pugixml.hpp>
 
 #include <algorithm>
@@ -805,15 +805,16 @@ json html_op(const json& p) {
       std::string_view what, attr;
       json found = json::array();
     } c{what, attr};
-    lxb_selectors_opt_set(sel.get(), many ? LXB_SELECTORS_OPT_DEFAULT : LXB_SELECTORS_OPT_MATCH_FIRST);
+    lxb_selectors_opt_set(sel.get(),
+                          many ? LXB_SELECTORS_OPT_DEFAULT : LXB_SELECTORS_OPT_MATCH_FIRST);
     lxb_selectors_find(
         sel.get(), lxb_dom_interface_node(doc.get()), list,
         [](lxb_dom_node_t* n, lxb_css_selector_specificity_t, void* v) -> lxb_status_t {
           auto& c = *static_cast<Ctx*>(v);
           if (c.what == "attribute") {
             std::size_t len = 0;
-            const auto* a = lxb_dom_element_get_attribute(lxb_dom_interface_element(n),
-                                                          lx(c.attr), c.attr.size(), &len);
+            const auto* a = lxb_dom_element_get_attribute(lxb_dom_interface_element(n), lx(c.attr),
+                                                          c.attr.size(), &len);
             c.found.push_back(a ? json(std::string(sv(a, len))) : json());
           } else if (c.what == "html") {
             lexbor_str_t s{};
@@ -846,7 +847,8 @@ json from_xml(const pugi::xml_node& n) {
     } else if (c.type() == pugi::node_element) {
       auto v = from_xml(c);
       auto& slot = o[c.name()];
-      if (slot.is_null()) slot = std::move(v);
+      if (slot.is_null())
+        slot = std::move(v);
       else {
         if (!slot.is_array()) slot = json::array({slot});
         slot.push_back(std::move(v));
@@ -864,11 +866,14 @@ void to_xml(pugi::xml_node n, const json& v) {
     return;
   }
   for (const auto& [k, x] : v.items()) {
-    if (k == "#text") n.append_child(pugi::node_pcdata).set_value(to_string(x).value_or("").c_str());
-    else if (k.starts_with('@')) n.append_attribute(k.c_str() + 1) = to_string(x).value_or("").c_str();
+    if (k == "#text")
+      n.append_child(pugi::node_pcdata).set_value(to_string(x).value_or("").c_str());
+    else if (k.starts_with('@'))
+      n.append_attribute(k.c_str() + 1) = to_string(x).value_or("").c_str();
     else if (x.is_array())
       for (const auto& e : x) to_xml(n.append_child(k.c_str()), e);
-    else to_xml(n.append_child(k.c_str()), x);
+    else
+      to_xml(n.append_child(k.c_str()), x);
   }
 }
 
@@ -917,15 +922,24 @@ Outputs xml_node(NodeContext& ctx) { return per_item(ctx, xml_op); }
 
 // One email per item through an smtp or oauth2 (Gmail) credential.
 Outputs send_email(NodeContext& ctx) {
-  if (!ctx.credential) throw std::runtime_error("credentials need the vault: run under sutra serve");
+  if (!ctx.credential)
+    throw std::runtime_error("credentials need the vault: run under sutra serve");
   const auto& in = main_input(ctx);
   expr::Resolver r{ctx};
   Items out;
   for (std::size_t i = 0; i < in.size(); ++i) {
     const json p = r.resolve(ctx.parameters, in[i], i);
-    const auto s = [&](const char* k) { return p.contains(k) ? sutra::to_string(p[k]).value_or("") : ""; };
-    server::Mail m{.from = s("from"), .to = s("to"), .subject = s("subject"), .text = s("text"),
-                   .cc = s("cc"), .bcc = s("bcc"), .reply_to = s("replyTo"), .html = s("html")};
+    const auto s = [&](const char* k) {
+      return p.contains(k) ? sutra::to_string(p[k]).value_or("") : "";
+    };
+    server::Mail m{.from = s("from"),
+                   .to = s("to"),
+                   .subject = s("subject"),
+                   .text = s("text"),
+                   .cc = s("cc"),
+                   .bcc = s("bcc"),
+                   .reply_to = s("replyTo"),
+                   .html = s("html")};
     for (const auto& a : p.value("attachments", json::array()))
       m.attachments.push_back({.file_name = a.value("fileName", "attachment"),
                                .mime_type = a.value("mimeType", ""),

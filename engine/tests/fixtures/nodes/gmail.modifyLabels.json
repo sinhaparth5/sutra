@@ -1,0 +1,41 @@
+{
+  "credential": {
+    "accessToken": "ya29.test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "messageId": "18c1",
+    "removeLabelIds": [
+      "UNREAD"
+    ]
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "18c1",
+      "labelIds": [
+        "INBOX"
+      ]
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/users/me/messages/18c1/modify",
+    "headers": {
+      "authorization": "Bearer ya29.test"
+    },
+    "body": {
+      "removeLabelIds": [
+        "UNREAD"
+      ]
+    }
+  },
+  "items": [
+    {
+      "id": "18c1",
+      "labelIds": [
+        "INBOX"
+      ]
+    }
+  ]
+}

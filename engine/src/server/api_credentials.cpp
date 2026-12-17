@@ -194,7 +194,8 @@ ApiResponse Api::test_credential(const Req& rq) {
   } catch (const std::runtime_error&) {
     throw not_found("credential");
   }
-  if (security::oauth_type(c["type"].get<std::string>()) && oauth_) {  // fetch or refresh a token if one is due
+  if (security::oauth_type(c["type"].get<std::string>()) &&
+      oauth_) {  // fetch or refresh a token if one is due
     try {
       oauth_->credential(rq.seg[1]);
       return reply({{"ok", true}, {"message", "access token valid"}});

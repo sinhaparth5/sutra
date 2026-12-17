@@ -1,0 +1,27 @@
+{
+  "credential": {
+    "accessToken": "ya29.test"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "fileId": "1"
+  },
+  "response": {
+    "status": 200,
+    "body": "hi"
+  },
+  "request": {
+    "method": "GET",
+    "target": "/files/1?alt=media",
+    "headers": {
+      "authorization": "Bearer ya29.test"
+    }
+  },
+  "items": [
+    {
+      "data": "ImhpIg==",
+      "mimeType": "application/json",
+      "size": 4
+    }
+  ]
+}

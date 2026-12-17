@@ -3,6 +3,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <random>
 #include <string>
 
@@ -10,6 +11,7 @@
 
 #include "core/manifest.hpp"
 #include "core/node_types.hpp"
+#include "core/nodes.hpp"
 #include "core/runner.hpp"
 #include "core/validate.hpp"
 #include "core/workflow.hpp"
@@ -288,5 +290,120 @@ TEST_CASE("manifest: every built-in node passes its recorded fixture") {
             {Item{}}, vault({{"type", "slackToken"}, {"data", {{"token", "x"}}}}));
     REQUIRE_FALSE(r);
     CHECK_THAT(r.error().message, ContainsSubstring("slack.postMessage: channel_not_found"));
+  }
+}
+
+TEST_CASE("google: sheets rows, drive upload and the gmail poll", "[google]") {
+  std::map<std::string, json> routes;  // "METHOD target" -> body (missing: 404)
+  test::MockServer srv{[&](const auto& req, auto& res) {
+    const auto k = std::string{req.method_string()} + " " + std::string{req.target()};
+    const auto it = routes.find(k);
+    res.result(it == routes.end() ? 404u : 200u);
+    res.body() = it == routes.end() ? k : it->second.dump();
+  }};
+  const auto cred = vault({{"type", "google"}, {"data", {{"accessToken", "ya29.t"}}}});
+  const auto items = [](const NodeResult& r) {
+    json a = json::array();
+    for (const auto& i : r->at("main")) a.push_back(i.json);
+    return a;
+  };
+  const json sheet = {{"range", "Sheet1!A1:C3"},
+                      {"values", {{"id", "name", "age"}, {"1", "Ada", "36"}, {"2", "Bob"}}}};
+
+  SECTION("readRows keys rows by the header row") {
+    routes["GET /spreadsheets/s1/values/Sheet1"] = sheet;
+    const auto r = run(*builtin_registry().find("googleSheets.readRows"),
+                       {{"credential", "c1"}, {"baseUrl", srv.url()}, {"spreadsheetId", "s1"}},
+                       {Item{}}, cred);
+    REQUIRE(r);
+    CHECK(items(r) == json::parse(R"([{"id":"1","name":"Ada","age":"36","row_number":2},
+                                       {"id":"2","name":"Bob","age":"","row_number":3}])"));
+    CHECK(srv.seen().back()["authorization"] == "Bearer ya29.t");
+  }
+
+  SECTION("updateRow rewrites the row whose key matches") {
+    routes["GET /spreadsheets/s1/values/Sheet1"] = sheet;
+    routes["PUT /spreadsheets/s1/values/Sheet1%21A3?valueInputOption=USER_ENTERED"] =
+        json::object();
+    const auto r = run(*builtin_registry().find("googleSheets.updateRow"),
+                       {{"credential", "c1"},
+                        {"baseUrl", srv.url()},
+                        {"spreadsheetId", "s1"},
+                        {"keyColumn", "id"},
+                        {"values", {{"id", "2"}, {"age", 41}}}},
+                       {Item{}}, cred);
+    REQUIRE(r);
+    CHECK(items(r)[0] == json{{"id", "2"}, {"name", "Bob"}, {"age", 41}, {"row_number", 3}});
+    CHECK(body_of(srv.seen().back()) == json{{"values", {{"2", "Bob", 41}}}});
+
+    const auto miss = run(*builtin_registry().find("googleSheets.updateRow"),
+                          {{"credential", "c1"},
+                           {"baseUrl", srv.url()},
+                           {"spreadsheetId", "s1"},
+                           {"keyColumn", "id"},
+                           {"values", {{"id", "9"}}}},
+                          {Item{}}, cred);
+    REQUIRE_FALSE(miss);
+    CHECK_THAT(miss.error().message, ContainsSubstring("no row where id = 9"));
+  }
+
+  SECTION("upload sends the decoded bytes as multipart/related") {
+    routes
+        ["POST /files?fields=id%2C+name%2C+mimeType%2C+size%2C+webViewLink&uploadType=multipart"] =
+            {{"id", "f9"}, {"name", "a.txt"}};
+    const auto r = run(*builtin_registry().find("googleDrive.upload"),
+                       {{"credential", "c1"},
+                        {"baseUrl", srv.url()},
+                        {"name", "a.txt"},
+                        {"folderId", "dir"},
+                        {"mimeType", "text/plain"},
+                        {"data", "aGVsbG8="}},
+                       {Item{}}, cred);
+    REQUIRE(r);
+    CHECK(items(r)[0]["id"] == "f9");
+    const auto req = srv.seen().back();
+    CHECK(std::string{req["content-type"]}.starts_with("multipart/related; boundary="));
+    CHECK_THAT(req.body(),
+               ContainsSubstring(R"({"mimeType":"text/plain","name":"a.txt","parents":["dir"]})"));
+    CHECK_THAT(req.body(), ContainsSubstring("text/plain\r\n\r\nhello\r\n"));
+  }
+
+  SECTION("gmail poll: first call sets the cursor, later ones return new matching mail") {
+    Node node;
+    NodeContext ctx{.node = node,
+                    .inputs = {},
+                    .parameters = json::object(),
+                    .execution = {},
+                    .upstream = {},
+                    .log = {},
+                    .emit = {},
+                    .respond = {},
+                    .credential = cred,
+                    .run_workflow = {}};
+    const json p = {{"credential", "c1"}, {"baseUrl", srv.url()}, {"query", "from:ada"}};
+    routes["GET /users/me/profile"] = {{"historyId", "100"}};
+    auto [none, cur] = gmail_poll(p, "", ctx, {});
+    CHECK(none.empty());
+    CHECK(cur == "100");
+
+    routes["GET /users/me/history?historyTypes=messageAdded&startHistoryId=100"] = {
+        {"historyId", "105"},
+        {"history",
+         {{{"messagesAdded",
+            {{{"message", {{"id", "m1"}, {"labelIds", {"INBOX"}}}}},
+             {{"message", {{"id", "m2"}, {"labelIds", {"INBOX"}}}}},
+             {{"message", {{"id", "d1"}, {"labelIds", {"DRAFT"}}}}}}}}}}};
+    routes["GET /users/me/messages?maxResults=500&q=from%3Aada"] = {
+        {"messages", {{{"id", "m2"}}, {{"id", "old"}}}}};
+    routes["GET /users/me/messages/m2?format=full"] = {{"id", "m2"}, {"snippet", "hi"}};
+    auto [got, next] = gmail_poll(p, cur, ctx, {});
+    REQUIRE(got.size() == 1);
+    CHECK(got[0].json["snippet"] == "hi");
+    CHECK(next == "105");
+
+    // An expired cursor (404) starts again from the current history id.
+    auto [reset, again] = gmail_poll(p, "1", ctx, {});
+    CHECK(reset.empty());
+    CHECK(again == "100");
   }
 }

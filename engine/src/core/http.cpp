@@ -334,7 +334,8 @@ std::string apply_credential(json& p, NodeContext& ctx, std::string_view rejecte
   const auto type = c["type"].get<std::string>();
   if (type == "bearerToken" || type == "githubToken") {
     auth = {{"type", "bearer"}, {"token", field("token")}};
-  } else if (type == "oauth2" || type == "google") {  // ctx.credential refreshed it if it was about to expire
+  } else if (type == "oauth2" ||
+             type == "google") {  // ctx.credential refreshed it if it was about to expire
     auth = {{"type", "bearer"}, {"token", field("accessToken")}};
     return field("accessToken");
   } else if (type == "httpBasic") {

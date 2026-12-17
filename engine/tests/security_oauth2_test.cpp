@@ -109,8 +109,7 @@ struct Fixture {
     put("c1", "oauth2", "idp", d);
   }
 
-  void put(const std::string& id, const std::string& type, const std::string& name,
-           const json& d) {
+  void put(const std::string& id, const std::string& type, const std::string& name, const json& d) {
     const auto s = sutra::security::seal(key, sutra::security::credential_aad(id, type), d.dump());
     writer
         .submit([&](sutra::storage::Connection& c) {

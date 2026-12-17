@@ -4,17 +4,45 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 
 | Node | Trigger | Inputs | Output ports |
 |---|---|---|---|
+| [`aggregate`](#aggregate) |  | 1 | `main` |
 | [`code`](#code) |  | 1 | `main` |
+| [`crypto`](#crypto) |  | 1 | `main` |
+| [`dateTime`](#datetime) |  | 1 | `main` |
+| [`errorTrigger`](#errortrigger) | yes | 0 | `main` |
 | [`executeCommand`](#executecommand) |  | 1 | `main` |
+| [`executeWorkflow`](#executeworkflow) |  | 1 | `main` |
+| [`executeWorkflowTrigger`](#executeworkflowtrigger) | yes | 0 | `main` |
+| [`filter`](#filter) |  | 1 | `main`, `discarded` |
+| [`gmailTrigger`](#gmailtrigger) | yes | 0 | `main` |
+| [`googleDrive.upload`](#googledrive.upload) |  | 1 | `main` |
+| [`googleSheets.readRows`](#googlesheets.readrows) |  | 1 | `main` |
+| [`googleSheets.updateRow`](#googlesheets.updaterow) |  | 1 | `main` |
+| [`html`](#html) |  | 1 | `main` |
 | [`httpRequest`](#httprequest) |  | 1 | `main` |
 | [`if`](#if) |  | 1 | `true`, `false` |
+| [`limit`](#limit) |  | 1 | `main` |
 | [`manualTrigger`](#manualtrigger) | yes | 0 | `main` |
 | [`merge`](#merge) |  | any number | `main` |
+| [`noOp`](#noop) |  | 1 | `main` |
+| [`removeDuplicates`](#removeduplicates) |  | 1 | `main` |
 | [`respondToWebhook`](#respondtowebhook) |  | 1 | `main` |
 | [`scheduleTrigger`](#scheduletrigger) | yes | 0 | `main` |
+| [`sendEmail`](#sendemail) |  | 1 | `main` |
 | [`setFields`](#setfields) |  | 1 | `main` |
+| [`sort`](#sort) |  | 1 | `main` |
+| [`splitOut`](#splitout) |  | 1 | `main` |
+| [`stopAndError`](#stopanderror) |  | 1 | `main` |
 | [`switch`](#switch) |  | 1 | `fallback`, `case_0` … `case_N` |
+| [`wait`](#wait) |  | 1 | `main` |
 | [`webhookTrigger`](#webhooktrigger) | yes | 0 | `main` |
+| [`xml`](#xml) |  | 1 | `main` |
+
+## aggregate
+
+| Parameter | Type | Required |
+|---|---|---|
+| `fields` | array of object {`as`, `field`, `operation`, `separator`} |  |
+| `groupBy` | array of string |  |
 
 ## code
 
@@ -24,6 +52,35 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | `mode` | `"runOnceForAllItems"` \| `"runOnceForEachItem"` |  |
 
 Behaviour: [workflow-format.md](workflow-format.md#code-parameters).
+
+## crypto
+
+| Parameter | Type | Required |
+|---|---|---|
+| `action` | `"hash"` \| `"hmac"` \| `"base64Encode"` \| `"base64Decode"` \| `"uuid"` \| `"randomBytes"` |  |
+| `algorithm` | `"md5"` \| `"sha1"` \| `"sha256"` \| `"sha512"` |  |
+| `encoding` | `"hex"` \| `"base64"` |  |
+| `length` | integer |  |
+| `outputField` | string |  |
+| `secret` | string |  |
+| `value` | any |  |
+
+## dateTime
+
+| Parameter | Type | Required |
+|---|---|---|
+| `amount` | any |  |
+| `endValue` | any |  |
+| `format` | string |  |
+| `operation` | `"format"` \| `"parse"` \| `"add"` \| `"subtract"` \| `"diff"` |  |
+| `outputField` | string |  |
+| `timezone` | string |  |
+| `unit` | `"milliseconds"` \| `"seconds"` \| `"minutes"` \| `"hours"` \| `"days"` \| `"weeks"` |  |
+| `value` | any |  |
+
+## errorTrigger
+
+No parameters.
 
 ## executeCommand
 
@@ -39,6 +96,72 @@ Behaviour: [workflow-format.md](workflow-format.md#code-parameters).
 | `stdin` | any |  |
 
 Behaviour: [workflow-format.md](workflow-format.md#executecommand-parameters).
+
+## executeWorkflow
+
+| Parameter | Type | Required |
+|---|---|---|
+| `batchSize` | integer |  |
+| `workflowId` | string | yes |
+
+## executeWorkflowTrigger
+
+No parameters.
+
+## filter
+
+| Parameter | Type | Required |
+|---|---|---|
+| `combine` | `"and"` \| `"or"` |  |
+| `conditions` | array of object {`left`, `operator`, `right`, `type`} | yes |
+
+## gmailTrigger
+
+| Parameter | Type | Required |
+|---|---|---|
+| `credential` | string | yes |
+| `pollMinutes` | integer |  |
+| `query` | string |  |
+
+## googleDrive.upload
+
+| Parameter | Type | Required |
+|---|---|---|
+| `baseUrl` | string |  |
+| `credential` | string | yes |
+| `data` | string | yes |
+| `folderId` | string |  |
+| `mimeType` | string |  |
+| `name` | string | yes |
+
+## googleSheets.readRows
+
+| Parameter | Type | Required |
+|---|---|---|
+| `baseUrl` | string |  |
+| `credential` | string | yes |
+| `headerRow` | boolean |  |
+| `range` | string |  |
+| `spreadsheetId` | string | yes |
+
+## googleSheets.updateRow
+
+| Parameter | Type | Required |
+|---|---|---|
+| `baseUrl` | string |  |
+| `credential` | string | yes |
+| `keyColumn` | string | yes |
+| `sheet` | string |  |
+| `spreadsheetId` | string | yes |
+| `values` | object | yes |
+
+## html
+
+| Parameter | Type | Required |
+|---|---|---|
+| `extract` | array of object {`attribute`, `key`, `returnArray`, `returnValue`, `selector`} |  |
+| `outputField` | string |  |
+| `value` | any |  |
 
 ## httpRequest
 
@@ -73,6 +196,13 @@ Behaviour: [workflow-format.md](workflow-format.md#httprequest-parameters).
 
 Behaviour: [workflow-format.md](workflow-format.md#output-ports).
 
+## limit
+
+| Parameter | Type | Required |
+|---|---|---|
+| `keep` | `"first"` \| `"last"` |  |
+| `maxItems` | integer |  |
+
 ## manualTrigger
 
 No parameters.
@@ -87,6 +217,17 @@ No parameters.
 | `mode` | `"append"` \| `"joinByKey"` \| `"waitForAll"` |  |
 
 Behaviour: [workflow-format.md](workflow-format.md#output-ports).
+
+## noOp
+
+No parameters.
+
+## removeDuplicates
+
+| Parameter | Type | Required |
+|---|---|---|
+| `compare` | `"allFields"` \| `"selectedFields"` |  |
+| `fields` | array of string |  |
 
 ## respondToWebhook
 
@@ -111,6 +252,21 @@ Behaviour: [workflow-format.md](workflow-format.md#respondtowebhook-parameters).
 
 Behaviour: [workflow-format.md](workflow-format.md#scheduletrigger-parameters).
 
+## sendEmail
+
+| Parameter | Type | Required |
+|---|---|---|
+| `attachments` | array of object {`content`, `fileName`, `mimeType`} |  |
+| `bcc` | string |  |
+| `cc` | string |  |
+| `credential` | string | yes |
+| `from` | string | yes |
+| `html` | string |  |
+| `replyTo` | string |  |
+| `subject` | string |  |
+| `text` | string |  |
+| `to` | string | yes |
+
 ## setFields
 
 | Parameter | Type | Required |
@@ -119,6 +275,27 @@ Behaviour: [workflow-format.md](workflow-format.md#scheduletrigger-parameters).
 | `keepOnlySet` | boolean |  |
 | `remove` | array of string |  |
 | `rename` | array of object {`from`, `to`} |  |
+
+## sort
+
+| Parameter | Type | Required |
+|---|---|---|
+| `fields` | array of object {`field`, `order`} |  |
+| `type` | `"fields"` \| `"random"` |  |
+
+## splitOut
+
+| Parameter | Type | Required |
+|---|---|---|
+| `destination` | string |  |
+| `field` | string | yes |
+| `keepOtherFields` | boolean |  |
+
+## stopAndError
+
+| Parameter | Type | Required |
+|---|---|---|
+| `message` | string |  |
 
 ## switch
 
@@ -130,6 +307,14 @@ Behaviour: [workflow-format.md](workflow-format.md#scheduletrigger-parameters).
 | `rules` | array of object {`combine`, `conditions`} |  |
 
 Behaviour: [workflow-format.md](workflow-format.md#output-ports).
+
+## wait
+
+| Parameter | Type | Required |
+|---|---|---|
+| `amount` | number |  |
+| `unit` | `"seconds"` \| `"minutes"` \| `"hours"` \| `"days"` |  |
+| `until` | string |  |
 
 ## webhookTrigger
 
@@ -143,3 +328,11 @@ Behaviour: [workflow-format.md](workflow-format.md#output-ports).
 | `responseMode` | `"immediately"` \| `"lastNode"` \| `"responseNode"` |  |
 
 Behaviour: [workflow-format.md](workflow-format.md#webhooktrigger-parameters).
+
+## xml
+
+| Parameter | Type | Required |
+|---|---|---|
+| `mode` | `"toJson"` \| `"toXml"` |  |
+| `outputField` | string |  |
+| `value` | any |  |

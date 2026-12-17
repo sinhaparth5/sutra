@@ -220,11 +220,10 @@ std::string OAuth2::callback(const std::string& state, const std::string& code) 
                             {"code_verifier", p.verifier}});
   if (c["type"] == "google") {  // the account it connected, shown in the UI
     try {
-      const auto u =
-          http_fetch({{"url", google.userinfo},
-                      {"headers",
-                       {{"Authorization", "Bearer " + c["data"].value("accessToken", "")}}},
-                      {"timeoutMs", 30'000}});
+      const auto u = http_fetch(
+          {{"url", google.userinfo},
+           {"headers", {{"Authorization", "Bearer " + c["data"].value("accessToken", "")}}},
+           {"timeoutMs", 30'000}});
       if (u.contains("email") && u["email"].is_string()) c["data"]["email"] = u["email"];
     } catch (const std::exception& e) {
       log::warn("google userinfo: {}", e.what());

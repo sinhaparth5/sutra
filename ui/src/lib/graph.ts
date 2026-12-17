@@ -34,6 +34,11 @@ const meta: Record<string, { label: string; group: Group; params?: Record<string
   webhookTrigger: { label: 'Webhook', group: 'Triggers', params: { method: 'POST', path: 'hook' } },
   executeWorkflowTrigger: { label: 'When called by a workflow', group: 'Triggers' },
   errorTrigger: { label: 'Error trigger', group: 'Triggers' },
+  gmailTrigger: {
+    label: 'Gmail: new email',
+    group: 'Triggers',
+    params: { credential: '', query: 'in:inbox', pollMinutes: 1 },
+  },
   if: { label: 'If', group: 'Flow', params: { combine: 'and', conditions: [] } },
   filter: { label: 'Filter', group: 'Flow', params: { combine: 'and', conditions: [] } },
   wait: { label: 'Wait', group: 'Flow', params: { amount: 5, unit: 'seconds' } },
@@ -66,6 +71,21 @@ const meta: Record<string, { label: string; group: Group; params?: Record<string
     label: 'Send email',
     group: 'Actions',
     params: { credential: '', from: '', to: '', subject: '', text: '' },
+  },
+  'googleSheets.readRows': {
+    label: 'Google Sheets: read rows',
+    group: 'Actions',
+    params: { credential: '', spreadsheetId: '', range: 'Sheet1' },
+  },
+  'googleSheets.updateRow': {
+    label: 'Google Sheets: update row',
+    group: 'Actions',
+    params: { credential: '', spreadsheetId: '', sheet: 'Sheet1', keyColumn: 'id', values: {} },
+  },
+  'googleDrive.upload': {
+    label: 'Google Drive: upload file',
+    group: 'Actions',
+    params: { credential: '', name: '', data: '{{ $json.data }}' },
   },
   executeCommand: { label: 'Execute command', group: 'Actions', params: { command: '' } },
   respondToWebhook: { label: 'Respond to webhook', group: 'Actions' },

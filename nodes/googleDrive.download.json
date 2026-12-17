@@ -1,0 +1,29 @@
+{
+  "$schema": "./schema.json",
+  "type": "googleDrive.download",
+  "displayName": "Google Drive: download file",
+  "description": "Downloads a file's content as base64 (data, mimeType, size). Google Docs, Sheets and Slides cannot be downloaded this way.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"#0066DA\" d=\"M1 17.5L4.5 23l4-7H1.5z\"/><path fill=\"#00AC47\" d=\"M8.5 2L1 15.5l2.6 4.5L11 7z\"/><path fill=\"#EA4335\" d=\"M8.5 16l-3.4 6H19l3.5-6z\"/><path fill=\"#FFBA00\" d=\"M15.5 2h-7L16 15.5h7z\"/></svg>",
+  "category": "Google",
+  "credentialType": "google",
+  "parameters": [
+    {
+      "name": "fileId",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://www.googleapis.com/drive/v3"
+    }
+  ],
+  "request": {
+    "url": "{{ $parameter.baseUrl }}/files/{{ encodeURIComponent($parameter.fileId) }}",
+    "query": {
+      "alt": "media"
+    },
+    "responseFormat": "binary"
+  }
+}
