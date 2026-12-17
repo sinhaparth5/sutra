@@ -44,14 +44,14 @@ struct Daemon {
                            [this](const sutra::Event& e) { telemetry.publish(e); }};
   sutra::ExecutionQueue queue{executor, &writer, {}};
   sutra::server::Auth auth{db, writer};
-  sutra::server::Api api{db, writer, queue, &auth};
-  std::string token;  // with a password: an API token
+  sutra::server::Api api;  // unlocked: no Auth at all, so the API is open
+  std::string token;       // with a password: an API token
   std::stop_source stop;
   sutra::server::ServerOptions opts;
   std::uint16_t port = 0;
   std::jthread server;
 
-  explicit Daemon(bool locked = false) {
+  explicit Daemon(bool locked = false) : api{db, writer, queue, locked ? &auth : nullptr} {
     if (locked) {
       auth.set_password("correct horse");
       token = writer

@@ -236,6 +236,8 @@ CREATE TABLE tokens(
   created_at TEXT
 );
 )sql",
+    // v8: first-run setup page (#70): the admin's email, for login and password reset.
+    "ALTER TABLE users ADD COLUMN email TEXT;",
 };
 }  // namespace
 

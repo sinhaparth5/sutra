@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <charconv>
 #include <cstdio>
 #include <format>
@@ -140,12 +141,46 @@ std::string stored_hash(storage::Database& db) {
   return s.step() ? std::string{s.text(0)} : "";
 }
 
+// XXXX-XXXX from 32 unambiguous characters (no 0/O, 1/I): 40 bits, behind the login rate limit.
+std::string make_setup_code() {
+  static constexpr std::string_view kAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  std::array<unsigned char, 8> b{};
+  if (RAND_bytes(b.data(), b.size()) != 1) throw std::runtime_error("RAND_bytes failed");
+  std::string out;
+  for (std::size_t i = 0; i < b.size(); ++i) {
+    if (i == 4) out += '-';
+    out += kAlphabet[b[i] % kAlphabet.size()];  // 256 % 32 == 0: uniform
+  }
+  return out;
+}
+
+// Upper-cased, without '-' and spaces: "7f3k 92qx" == "7F3K-92QX".
+std::string normalize_code(std::string_view s) {
+  std::string out;
+  for (const char ch : s)
+    if (ch != '-' && ch != ' ')
+      out += static_cast<char>(ch >= 'a' && ch <= 'z' ? ch - 'a' + 'A' : ch);
+  return out;
+}
+
+std::string lower(std::string_view s) {
+  std::string out{s};
+  for (auto& ch : out)
+    if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+  return out;
+}
+
 }  // namespace
 
 Auth::Auth(storage::Database& db, storage::Writer& writer, Options opts)
     : db_(db), writer_(writer), opts_(std::move(opts)) {
   for (const auto& c : opts_.trusted_proxies) (void)in_cidr(ip::address_v4::loopback(), c);
-  enabled_ = !opts_.proxy_header.empty() || has_password();
+  if (!has_password()) setup_code_ = make_setup_code();
+}
+
+std::string Auth::setup_code() {
+  std::lock_guard lock{mu_};
+  return setup_code_;
 }
 
 std::string Auth::hash_password(std::string_view password) {
@@ -175,7 +210,10 @@ void Auth::set_password(std::string_view password) {
   if (password.size() < 8)
     throw std::invalid_argument("the admin password needs at least 8 characters");
   const auto old = stored_hash(db_);
-  enabled_ = true;
+  {
+    std::lock_guard lock{mu_};
+    setup_code_.clear();
+  }
   if (!old.empty() && verify_password(password, old)) return;
   const auto h = hash_password(password);
   writer_
@@ -219,7 +257,6 @@ std::string Auth::cookie(const std::string& value, bool secure,
 }
 
 Auth::Result Auth::check(const Caller& c, bool unsafe) {
-  if (!enabled_) return {};
   if (c.authorization.starts_with("Bearer ")) {  // no CSRF check: browsers never add this header
     auto r = db_.read();
     auto s = r->query("SELECT 1 FROM tokens WHERE hash = ?");
@@ -253,6 +290,8 @@ Auth::Result Auth::check(const Caller& c, bool unsafe) {
       });
       ok.set_cookie = cookie(std::string{sid}, c.origin.starts_with("https://"), ttl);
     }
+  } else if (!setup_code().empty()) {
+    return fail(401, "no account yet: create it at /setup with the code from the server log");
   } else {
     return fail(401, "log in, or send Authorization: Bearer <token>");
   }
@@ -260,37 +299,34 @@ Auth::Result Auth::check(const Caller& c, bool unsafe) {
   return ok;
 }
 
-Auth::Result Auth::login(const Caller& c, std::string_view password) {
-  const auto stored = stored_hash(db_);
-  if (stored.empty()) return fail(404, "no admin password is set");
-  if (!c.origin.empty() && !same_origin(c)) return fail(403, "cross-origin request refused");
-  const auto ip = client_ip(c);
+Auth::Result Auth::throttle(const std::string& ip) {
+  // Counted before the secret is checked, so parallel guesses cannot slip past the limit.
   const auto now = Clock::now();
-  {
-    // Counted before the hash is checked, so parallel guesses cannot slip past the limit.
-    std::lock_guard lock{mu_};
-    // ponytail: in-memory, per process; capped by evicting idle IPs when it grows past 10k.
-    if (fails_.size() > 10000)
-      std::erase_if(fails_,
-                    [&](const auto& kv) { return now - kv.second.last > std::chrono::hours{1}; });
-    auto& f = fails_[ip];
-    if (now - f.last > std::chrono::minutes{15}) f.n = 0;
-    if (f.n >= kFreeFails) {
-      const auto until = f.last + std::chrono::minutes{1} * (1 << std::min(f.n - kFreeFails, 6));
-      if (now < until) {
-        auto r = fail(429, "too many failed logins; try again later");
-        r.retry_after =
-            static_cast<int>(std::chrono::ceil<std::chrono::seconds>(until - now).count());
-        return r;
-      }
+  std::lock_guard lock{mu_};
+  // ponytail: in-memory, per process; capped by evicting idle IPs when it grows past 10k.
+  if (fails_.size() > 10000)
+    std::erase_if(fails_,
+                  [&](const auto& kv) { return now - kv.second.last > std::chrono::hours{1}; });
+  auto& f = fails_[ip];
+  if (now - f.last > std::chrono::minutes{15}) f.n = 0;
+  if (f.n >= kFreeFails) {
+    const auto until = f.last + std::chrono::minutes{1} * (1 << std::min(f.n - kFreeFails, 6));
+    if (now < until) {
+      auto r = fail(429, "too many failed attempts; try again later");
+      r.retry_after =
+          static_cast<int>(std::chrono::ceil<std::chrono::seconds>(until - now).count());
+      return r;
     }
-    ++f.n;
-    f.last = now;
   }
-  if (!verify_password(password, stored)) return fail(401, "wrong password");
+  ++f.n;
+  f.last = now;
+  return {};
+}
+
+Auth::Result Auth::new_session(const Caller& c) {
   {
     std::lock_guard lock{mu_};
-    fails_.erase(ip);
+    fails_.erase(client_ip(c));
   }
   const auto sid = random_hex(32);
   const auto ttl = std::chrono::duration_cast<std::chrono::seconds>(opts_.session_ttl);
@@ -308,6 +344,72 @@ Auth::Result Auth::login(const Caller& c, std::string_view password) {
   Result r;
   r.set_cookie = cookie(sid, c.origin.starts_with("https://"), ttl);
   return r;
+}
+
+Auth::Result Auth::login(const Caller& c, std::string_view username, std::string_view password) {
+  std::string name, email, stored;
+  {
+    auto r = db_.read();
+    auto s = r->query("SELECT name, coalesce(email, ''), password_hash FROM users WHERE id = 1");
+    if (!s.step()) return fail(404, "no account yet: finish setup first");
+    name = s.text(0);
+    email = s.text(1);
+    stored = s.text(2);
+  }
+  if (!c.origin.empty() && !same_origin(c)) return fail(403, "cross-origin request refused");
+  if (auto r = throttle(client_ip(c)); r.status) return r;
+  // The hash is checked even for an unknown name, so the reply time does not tell names apart.
+  const bool ok = verify_password(password, stored);
+  const auto who = lower(username);
+  if (!ok || (!who.empty() && who != lower(name) && (email.empty() || who != lower(email))))
+    return fail(401, "wrong username or password");
+  return new_session(c);
+}
+
+Auth::Result Auth::setup(const Caller& c, std::string_view name, std::string_view email,
+                         std::string_view password, std::string_view code) {
+  if (!c.origin.empty() && !same_origin(c)) return fail(403, "cross-origin request refused");
+  if (auto r = throttle(client_ip(c)); r.status) return r;
+  {
+    std::lock_guard lock{mu_};
+    if (setup_code_.empty()) return fail(409, "the account already exists; log in instead");
+    const auto want = normalize_code(setup_code_), got = normalize_code(code);
+    if (got.size() != want.size() || CRYPTO_memcmp(got.data(), want.data(), want.size()) != 0)
+      return fail(403, "wrong setup code; it is printed in the server log");
+  }
+  if (name.empty() || name.size() > 64 || !std::ranges::all_of(name, [](char ch) {
+        return std::isalnum(static_cast<unsigned char>(ch)) || ch == '.' || ch == '_' || ch == '-';
+      }))
+    throw std::invalid_argument("username: 1-64 letters, digits, '.', '_' or '-'");
+  const auto at = email.find('@');
+  if (email.size() > 254 || at == email.npos || at == 0 || email.find('.', at) == email.npos ||
+      email.find_first_of(" \t\r\n") != email.npos)
+    throw std::invalid_argument("email: not a valid address");
+  if (password.size() < 8) throw std::invalid_argument("password: at least 8 characters");
+  const auto h = hash_password(password);
+  {
+    std::lock_guard lock{mu_};
+    if (setup_code_.empty()) return fail(409, "the account already exists; log in instead");
+    setup_code_.clear();  // under the lock: two racing setups cannot both pass
+  }
+  writer_
+      .submit([&](storage::Connection& w) {
+        w.query(std::format("INSERT INTO users(id, name, email, password_hash, created_at) VALUES "
+                            "(1, ?, ?, ?, {})",
+                            kNow))
+            .bind(name, email, h)
+            .run();
+      })
+      .get();
+  log::info("admin account '{}' created", name);
+  return new_session(c);
+}
+
+std::pair<std::string, std::string> Auth::me() {
+  auto r = db_.read();
+  auto s = r->query("SELECT name, coalesce(email, '') FROM users WHERE id = 1");
+  if (!s.step()) return {};
+  return {std::string{s.text(0)}, std::string{s.text(1)}};
 }
 
 Auth::Result Auth::logout(const Caller& c) {

@@ -20,7 +20,7 @@ chmod +x sutra
 ./sutra serve        # editor at http://127.0.0.1:8080, data in ./sutra-data
 ```
 
-On first start, `serve` asks for an admin password. Press Enter to skip it on your own machine; without one, the API is open but only on `127.0.0.1`. If you set one, create a token with `./sutra token create` and add `-H "Authorization: Bearer $token"` to the `curl` calls below.
+On first start, `serve` logs a one-time setup code. Open http://127.0.0.1:8080/setup, enter it, and create your admin account (username, email, password). Until then the API answers nothing else. For the `curl` calls below, create a token with `./sutra token create` and add `-H "Authorization: Bearer $token"`.
 
 Then, in a second terminal, add a cron workflow, activate it and look at its runs. This step needs `jq`:
 
@@ -46,7 +46,7 @@ The workflow fires every 10 seconds. You can also watch it in the editor under *
 docker run -p 8080:8080 -v sutra:/data -e SUTRA_ADMIN_PASSWORD=change-me-please ghcr.io/sinhaparth5/sutra
 ```
 
-The image listens on `0.0.0.0`, so it needs an admin password and won't start without one. The `executeCommand` node is off in the image; see [security](docs/security.md).
+`SUTRA_ADMIN_PASSWORD` creates the account as `admin` without the setup page; leave it out to use `/setup` with the code from `docker logs`. The `executeCommand` node is off in the image; see [security](docs/security.md).
 
 **Kubernetes:**
 
@@ -75,7 +75,7 @@ Keep the StatefulSet at `replicas: 1`. All state is one SQLite database with a s
 
 | Variable | Default | Effect |
 |---|---|---|
-| `SUTRA_ADMIN_PASSWORD` | unset | Sets or changes the admin password for the editor login. On a TTY with no password stored, `serve` asks instead. Without one, `serve` only binds loopback. |
+| `SUTRA_ADMIN_PASSWORD` | unset | Creates the admin account (as `admin`) or resets its password. Without it, the first start logs a setup code for the `/setup` page. |
 | `SUTRA_ENCRYPTION_KEY` | `<data>/encryption.key` | Master key for the credential vault. Back it up. |
 | `SUTRA_DISABLE_EXECUTE_COMMAND` | unset (`1` in Docker) | Turn off the `executeCommand` node. |
 | `SUTRA_EXPR_ENV_ALLOWLIST` | empty | Variables that expressions can read through `$env`. |

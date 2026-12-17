@@ -1,8 +1,9 @@
-// #69 acceptance: single-user auth through Api::handle.
+// #69 and #70 acceptance: single-user auth and first-run setup through Api::handle.
 // Callers below name only the fields that matter.
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #include <catch2/catch_test_macros.hpp>
 
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -72,15 +73,16 @@ TEST_CASE("auth: password hashes verify and differ per salt", "[auth]") {
   CHECK_FALSE(Auth::verify_password("hunter22", "garbage"));
 }
 
-TEST_CASE("auth: off until a password is set; then every route needs a session or token",
-          "[auth]") {
+TEST_CASE("auth: every route needs a session or token, even before the account exists", "[auth]") {
   Fixture f;
-  CHECK(f.api.handle("GET", "/api/v1/workflows", "").status == 200);
+  CHECK(f.api.handle("GET", "/api/v1/workflows", "").status == 401);  // setup mode is locked
+  CHECK(json::parse(f.api.handle("GET", "/api/v1/auth/status", "").body)["setupRequired"] == true);
   CHECK_THROWS_AS(f.auth.set_password("short"), std::invalid_argument);
   f.auth.set_password(kPassword);
+  CHECK(json::parse(f.api.handle("GET", "/api/v1/auth/status", "").body)["setupRequired"] == false);
 
   for (const auto& route : sutra::server::Api::route_list()) {
-    if (route.starts_with("POST /auth/")) continue;
+    if (route.starts_with("POST /auth/") || route == "GET /auth/status") continue;
     const auto sp = route.find(' ');
     const auto method = route.substr(0, sp);
     CHECK(f.api.handle(method, "/api/v1" + route.substr(sp + 1), "{}").status == 401);
@@ -165,7 +167,6 @@ TEST_CASE("auth: a trusted proxy's header logs in; untrusted peers cannot forge 
   CHECK_THROWS_AS(Fixture({.proxy_header = "X-User", .trusted_proxies = {"10.0.0.0/33"}}),
                   std::invalid_argument);
   Fixture f{{.proxy_header = "X-User", .trusted_proxies = {"10.1.0.0/16", "::1"}}};
-  CHECK(f.auth.enabled());  // no password needed
   CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.peer = "10.1.2.3", .proxy_user = "ann"})
             .status == 200);
   CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.peer = "::1", .proxy_user = "ann"}).status ==
@@ -179,4 +180,65 @@ TEST_CASE("auth: a trusted proxy's header logs in; untrusted peers cannot forge 
               "POST", "/api/v1/workflows", "{}",
               {.origin = "https://evil.test", .host = "s", .peer = "10.1.2.3", .proxy_user = "ann"})
           .status == 403);
+}
+
+TEST_CASE("auth: first-run setup needs the logged code, creates the account once, logs in",
+          "[auth]") {
+  Fixture f;
+  const auto code = f.auth.setup_code();
+  REQUIRE(code.size() == 9);  // XXXX-XXXX
+  const auto setup = [&](json body, std::string peer = "10.0.0.1") {
+    return f.api.handle(
+        "POST", "/api/v1/auth/setup", body.dump(),
+        {.origin = "http://sutra.test", .host = "sutra.test", .peer = std::move(peer)});
+  };
+  const json ok{{"username", "parth"}, {"email", "p@example.com"}, {"password", kPassword}};
+  auto wrong = ok;
+  wrong["code"] = "AAAA-AAAA";
+  CHECK(setup(wrong).status == 403);
+  auto bad = ok;
+  bad["code"] = code;
+  bad["email"] = "not-an-email";
+  CHECK(setup(bad, "10.0.0.9").status == 400);
+  bad["email"] = "p@example.com";
+  bad["username"] = "has space";
+  CHECK(setup(bad, "10.0.0.9").status == 400);
+  CHECK(f.api.handle("GET", "/api/v1/workflows", "").status == 401);  // still nothing created
+
+  auto good = ok;
+  // Lower case and spaces are accepted: people retype the code by hand.
+  std::string typed;
+  for (const char ch : code) typed += ch == '-' ? ' ' : static_cast<char>(std::tolower(ch));
+  good["code"] = typed;
+  const auto in = setup(good, "10.0.0.2");
+  REQUIRE(in.status == 204);
+  const auto c = cookie_of(in);
+  const auto me = f.api.handle("GET", "/api/v1/auth/me", "", {.cookie = c});
+  REQUIRE(me.status == 200);
+  CHECK(json::parse(me.body) == json{{"name", "parth"}, {"email", "p@example.com"}});
+  CHECK(f.auth.setup_code().empty());
+  CHECK(setup(good, "10.0.0.3").status == 409);  // once only
+
+  const auto login = [&](std::string_view user, std::string peer) {
+    return f.api
+        .handle("POST", "/api/v1/auth/login",
+                json{{"username", user}, {"password", kPassword}}.dump(),
+                {.origin = "http://sutra.test", .host = "sutra.test", .peer = std::move(peer)})
+        .status;
+  };
+  CHECK(login("parth", "10.0.1.1") == 204);
+  CHECK(login("P@Example.com", "10.0.1.2") == 204);  // email, any case
+  CHECK(login("someone", "10.0.1.3") == 401);
+}
+
+TEST_CASE("auth: guessing the setup code hits the same rate limit as login", "[auth]") {
+  Fixture f;
+  const json body{
+      {"username", "a"}, {"email", "a@b.c"}, {"password", kPassword}, {"code", "AAAA-AAAA"}};
+  const auto post = [&] {
+    return f.api.handle("POST", "/api/v1/auth/setup", body.dump(),
+                        {.origin = "http://s", .host = "s", .peer = "10.0.0.1"});
+  };
+  for (int i = 0; i < 5; ++i) CHECK(post().status == 403);
+  CHECK(post().status == 429);
 }

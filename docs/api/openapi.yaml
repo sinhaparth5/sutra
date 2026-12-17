@@ -18,6 +18,46 @@ security:
   - {}
 
 paths:
+  /auth/status:
+    get:
+      summary: Whether the admin account still has to be created (the /setup page)
+      operationId: authStatus
+      security: []
+      responses:
+        "200":
+          description: setupRequired is true until POST /auth/setup succeeds
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [setupRequired]
+                properties:
+                  setupRequired: { type: boolean }
+
+  /auth/setup:
+    post:
+      summary: Create the admin account with the setup code from the server log, and log in
+      operationId: setup
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, email, password, code]
+              properties:
+                username: { type: string, pattern: "^[A-Za-z0-9._-]{1,64}$" }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                code: { type: string, description: "XXXX-XXXX; case, spaces and '-' ignored" }
+      responses:
+        "204": { description: Account created and logged in (Set-Cookie sutra_session) }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/AuthError" }
+        "409": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/AuthError" }
+
   /auth/login:
     post:
       summary: Exchange the admin password for a session cookie (rate limited per IP)
@@ -31,13 +71,32 @@ paths:
               type: object
               required: [password]
               properties:
+                username: { type: string, description: "The account's name or email; may be omitted" }
                 password: { type: string }
       responses:
         "204":
-          description: Logged in (Set-Cookie sutra_session; HttpOnly; SameSite=Strict), or auth is off
+          description: Logged in (Set-Cookie sutra_session; HttpOnly; SameSite=Strict)
         "401": { $ref: "#/components/responses/AuthError" }
         "403": { $ref: "#/components/responses/AuthError" }
+        "404": { $ref: "#/components/responses/AuthError" }
         "429": { $ref: "#/components/responses/AuthError" }
+
+  /auth/me:
+    get:
+      summary: The logged-in account
+      operationId: me
+      responses:
+        "200":
+          description: Name and email
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name, email]
+                properties:
+                  name: { type: string }
+                  email: { type: string }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /auth/logout:
     post:
@@ -649,7 +708,7 @@ components:
 
   responses:
     AuthError:
-      description: "`unauthorized` (wrong password), `forbidden` (cross-origin) or `rate_limited` (see Retry-After)"
+      description: "`unauthorized` (no or wrong credentials; also before setup), `forbidden` (cross-origin or wrong setup code), `not_found` (no account yet), `conflict` (already set up) or `rate_limited` (see Retry-After)"
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     BadRequest:
       description: "`invalid_json`, `bad_request` or `invalid_workflow` (details: diagnostics or `{path}`)"
@@ -675,7 +734,7 @@ components:
           properties:
             code:
               type: string
-              enum: [invalid_json, bad_request, invalid_workflow, unauthorized, forbidden, rate_limited, not_found,
+              enum: [invalid_json, bad_request, invalid, conflict, invalid_workflow, unauthorized, forbidden, rate_limited, not_found,
                      version_conflict, running, not_running, payload_too_large, busy, queue_full, internal]
             message: { type: string }
             details: {}

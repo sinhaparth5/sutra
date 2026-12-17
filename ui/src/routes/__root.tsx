@@ -33,7 +33,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootLayout() {
   const [searchOpen, setSearchOpen] = useState(false)
-  const bare = useRouterState({ select: (s) => s.location.pathname === '/login' })
+  const bare = useRouterState({ select: (s) => ['/login', '/setup'].includes(s.location.pathname) })
   if (bare)
     return (
       <>

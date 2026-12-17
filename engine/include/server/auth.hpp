@@ -27,9 +27,12 @@ struct Caller {
   std::string_view proxy_user;     // the --trust-proxy-auth header's value
 };
 
-// Single-user auth (#69): one admin password (argon2id), cookie sessions with sliding expiry, API
-// tokens for scripts, and an optional trusted reverse-proxy header. Only hashes are stored:
-// argon2id for the password, SHA-256 for session ids and tokens (both 256-bit random).
+// Single-user auth (#69, #70): one admin account (argon2id password), cookie sessions with sliding
+// expiry, API tokens for scripts, and an optional trusted reverse-proxy header. Only hashes are
+// stored: argon2id for the password, SHA-256 for session ids and tokens (both 256-bit random).
+// Until the account exists the API is in setup mode: only /auth/status and /auth/setup answer, and
+// setup needs the one-time code printed in the server log, so whoever reaches the port first
+// cannot claim the instance.
 class Auth {
  public:
   struct Options {
@@ -49,19 +52,26 @@ class Auth {
   Auth(storage::Database& db, storage::Writer& writer, Options opts);
   Auth(storage::Database& db, storage::Writer& writer);
 
-  // Boot: creates or replaces the admin password (a change logs out every session). Throws
-  // std::invalid_argument under 8 characters.
+  // SUTRA_ADMIN_PASSWORD: creates the account as "admin" or replaces its password (a change logs
+  // out every session). Throws std::invalid_argument under 8 characters.
   void set_password(std::string_view password);
   bool has_password();
-  // Auth applies once a password exists or a proxy header is configured.
-  bool enabled() const { return enabled_; }
+  // No account yet: the code /auth/setup wants (XXXX-XXXX), else empty.
+  std::string setup_code();
   const std::string& proxy_header() const { return opts_.proxy_header; }
 
   // A request to /api/v1 (or the /ws upgrade). unsafe: a state-changing method or a WebSocket,
   // which then must come from the page's own Origin unless it carries a bearer token.
   Result check(const Caller& c, bool unsafe);
-  // POST /auth/login {"password"}. Rate limited per client IP before the hash is checked.
-  Result login(const Caller& c, std::string_view password);
+  // POST /auth/login {"username", "password"}; username matches the name or the email and may be
+  // empty (one account). Rate limited per client IP before the hash is checked.
+  Result login(const Caller& c, std::string_view username, std::string_view password);
+  // POST /auth/setup: creates the account and logs in. 409 once it exists; 403 on a wrong code
+  // (rate limited like login); throws std::invalid_argument on a bad name, email or password.
+  Result setup(const Caller& c, std::string_view name, std::string_view email,
+               std::string_view password, std::string_view code);
+  // GET /auth/me: {name, email} of the account; empty name in setup mode.
+  std::pair<std::string, std::string> me();
   // POST /auth/logout: deletes the cookie's session; the Set-Cookie clears it.
   Result logout(const Caller& c);
 
@@ -80,11 +90,12 @@ class Auth {
   bool trusted(const std::string& peer) const;
   bool same_origin(const Caller& c) const;
   std::string cookie(const std::string& value, bool secure, std::chrono::seconds max_age) const;
+  Result throttle(const std::string& ip);  // counts one attempt; a 429 Result when over the limit
+  Result new_session(const Caller& c);     // inserts a session; the Result carries its cookie
 
   storage::Database& db_;
   storage::Writer& writer_;
   Options opts_;
-  bool enabled_ = false;
 
   struct Fails {
     int n = 0;
@@ -92,6 +103,7 @@ class Auth {
   };
   std::mutex mu_;
   std::unordered_map<std::string, Fails> fails_;  // by client IP
+  std::string setup_code_;                        // until the account exists
 };
 
 }  // namespace sutra::server

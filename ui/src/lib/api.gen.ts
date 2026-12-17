@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+  '/auth/status': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Whether the admin account still has to be created (the /setup page) */
+    get: operations['authStatus']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/auth/setup': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Create the admin account with the setup code from the server log, and log in */
+    post: operations['setup']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/auth/login': {
     parameters: {
       query?: never
@@ -15,6 +49,23 @@ export interface paths {
     put?: never
     /** Exchange the admin password for a session cookie (rate limited per IP) */
     post: operations['login']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/auth/me': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** The logged-in account */
+    get: operations['me']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -484,6 +535,8 @@ export interface components {
         code:
           | 'invalid_json'
           | 'bad_request'
+          | 'invalid'
+          | 'conflict'
           | 'invalid_workflow'
           | 'unauthorized'
           | 'forbidden'
@@ -692,7 +745,7 @@ export interface components {
     }
   }
   responses: {
-    /** @description `unauthorized` (wrong password), `forbidden` (cross-origin) or `rate_limited` (see Retry-After) */
+    /** @description `unauthorized` (no or wrong credentials; also before setup), `forbidden` (cross-origin or wrong setup code), `not_found` (no account yet), `conflict` (already set up) or `rate_limited` (see Retry-After) */
     AuthError: {
       headers: {
         [name: string]: unknown
@@ -756,6 +809,61 @@ export interface components {
 }
 export type $defs = Record<string, never>
 export interface operations {
+  authStatus: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description setupRequired is true until POST /auth/setup succeeds */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            setupRequired: boolean
+          }
+        }
+      }
+    }
+  }
+  setup: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          username: string
+          /** Format: email */
+          email: string
+          password: string
+          /** @description XXXX-XXXX; case, spaces and '-' ignored */
+          code: string
+        }
+      }
+    }
+    responses: {
+      /** @description Account created and logged in (Set-Cookie sutra_session) */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      400: components['responses']['BadRequest']
+      403: components['responses']['AuthError']
+      409: components['responses']['AuthError']
+      429: components['responses']['AuthError']
+    }
+  }
   login: {
     parameters: {
       query?: never
@@ -766,12 +874,14 @@ export interface operations {
     requestBody: {
       content: {
         'application/json': {
+          /** @description The account's name or email; may be omitted */
+          username?: string
           password: string
         }
       }
     }
     responses: {
-      /** @description Logged in (Set-Cookie sutra_session; HttpOnly; SameSite=Strict), or auth is off */
+      /** @description Logged in (Set-Cookie sutra_session; HttpOnly; SameSite=Strict) */
       204: {
         headers: {
           [name: string]: unknown
@@ -780,7 +890,32 @@ export interface operations {
       }
       401: components['responses']['AuthError']
       403: components['responses']['AuthError']
+      404: components['responses']['AuthError']
       429: components['responses']['AuthError']
+    }
+  }
+  me: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Name and email */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            name: string
+            email: string
+          }
+        }
+      }
+      401: components['responses']['AuthError']
     }
   }
   logout: {

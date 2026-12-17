@@ -1,5 +1,3 @@
-#include <termios.h>
-#include <unistd.h>
 
 #include <csignal>
 #include <ctime>
@@ -14,7 +12,6 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <iterator>
 #include <mutex>
 #include <optional>
@@ -24,7 +21,6 @@
 #include <string_view>
 #include <thread>
 
-#include <boost/asio/ip/address.hpp>
 #include <nlohmann/json.hpp>
 
 #include "core/executor.hpp"
@@ -80,8 +76,8 @@ void usage(std::FILE* out) {
       "  --log-level <l>   debug | info (default) | warn | error\n"
       "  --trust-proxy-auth <header>  skip the login when a trusted proxy sets this header\n"
       "  --trusted-proxy <cidr>       proxy address(es) to trust (repeatable)\n"
-      "  env SUTRA_ADMIN_PASSWORD: sets (or changes) the admin password; on a TTY with\n"
-      "      none stored, serve asks. Without one, serve only binds a loopback address.\n"
+      "  env SUTRA_ADMIN_PASSWORD: creates the admin account, or resets its password.\n"
+      "      Without it, the first start logs a setup code for the /setup page.\n"
       "  env SUTRA_ENCRYPTION_KEY: master key (sutra keygen), else <data>/encryption.key\n"
       "      (created 0600 on first start). Back it up: credentials need it.\n"
       "  env SUTRA_EXECUTIONS_MAX_AGE_DAYS (14), SUTRA_EXECUTIONS_MAX_COUNT (10000):\n"
@@ -110,38 +106,13 @@ void usage(std::FILE* out) {
       "\n  --version       print version\n  --help          show this help\n");
 }
 
-// Echo off while reading a line from the terminal.
-std::string ask_password(const char* prompt) {
-  std::fprintf(stderr, "%s", prompt);
-  termios old{};
-  tcgetattr(STDIN_FILENO, &old);
-  termios quiet = old;
-  quiet.c_lflag &= ~static_cast<tcflag_t>(ECHO);
-  tcsetattr(STDIN_FILENO, TCSAFLUSH, &quiet);
-  std::string line;
-  std::getline(std::cin, line);
-  tcsetattr(STDIN_FILENO, TCSAFLUSH, &old);
-  std::fprintf(stderr, "\n");
-  return line;
-}
-
-// First run: SUTRA_ADMIN_PASSWORD, else ask on a TTY (empty = none). A set env var also replaces a
-// stored password, which is how to reset a forgotten one.
-void bootstrap_auth(sutra::server::Auth& auth, const std::string& host) {
-  std::string pw = std::getenv("SUTRA_ADMIN_PASSWORD") ? std::getenv("SUTRA_ADMIN_PASSWORD") : "";
-  if (pw.empty() && !auth.has_password() && isatty(STDIN_FILENO)) {
-    pw = ask_password("Choose an admin password (empty for none, loopback only): ");
-    if (!pw.empty() && ask_password("Repeat it: ") != pw)
-      throw std::runtime_error("the passwords do not match");
-  }
-  if (!pw.empty()) auth.set_password(pw);
-  if (auth.enabled()) return;
-  boost::system::error_code ec;
-  if (!boost::asio::ip::make_address(host, ec).is_loopback() || ec)
-    throw std::runtime_error("refusing to listen on " + host +
-                             " without an admin password: set SUTRA_ADMIN_PASSWORD (or use "
-                             "--trust-proxy-auth behind an auth proxy)");
-  sutra::log::warn("no admin password: the API is open to anyone who can reach {}", host);
+// SUTRA_ADMIN_PASSWORD creates the account (as "admin") or resets a forgotten password. With no
+// account, the browser's /setup page creates it, with the one-time code logged here.
+void bootstrap_auth(sutra::server::Auth& auth, const std::string& host, std::uint16_t port) {
+  if (const char* pw = std::getenv("SUTRA_ADMIN_PASSWORD"); pw && *pw) auth.set_password(pw);
+  if (const auto code = auth.setup_code(); !code.empty())
+    sutra::log::warn("no admin account yet: open http://{}:{}/setup and enter setup code {}",
+                     host == "0.0.0.0" || host == "::" ? "localhost" : host, port, code);
 }
 
 int token(std::span<char*> args) {
@@ -250,7 +221,7 @@ int serve(std::span<char*> args) {
     if (!auth_opts.proxy_header.empty() && auth_opts.trusted_proxies.empty())
       throw std::runtime_error("--trust-proxy-auth needs at least one --trusted-proxy");
     sutra::server::Auth auth{db, writer, auth_opts};
-    bootstrap_auth(auth, opts.host);
+    bootstrap_auth(auth, opts.host, opts.port);
     std::optional<sutra::server::Api> api;
     api.emplace(db, writer, queue, &auth, key.get(), &oauth);
     if (const auto n = api->recover())

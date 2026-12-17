@@ -6,7 +6,7 @@ sutra is a single-user, self-hosted engine. Anyone who can edit a workflow can m
 
 | Surface | Default | Protection |
 |---|---|---|
-| `/api/v1/*`, `/api/v1/ws` | login, once an admin password is set | A session cookie from the login page, or `Authorization: Bearer <token>` from `sutra token create`. See [Login](#login). |
+| `/api/v1/*`, `/api/v1/ws` | login (before setup: nothing but `/auth/status` and `/auth/setup`) | A session cookie from the login page, or `Authorization: Bearer <token>` from `sutra token create`. See [Login](#login). |
 | `/webhook/*`, `/webhook-test/*` | open | Public by design. Per trigger: `headerAuth` (shared header) or `hmac` (HMAC-SHA256 of the body); see [workflow-format.md](workflow-format.md#webhooktrigger-parameters). |
 | `/healthz`, `/readyz`, `/metrics` | open | No secrets; block `/metrics` at the proxy if you mind. |
 | Editor UI (`/`, `/login`) | open | Static files; the data it shows comes from the API above. |
@@ -14,8 +14,8 @@ sutra is a single-user, self-hosted engine. Anyone who can edit a workflow can m
 
 ## Login
 
-- **Admin password.** `SUTRA_ADMIN_PASSWORD` sets it at start; on a TTY with none stored, `serve` asks. Setting a different value later replaces the stored password and logs out every session, which is also how to reset a forgotten one. Only an argon2id hash is stored (19 MiB, 2 passes).
-- **Loopback only without it.** With no password, `serve` binds `127.0.0.1` with the API open and warns. Asked to bind anything else (`--host 0.0.0.0`, the Docker image), it exits with an error.
+- **First-run setup.** With no account, `serve` logs a one-time code (`XXXX-XXXX`, 40 bits) and the API refuses everything except `/auth/status` and `/auth/setup`. The `/setup` page creates the account (username, email, password) only with that code, so whoever reaches the port first cannot claim the instance; wrong codes count toward the same per-IP rate limit as logins. A restart before setup prints a new code.
+- **Admin password.** At least 8 characters; only an argon2id hash is stored (19 MiB, 2 passes). Log in with the username or the email. `SUTRA_ADMIN_PASSWORD` creates the account as `admin` without the setup page (Docker, Kubernetes), and setting a different value later replaces the password and logs out every session, which is also how to reset a forgotten one.
 - **Sessions.** `POST /api/v1/auth/login` sets `sutra_session`, an `HttpOnly; SameSite=Strict` cookie, plus `Secure` when the page is served over https. Sessions last 7 days from last use. Logging out, or changing the password, ends them at once. Only a SHA-256 of the session id is stored.
 - **API tokens.** `sutra token create --name ci` prints a token once; send it as `Authorization: Bearer <token>`. `sutra token list` and `sutra token revoke <id>` work on the data directory directly, so a revoke takes effect on the server's next request. Only a SHA-256 of each token is stored.
 - **CSRF.** A POST, PUT, PATCH or DELETE authenticated by cookie, and every WebSocket upgrade authenticated by cookie, must carry an `Origin` that matches `Host`. If your proxy rewrites `Host`, keep the original (nginx: `proxy_set_header Host $host`).

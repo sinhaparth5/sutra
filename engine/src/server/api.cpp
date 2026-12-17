@@ -247,31 +247,50 @@ ApiResponse Api::handle(std::string_view method, std::string_view target, std::s
   const auto path = target.substr(0, q);
   const auto query = q == target.npos ? std::string_view{} : target.substr(q + 1);
   const auto denied = [](const Auth::Result& a) {
-    static constexpr std::string_view codes[] = {"unauthorized", "forbidden", "rate_limited"};
-    auto r = reply({{"error",
-                     {{"code", codes[a.status == 401   ? 0
-                                     : a.status == 403 ? 1
-                                                       : 2]},
-                      {"message", a.message},
-                      {"details", nullptr}}}},
+    const auto code = a.status == 401   ? "unauthorized"
+                      : a.status == 403 ? "forbidden"
+                      : a.status == 404 ? "not_found"
+                      : a.status == 409 ? "conflict"
+                                        : "rate_limited";
+    auto r = reply({{"error", {{"code", code}, {"message", a.message}, {"details", nullptr}}}},
                    a.status);
     r.retry_after = a.retry_after;
     return r;
   };
   try {
-    if (method == "POST" && (path == "/api/v1/auth/login" || path == "/api/v1/auth/logout")) {
-      if (!auth_ || !auth_->enabled()) return {204, "", "", 0};
-      const auto a = path.ends_with("/login")
-                         ? auth_->login(caller, parse_body(body).value("password", ""))
-                         : auth_->logout(caller);
+    // Public: what the login and setup pages need before there is a session.
+    if (method == "GET" && path == "/api/v1/auth/status")
+      return reply({{"setupRequired", auth_ && !auth_->setup_code().empty()}});
+    if (method == "POST" && path.starts_with("/api/v1/auth/") &&
+        (path.ends_with("/login") || path.ends_with("/logout") || path.ends_with("/setup"))) {
+      if (!auth_) return no_content();
+      const auto b = path.ends_with("/logout") ? json::object() : parse_body(body);
+      const auto str = [&](const char* k) { return b.value(k, std::string{}); };
+      Auth::Result a;
+      try {
+        a = path.ends_with("/login") ? auth_->login(caller, str("username"), str("password"))
+            : path.ends_with("/logout")
+                ? auth_->logout(caller)
+                : auth_->setup(caller, str("username"), str("email"), str("password"), str("code"));
+      } catch (const std::invalid_argument& e) {
+        throw HttpError{400, "invalid", e.what()};
+      }
       if (a.status) return denied(a);
-      return {204, "", a.set_cookie, 0};
+      auto r = no_content();
+      r.set_cookie = a.set_cookie;
+      return r;
     }
     std::string set_cookie;
     if (auth_) {
       auto a = auth_->check(caller, method != "GET" && method != "HEAD");
       if (a.status) return denied(a);
       set_cookie = std::move(a.set_cookie);
+    }
+    if (method == "GET" && path == "/api/v1/auth/me") {
+      const auto [name, email] = auth_ ? auth_->me() : std::pair<std::string, std::string>{};
+      auto r = reply({{"name", name}, {"email", email}});
+      r.set_cookie = std::move(set_cookie);
+      return r;
     }
     if (!path.starts_with(kPrefix)) throw not_found("route");
     auto r = route(method, path.substr(kPrefix.size()), query, body);
@@ -328,7 +347,8 @@ std::span<const Api::Route> Api::routes() {
 }
 
 std::vector<std::string> Api::route_list() {
-  std::vector<std::string> out{"POST /auth/login", "POST /auth/logout"};  // handled in handle()
+  std::vector<std::string> out{"GET /auth/status", "POST /auth/setup", "POST /auth/login",
+                               "POST /auth/logout", "GET /auth/me"};  // handled in handle()
   for (const auto& r : routes()) out.push_back(std::string{r.method} + " " + std::string{r.path});
   return out;
 }

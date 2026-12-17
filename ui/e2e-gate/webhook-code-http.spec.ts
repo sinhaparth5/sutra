@@ -5,7 +5,12 @@ import { expect, test } from '@playwright/test'
 // Phase 4 exit: build Webhook → Code → HTTP Request in the real UI against the real engine, activate
 // it, fire the production webhook with curl, then watch the live overlay and read the output pane.
 test('build, activate and trigger Webhook → Code → HTTP Request', async ({ page, baseURL }) => {
-  await page.goto('/workflows')
+  await page.goto('/workflows') // no session yet: sent to the login page, then back
+  await expect(page).toHaveURL(/\/login\?next=/)
+  await page.getByLabel('Username or email').fill('admin')
+  await page.getByLabel('Password', { exact: true }).fill('gate-test-password')
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await expect(page).toHaveURL(/\/workflows$/)
   await page.getByRole('button', { name: 'New workflow' }).click()
   await expect(page).toHaveURL(/\/workflows\/[\w-]+$/)
   const id = new URL(page.url()).pathname.split('/').pop()!

@@ -14,8 +14,10 @@ export default defineConfig({
   },
   webServer: [
     {
+      // The account exists from the start (no /setup); the spec logs in through the login page.
       command: `sh -c 'exec "${bin}" serve --port 5299 --data "$(mktemp -d)"'`,
-      url: 'http://127.0.0.1:5299/api/v1/node-types',
+      env: { SUTRA_ADMIN_PASSWORD: 'gate-test-password' },
+      url: 'http://127.0.0.1:5299/healthz',
       reuseExistingServer: false,
       stdout: 'pipe',
     },

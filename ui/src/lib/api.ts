@@ -66,8 +66,8 @@ async function request<T>(
   } catch (e) {
     throw new ApiError(0, 'network', e instanceof Error ? e.message : 'network error')
   }
-  // The session cookie is missing or expired: log in, then come back here.
-  if (res.status === 401 && path !== '/auth/login' && location.pathname !== '/login')
+  // The session cookie is missing or expired: log in (or finish setup), then come back here.
+  if (res.status === 401 && !path.startsWith('/auth/') && !['/login', '/setup'].includes(location.pathname))
     location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`)
   if (res.status === 204) return undefined as T
   const body: unknown = await res.json().catch(() => undefined)
@@ -79,7 +79,12 @@ async function request<T>(
 const enc = encodeURIComponent
 
 export const api = {
-  login: (password: string) => request<void>('POST', '/auth/login', { body: { password } }),
+  authStatus: () => request<Ok<'authStatus'>>('GET', '/auth/status'),
+  me: () => request<Ok<'me'>>('GET', '/auth/me'),
+  login: (username: string, password: string) =>
+    request<void>('POST', '/auth/login', { body: { username, password } }),
+  setup: (body: { username: string; email: string; password: string; code: string }) =>
+    request<void>('POST', '/auth/setup', { body }),
   logout: () => request<void>('POST', '/auth/logout'),
   nodeTypes: () => request<Ok<'listNodeTypes'>>('GET', '/node-types'),
   workflows: (query: Query<'listWorkflows'> = {}) => request<WorkflowPage>('GET', '/workflows', { query }),
