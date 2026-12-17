@@ -102,6 +102,7 @@ This creates a StatefulSet, a 1 GiB PersistentVolumeClaim mounted at `/data`, a 
 | `SUTRA_EXPR_ENV_ALLOWLIST` | empty | Environment variables that expressions may read through `$env`. |
 | `SUTRA_EXECUTIONS_MAX_AGE_DAYS` | `14` | Finished executions older than this are deleted hourly. |
 | `SUTRA_EXECUTIONS_MAX_COUNT` | `10000` | Finished executions beyond this count are deleted hourly. |
+| `SUTRA_PUBLIC_URL` | (unset) | Public address of this server. `githubTrigger` and `telegramTrigger` register `<url>/webhook/...` with the service when their workflow is activated. |
 | `SUTRA_MAX_RUN_DATA_BYTES` | 4 MiB | Maximum data stored per node run. |
 
 ### CLI

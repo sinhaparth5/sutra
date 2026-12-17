@@ -4,11 +4,14 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <random>
 #include <string>
 #include <thread>
 
+#include <openssl/hmac.h>
 #include <boost/asio.hpp>
 #include <boost/beast.hpp>
 #include <nlohmann/json.hpp>
@@ -16,6 +19,7 @@
 #include "core/node_types.hpp"
 #include "core/queue.hpp"
 #include "core/workflow.hpp"
+#include "mock_server.hpp"
 #include "security/backup.hpp"
 #include "security/vault.hpp"
 #include "server/api.hpp"
@@ -74,7 +78,8 @@ struct Vault {
   sutra::WorkerPool pool{2};
   sutra::Executor executor{pool, sutra::builtin_registry(), &writer};
   sutra::ExecutionQueue queue{executor, &writer, {}};
-  sutra::server::Api api{db, writer, queue, nullptr, &key};
+  sutra::security::OAuth2 oauth{db, writer, key};
+  sutra::server::Api api{db, writer, queue, nullptr, &key, &oauth};
   std::string seen;  // every response body, to scan for secrets
 
   Vault() {
@@ -295,4 +300,99 @@ TEST_CASE("vault: export strips credentials by default; passphrase export round-
   CHECK(import(sealed, "hunter2", OnConflict::Skip).skipped == 2);
   CHECK(import(plain, "", OnConflict::Overwrite).workflows == 1);
   CHECK(fresh.call("GET", "/workflows/" + wid).second["version"] == 2);
+}
+
+TEST_CASE("triggers: activation registers github and telegram webhooks, deactivation removes them",
+          "[triggers]") {
+  Vault v;
+  json hooks = json::array();  // the mock repo's hooks
+  sutra::test::MockServer srv{[&](const auto& req, auto& res) {
+    const std::string m{req.method_string()}, t{req.target()};
+    if (m == "GET") {
+      res.body() = hooks.dump();
+    } else if (m == "POST" && t == "/repos/o/r/hooks") {
+      hooks.push_back({{"id", 7}, {"config", json::parse(req.body())["config"]}});
+      res.body() = hooks.back().dump();
+    } else {
+      if (m == "DELETE") hooks.clear();
+      res.body() = R"({"ok":true,"result":true})";
+    }
+  }};
+  const auto cred = [&](const char* type, const char* token) {
+    return v
+        .call("POST", "/credentials",
+              {{"name", type}, {"type", type}, {"data", {{"token", token}}}})
+        .second["id"]
+        .get<std::string>();
+  };
+  const json def{
+      {"version", 1},
+      {"name", "remote"},
+      {"nodes",
+       {{{"id", "gh"},
+         {"name", "GitHub"},
+         {"type", "githubTrigger"},
+         {"parameters",
+          {{"credential", cred("githubToken", "ghp_x")},
+           {"owner", "o"},
+           {"repo", "r"},
+           {"events", {"issues"}},
+           {"baseUrl", srv.url()}}}},
+        {{"id", "tg"},
+         {"name", "Telegram"},
+         {"type", "telegramTrigger"},
+         {"parameters",
+          {{"credential", cred("telegramBotToken", "123:abc")}, {"baseUrl", srv.url()}}}}}},
+      {"edges", json::array()}};
+  const std::string wid = v.call("POST", "/workflows", {{"definition", def}}).second["id"];
+
+  ::unsetenv("SUTRA_PUBLIC_URL");
+  CHECK(v.call("POST", "/workflows/" + wid + "/activate").first == 502);
+  CHECK(v.call("GET", "/workflows/" + wid).second["active"] == false);
+
+  ::setenv("SUTRA_PUBLIC_URL", "https://sutra.example/", 1);
+  REQUIRE(v.call("POST", "/workflows/" + wid + "/activate").first == 200);
+  REQUIRE(hooks.size() == 1);
+  const auto config = hooks[0]["config"];
+  CHECK(config["url"] == "https://sutra.example/webhook/" + wid + "/github/gh");
+  const std::string secret = config["secret"];
+  CHECK(secret.size() == 64);
+  auto seen = srv.seen();
+  const auto& tg = seen.back();
+  CHECK(tg.target() == "/bot123:abc/setWebhook");
+  const auto set = json::parse(tg.body());
+  CHECK(set["url"] == "https://sutra.example/webhook/" + wid + "/telegram/tg");
+  CHECK(std::ranges::any_of(seen, [](const auto& r) {
+    return r["authorization"] == "Bearer ghp_x" && r.method_string() == "POST";
+  }));
+
+  const auto call = [&](const std::string& path, json headers) {
+    sutra::server::WebhookReply out;
+    headers["content-type"] = "application/json";
+    v.api.webhook("POST", "/webhook/" + wid + path, headers, R"({"a":1})",
+                  [&](sutra::server::WebhookReply r) { out = std::move(r); });
+    return out.status;
+  };
+  unsigned char md[32];
+  unsigned len = 0;
+  const std::string body = R"({"a":1})";
+  HMAC(EVP_sha256(), secret.data(), static_cast<int>(secret.size()),
+       reinterpret_cast<const unsigned char*>(body.data()), body.size(), md, &len);
+  std::string sig = "sha256=";
+  for (unsigned i = 0; i < len; ++i) sig += std::format("{:02x}", md[i]);
+  CHECK(call("/github/gh", {{"x-hub-signature-256", sig}, {"x-github-event", "issues"}}) == 200);
+  CHECK(call("/github/gh", {{"x-hub-signature-256", "sha256=00"}}) == 401);
+  CHECK(call("/github/gh", {{"x-hub-signature-256", sig}, {"x-github-event", "ping"}}) == 200);
+  CHECK(call("/telegram/tg", {{"x-telegram-bot-api-secret-token", set["secret_token"]}}) == 200);
+  CHECK(call("/telegram/tg", {{"x-telegram-bot-api-secret-token", "nope"}}) == 401);
+
+  // Activating again finds the hook by its url and updates it.
+  REQUIRE(v.call("POST", "/workflows/" + wid + "/activate").first == 200);
+  CHECK(hooks.size() == 1);
+
+  REQUIRE(v.call("POST", "/workflows/" + wid + "/deactivate").first == 200);
+  CHECK(hooks.empty());
+  CHECK(srv.seen().back().target() == "/bot123:abc/deleteWebhook");
+  CHECK(call("/telegram/tg", {{"x-telegram-bot-api-secret-token", set["secret_token"]}}) == 404);
+  ::unsetenv("SUTRA_PUBLIC_URL");
 }

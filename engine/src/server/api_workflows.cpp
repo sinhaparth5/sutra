@@ -123,7 +123,9 @@ ApiResponse Api::update_workflow(const Req& rq) {
   const auto wf = parse_definition(b);
   const auto def = serialize_workflow(wf);
   const auto schedules = schedules_of(wf);
-  auto hooks = webhooks_of(wf);
+  auto hooks = webhooks_of(wf, secrets(rq.seg[1]));
+  const auto old = get_workflow(rq.seg[1]);  // 404
+  const auto before = parse_workflow(old["definition"].dump());
   bool active = false;
   std::int64_t current = 0;
   write(writer_, "workflow was changed by someone else", [&](storage::Connection& c) {
@@ -143,6 +145,7 @@ ApiResponse Api::update_workflow(const Req& rq) {
   if (active) {
     set_webhooks(rq.seg[1], wf, std::move(hooks));
     scheduler_.set(rq.seg[1], schedules);
+    sync_remote(rq.seg[1], &before, &wf);  // after the save, so a 409 changes nothing remote
   }
   return reply(get_workflow(rq.seg[1]));
 }
@@ -150,6 +153,10 @@ ApiResponse Api::update_workflow(const Req& rq) {
 ApiResponse Api::delete_workflow(const Req& rq) {
   if (queue_.workflow_active(rq.seg[1]))
     throw HttpError{409, "running", "workflow has queued or running executions"};
+  if (const auto old = get_workflow(rq.seg[1]); old["active"].get<bool>()) {
+    const auto before = parse_workflow(old["definition"].dump());
+    sync_remote(rq.seg[1], &before, nullptr);
+  }
   write(writer_, "workflow", [&](storage::Connection& c) {
     auto s = c.query("SELECT 1 FROM workflows WHERE id = ?");
     s.bind(rq.seg[1]);
@@ -167,12 +174,15 @@ ApiResponse Api::toggle_workflow(const Req& rq) {
   const bool on = rq.seg[2] == "activate";
   std::vector<std::pair<std::string, Schedule>> schedules;
   std::vector<std::pair<std::string, Webhook>> hooks;
-  Workflow wf;
+  const auto cur = get_workflow(rq.seg[1]);  // 404
+  Workflow wf = parse_workflow(cur["definition"].dump());
   if (on) {
-    wf = parse_workflow(get_workflow(rq.seg[1])["definition"].dump());
     require_valid(wf);
     schedules = schedules_of(wf);
-    hooks = webhooks_of(wf);
+    hooks = webhooks_of(wf, secrets(rq.seg[1]));
+    sync_remote(rq.seg[1], nullptr, &wf);
+  } else if (cur["active"].get<bool>()) {
+    sync_remote(rq.seg[1], &wf, nullptr);
   }
   write(writer_, "workflow", [&](storage::Connection& c) {
     auto s = c.query("SELECT 1 FROM workflows WHERE id = ?");

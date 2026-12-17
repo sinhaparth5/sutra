@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cstdlib>
 #include <format>
 #include <map>
 #include <memory>
@@ -43,16 +44,19 @@ const Node* find_node(const Workflow& wf, const std::string& id) {
   return it == wf.nodes.end() ? nullptr : &*it;
 }
 
-// The workflow's enabled scheduleTriggers (and gmailTriggers, every pollMinutes), parsed; a bad one
-// is a 400 naming its parameters.
+bool is_polled(std::string_view type) { return type == "gmailTrigger" || type == "rssTrigger"; }
+bool is_remote(std::string_view type) {
+  return type == "githubTrigger" || type == "telegramTrigger";
+}
+
 std::vector<std::pair<std::string, Schedule>> schedules_of(const Workflow& wf) {
   std::vector<std::pair<std::string, Schedule>> out;
   for (std::size_t i = 0; i < wf.nodes.size(); ++i) {
     const auto& n = wf.nodes[i];
-    if ((n.type != "scheduleTrigger" && n.type != "gmailTrigger") || n.disabled) continue;
+    if ((n.type != "scheduleTrigger" && !is_polled(n.type)) || n.disabled) continue;
     try {
       out.emplace_back(
-          n.id, n.type == "gmailTrigger"
+          n.id, is_polled(n.type)
                     ? parse_schedule({{"interval", 60 * n.parameters.value("pollMinutes", 1)}})
                     : parse_schedule(n.parameters));
     } catch (const std::invalid_argument& e) {
@@ -65,21 +69,34 @@ std::vector<std::pair<std::string, Schedule>> schedules_of(const Workflow& wf) {
   return out;
 }
 
-// The workflow's enabled webhookTriggers, parsed: a bad one is a 400, two that would answer the
-// same request a 409.
-std::vector<std::pair<std::string, Webhook>> webhooks_of(const Workflow& wf) {
+std::vector<std::pair<std::string, Webhook>> webhooks_of(
+    const Workflow& wf, const std::function<std::string(const std::string&)>& secret) {
   std::vector<std::pair<std::string, Webhook>> out;
   std::vector<std::size_t> index;
   for (std::size_t i = 0; i < wf.nodes.size(); ++i) {
     const auto& n = wf.nodes[i];
-    if (n.type != "webhookTrigger" || n.disabled) continue;
-    try {
-      out.emplace_back(n.id, parse_webhook(n.parameters));
-    } catch (const std::invalid_argument& e) {
-      throw HttpError{400,
-                      "invalid_workflow",
-                      "\"" + n.name + "\": " + e.what(),
-                      {{"path", std::format("nodes[{}].parameters", i)}}};
+    if (n.disabled) continue;
+    const bool github = n.type == "githubTrigger";
+    if (is_remote(n.type) && secret) {
+      Webhook h;
+      h.methods = {"POST"};
+      h.path = {github ? "github" : "telegram", n.id};
+      h.response_mode = "immediately";
+      (github ? h.hmac_header : h.auth_header) =
+          github ? "x-hub-signature-256" : "x-telegram-bot-api-secret-token";
+      (github ? h.hmac_secret : h.auth_value) = secret(n.id);
+      out.emplace_back(n.id, std::move(h));
+    } else if (n.type == "webhookTrigger") {
+      try {
+        out.emplace_back(n.id, parse_webhook(n.parameters));
+      } catch (const std::invalid_argument& e) {
+        throw HttpError{400,
+                        "invalid_workflow",
+                        "\"" + n.name + "\": " + e.what(),
+                        {{"path", std::format("nodes[{}].parameters", i)}}};
+      }
+    } else {
+      continue;
     }
     for (std::size_t j = 0; j + 1 < out.size(); ++j)
       if (webhooks_clash(out[j].second, out.back().second))
@@ -211,7 +228,7 @@ void Api::load_triggers() {
     const std::string id{s.text(0)};
     try {
       const auto wf = parse_workflow(s.text(1));
-      set_webhooks(id, wf, webhooks_of(wf));
+      set_webhooks(id, wf, webhooks_of(wf, secrets(id)));
       scheduler_.set(id, schedules_of(wf), parse_iso(std::string{s.text(2)}));
     } catch (const std::exception& e) {
       log::warn("workflow {} not scheduled: {}", id, e.what());
@@ -236,7 +253,7 @@ void Api::fire_cron(const std::string& workflow_id, const std::string& trigger_i
     s.bind(workflow_id);
     if (!s.step()) return;  // deactivated or deleted while the fire was due
     auto wf = parse_workflow(s.text(0));
-    if (const auto* n = find_node(wf, trigger_id); n && n->type == "gmailTrigger") {
+    if (const auto* n = find_node(wf, trigger_id); n && is_polled(n->type)) {
       {
         std::lock_guard l{poll_mu_};
         if (std::ranges::find(polls_, std::pair{workflow_id, trigger_id}) == polls_.end())
@@ -276,7 +293,6 @@ void Api::poll_loop(std::stop_token stop) {
 
 void Api::poll(const std::string& workflow_id, const std::string& trigger_id) {
   try {
-    if (!oauth_) return;
     const auto key = "poll:" + workflow_id + ":" + trigger_id;
     std::string definition, cursor;
     {
@@ -292,20 +308,10 @@ void Api::poll(const std::string& workflow_id, const std::string& trigger_id) {
     auto wf = parse_workflow(definition);
     const auto* n = find_node(wf, trigger_id);
     if (!n) return;
-    NodeContext ctx{.node = *n,
-                    .inputs = {},
-                    .parameters = n->parameters,
-                    .execution = {},
-                    .upstream = {},
-                    .log = {},
-                    .emit = {},
-                    .respond = {},
-                    .credential =
-                        [this](const std::string& id, std::string_view rejected) {
-                          return oauth_->credential(id, rejected);
-                        },
-                    .run_workflow = {}};
-    auto [items, next] = gmail_poll(n->parameters, cursor, ctx, poller_.get_stop_token());
+    auto ctx = service_ctx(*n);
+    auto [items, next] = n->type == "rssTrigger"
+                             ? rss_poll(n->parameters, cursor, poller_.get_stop_token())
+                             : gmail_poll(n->parameters, cursor, ctx, poller_.get_stop_token());
     if (!items.empty()) {
       ExecutionRequest req{
           .info = {.id = "", .workflow_id = workflow_id, .mode = "cron", .workflow_name = ""},
@@ -328,6 +334,84 @@ void Api::poll(const std::string& workflow_id, const std::string& trigger_id) {
         .get();
   } catch (const std::exception& e) {
     log::warn("poll {} failed: {}", workflow_id, e.what());
+  }
+}
+
+NodeContext Api::service_ctx(const Node& n) {
+  return {.node = n,
+          .inputs = {},
+          .parameters = n.parameters,
+          .execution = {},
+          .upstream = {},
+          .log = {},
+          .emit = {},
+          .respond = {},
+          .credential =
+              [this](const std::string& id, std::string_view rejected) {
+                if (!oauth_) throw std::runtime_error("the credential vault is not available");
+                return oauth_->credential(id, rejected);
+              },
+          .run_workflow = {}};
+}
+
+std::function<std::string(const std::string&)> Api::secrets(const std::string& workflow_id) const {
+  if (!key_) return {};
+  return [this, workflow_id](const std::string& node_id) {
+    const auto& dek = key_->dek();
+    return hmac_sha256_hex({reinterpret_cast<const char*>(dek.data()), dek.size()},
+                           "webhook:" + workflow_id + ":" + node_id);
+  };
+}
+
+void Api::remote_hook(bool on, const std::string& workflow_id, const Node& n) {
+  const char* base = std::getenv("SUTRA_PUBLIC_URL");
+  if (!base || !*base)
+    throw std::runtime_error("set SUTRA_PUBLIC_URL to the address the service can reach sutra at");
+  std::string url = base;
+  while (url.ends_with('/')) url.pop_back();
+  url += "/webhook/" + workflow_id + (n.type == "githubTrigger" ? "/github/" : "/telegram/") + n.id;
+  const auto secret = secrets(workflow_id);
+  if (!secret) throw std::runtime_error("the credential vault is not available");
+  auto ctx = service_ctx(n);
+  (n.type == "githubTrigger" ? github_hook : telegram_hook)(on, n.parameters, url, secret(n.id),
+                                                            ctx, {});
+}
+
+void Api::sync_remote(const std::string& workflow_id, const Workflow* before,
+                      const Workflow* after) {
+  const auto remote = [](const Workflow* wf) {
+    std::vector<const Node*> out;
+    if (wf)
+      for (const auto& n : wf->nodes)
+        if (is_remote(n.type) && !n.disabled) out.push_back(&n);
+    return out;
+  };
+  const auto in = [](const std::vector<const Node*>& v, const Node* n) {
+    return std::ranges::any_of(v, [&](const Node* m) {
+      return m->id == n->id && m->type == n->type && m->parameters == n->parameters;
+    });
+  };
+  const auto was = remote(before), now = remote(after);
+  for (const auto* n : was)
+    if (!in(now, n)) try {
+        remote_hook(false, workflow_id, *n);
+      } catch (const std::exception& e) {
+        log::warn("workflow {}: removing the webhook of {} failed: {}", workflow_id, n->name,
+                  e.what());
+      }
+  std::vector<const Node*> done;
+  for (const auto* n : now) {
+    if (in(was, n)) continue;
+    try {
+      remote_hook(true, workflow_id, *n);
+      done.push_back(n);
+    } catch (const std::exception& e) {
+      for (const auto* d : done) try {
+          remote_hook(false, workflow_id, *d);
+        } catch (const std::exception&) {
+        }
+      throw HttpError{502, "webhook_registration", "\"" + n->name + "\": " + e.what()};
+    }
   }
 }
 

@@ -86,6 +86,8 @@ void usage(std::FILE* out) {
       "      (created 0600 on first start). Back it up: credentials need it.\n"
       "  env SUTRA_EXECUTIONS_MAX_AGE_DAYS (14), SUTRA_EXECUTIONS_MAX_COUNT (10000):\n"
       "      finished executions past either limit are deleted hourly\n"
+      "  env SUTRA_PUBLIC_URL: the address GitHub and Telegram post webhooks to\n"
+      "      (githubTrigger, telegramTrigger), e.g. https://sutra.example.com\n"
       "\nrun <file> [options]\n"
       "  --data <dir>       data directory (default ./sutra-data)\n"
       "  --no-persist       do not record the execution\n"

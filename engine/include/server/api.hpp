@@ -166,6 +166,18 @@ class Api {
   // when it found new items.
   void poll_loop(std::stop_token stop);
   void poll(const std::string& workflow_id, const std::string& trigger_id);
+  // A context for a trigger's own service calls (poll, webhook registration): its parameters and
+  // the vault's credentials.
+  NodeContext service_ctx(const Node& n);
+  // node id -> the secret of its remote webhook, derived from the key; empty without a key.
+  std::function<std::string(const std::string&)> secrets(const std::string& workflow_id) const;
+  // Registers (on) or removes the service's webhook of one githubTrigger / telegramTrigger, at
+  // $SUTRA_PUBLIC_URL/webhook/<workflow>/github|telegram/<node id>. Throws on failure.
+  void remote_hook(bool on, const std::string& workflow_id, const Node& n);
+  // Activation, edits and deletion: removes the remote webhooks of `before` that `after` lacks
+  // (failures only logged), then registers the ones `after` adds (same id, type and parameters
+  // count as kept). A failed registration removes those this call added and is a 502.
+  void sync_remote(const std::string& workflow_id, const Workflow* before, const Workflow* after);
 
   // Registers (or with an empty list removes) the workflow's live webhook routes.
   void set_webhooks(const std::string& workflow_id, const Workflow& wf,

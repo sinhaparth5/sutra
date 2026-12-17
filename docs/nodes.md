@@ -13,6 +13,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | [`executeWorkflow`](#executeworkflow) |  | 1 | `main` |
 | [`executeWorkflowTrigger`](#executeworkflowtrigger) | yes | 0 | `main` |
 | [`filter`](#filter) |  | 1 | `main`, `discarded` |
+| [`githubTrigger`](#githubtrigger) | yes | 0 | `main` |
 | [`gmailTrigger`](#gmailtrigger) | yes | 0 | `main` |
 | [`googleDrive.upload`](#googledrive.upload) |  | 1 | `main` |
 | [`googleSheets.readRows`](#googlesheets.readrows) |  | 1 | `main` |
@@ -26,6 +27,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | [`noOp`](#noop) |  | 1 | `main` |
 | [`removeDuplicates`](#removeduplicates) |  | 1 | `main` |
 | [`respondToWebhook`](#respondtowebhook) |  | 1 | `main` |
+| [`rssTrigger`](#rsstrigger) | yes | 0 | `main` |
 | [`scheduleTrigger`](#scheduletrigger) | yes | 0 | `main` |
 | [`sendEmail`](#sendemail) |  | 1 | `main` |
 | [`setFields`](#setfields) |  | 1 | `main` |
@@ -33,6 +35,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | [`splitOut`](#splitout) |  | 1 | `main` |
 | [`stopAndError`](#stopanderror) |  | 1 | `main` |
 | [`switch`](#switch) |  | 1 | `fallback`, `case_0` … `case_N` |
+| [`telegramTrigger`](#telegramtrigger) | yes | 0 | `main` |
 | [`wait`](#wait) |  | 1 | `main` |
 | [`webhookTrigger`](#webhooktrigger) | yes | 0 | `main` |
 | [`xml`](#xml) |  | 1 | `main` |
@@ -114,6 +117,16 @@ No parameters.
 |---|---|---|
 | `combine` | `"and"` \| `"or"` |  |
 | `conditions` | array of object {`left`, `operator`, `right`, `type`} | yes |
+
+## githubTrigger
+
+| Parameter | Type | Required |
+|---|---|---|
+| `baseUrl` | string |  |
+| `credential` | string | yes |
+| `events` | array of string |  |
+| `owner` | string | yes |
+| `repo` | string | yes |
 
 ## gmailTrigger
 
@@ -241,6 +254,13 @@ No parameters.
 
 Behaviour: [workflow-format.md](workflow-format.md#respondtowebhook-parameters).
 
+## rssTrigger
+
+| Parameter | Type | Required |
+|---|---|---|
+| `pollMinutes` | integer |  |
+| `url` | string | yes |
+
 ## scheduleTrigger
 
 | Parameter | Type | Required |
@@ -307,6 +327,14 @@ Behaviour: [workflow-format.md](workflow-format.md#scheduletrigger-parameters).
 | `rules` | array of object {`combine`, `conditions`} |  |
 
 Behaviour: [workflow-format.md](workflow-format.md#output-ports).
+
+## telegramTrigger
+
+| Parameter | Type | Required |
+|---|---|---|
+| `baseUrl` | string |  |
+| `credential` | string | yes |
+| `updates` | array of string |  |
 
 ## wait
 

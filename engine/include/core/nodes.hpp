@@ -114,6 +114,20 @@ Outputs drive_upload(NodeContext& ctx, std::stop_token stop);
 std::pair<Items, std::string> gmail_poll(const nlohmann::json& params, const std::string& cursor,
                                          NodeContext& ctx, std::stop_token stop);
 
+// core/triggers.cpp. rssTrigger poll: the RSS 2.0 / Atom entries of params.url ({id, title, link,
+// published, summary}, oldest first) whose id is not in `cursor`, a JSON array of the ids seen
+// last time, and the new cursor. An empty cursor yields none.
+std::pair<Items, std::string> rss_poll(const nlohmann::json& params, const std::string& cursor,
+                                       std::stop_token stop);
+// Registers (on) or removes the service's webhook that posts to `url`, signed or tagged with
+// `secret`. github: a repo hook for params.events (default push) on owner/repo, found again by
+// its url, so registering twice updates it. telegram: setWebhook / deleteWebhook of the bot, with
+// params.updates as allowed_updates. Throw on failure.
+void github_hook(bool on, const nlohmann::json& params, const std::string& url,
+                 const std::string& secret, NodeContext& ctx, std::stop_token stop);
+void telegram_hook(bool on, const nlohmann::json& params, const std::string& url,
+                   const std::string& secret, NodeContext& ctx, std::stop_token stop);
+
 // One already-resolved condition {left, operator, right, type}. A value that cannot be coerced
 // to `type` (missing field, null, "abc" as number) makes every operator false, except
 // isEmpty/notExists, which are true for it.

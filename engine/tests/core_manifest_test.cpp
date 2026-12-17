@@ -407,3 +407,38 @@ TEST_CASE("google: sheets rows, drive upload and the gmail poll", "[google]") {
     CHECK(again == "100");
   }
 }
+
+TEST_CASE("triggers: the rss poll fires once per new entry", "[triggers]") {
+  std::string feed;
+  test::MockServer srv{[&](const auto&, auto& res) { res.body() = feed; }};
+  const auto rss = [](std::initializer_list<const char*> guids) {
+    std::string s = "<rss version=\"2.0\"><channel><title>t</title>";
+    for (const auto* g : guids)
+      s += std::string{"<item><title>"} + g + "</title><guid>" + g + "</guid></item>";
+    return s + "</channel></rss>";
+  };
+  const json p = {{"url", srv.url("/feed")}};
+
+  feed = rss({"b", "a"});
+  auto [none, cursor] = rss_poll(p, "", {});
+  CHECK(none.empty());
+  CHECK(cursor == R"(["b","a"])");
+
+  feed = rss({"d", "c", "b"});
+  auto [items, next] = rss_poll(p, cursor, {});
+  REQUIRE(items.size() == 2);
+  CHECK(items[0].json["title"] == "c");  // oldest first
+  CHECK(items[1].json["id"] == "d");
+  CHECK(next == R"(["d","c","b"])");
+
+  feed = R"(<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>urn:1</id><title>A</title>
+    <link rel="self" href="x"/><link href="https://e.x/1"/><updated>2026-12-17T00:00:00Z</updated>
+    <content>hi</content></entry></feed>)";
+  auto [atom, _] = rss_poll(p, "[]", {});
+  REQUIRE(atom.size() == 1);
+  CHECK(atom[0].json == json{{"id", "urn:1"},
+                             {"title", "A"},
+                             {"link", "https://e.x/1"},
+                             {"published", "2026-12-17T00:00:00Z"},
+                             {"summary", "hi"}});
+}

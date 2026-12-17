@@ -39,6 +39,13 @@ const meta: Record<string, { label: string; group: Group; params?: Record<string
     group: 'Triggers',
     params: { credential: '', query: 'in:inbox', pollMinutes: 1 },
   },
+  rssTrigger: { label: 'RSS: new entry', group: 'Triggers', params: { url: '', pollMinutes: 5 } },
+  githubTrigger: {
+    label: 'GitHub: repository event',
+    group: 'Triggers',
+    params: { credential: '', owner: '', repo: '', events: ['push'] },
+  },
+  telegramTrigger: { label: 'Telegram: bot update', group: 'Triggers', params: { credential: '' } },
   if: { label: 'If', group: 'Flow', params: { combine: 'and', conditions: [] } },
   filter: { label: 'Filter', group: 'Flow', params: { combine: 'and', conditions: [] } },
   wait: { label: 'Wait', group: 'Flow', params: { amount: 5, unit: 'seconds' } },

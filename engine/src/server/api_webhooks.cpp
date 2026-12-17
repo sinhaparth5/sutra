@@ -17,6 +17,16 @@ namespace sutra::server {
 
 using namespace detail;
 
+std::string detail::hmac_sha256_hex(std::string_view key, std::string_view data) {
+  unsigned char md[EVP_MAX_MD_SIZE];
+  unsigned len = 0;
+  HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
+       reinterpret_cast<const unsigned char*>(data.data()), data.size(), md, &len);
+  std::string out;
+  for (unsigned i = 0; i < len; ++i) out += std::format("{:02x}", md[i]);
+  return out;
+}
+
 namespace {
 
 using json = nlohmann::json;
@@ -32,16 +42,6 @@ json form(std::string_view s) {
       out[url_decode(kv.substr(0, eq))] = eq == kv.npos ? "" : url_decode(kv.substr(eq + 1));
     s = amp == s.npos ? "" : s.substr(amp + 1);
   }
-  return out;
-}
-
-std::string hmac_sha256_hex(std::string_view key, std::string_view data) {
-  unsigned char md[EVP_MAX_MD_SIZE];
-  unsigned len = 0;
-  HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
-       reinterpret_cast<const unsigned char*>(data.data()), data.size(), md, &len);
-  std::string out;
-  for (unsigned i = 0; i < len; ++i) out += std::format("{:02x}", md[i]);
   return out;
 }
 
@@ -142,6 +142,9 @@ void Api::webhook(std::string_view method, std::string_view target, const json& 
       if (!same(sig, hmac_sha256_hex(hook.hmac_secret, body)))
         return done(webhook_error(401, "unauthorized", "bad webhook signature"));
     }
+    if (const auto* n = find_node(*m->flow->wf, trigger_id);
+        n && n->type == "githubTrigger" && header("x-github-event") == "ping")
+      return done({.status = 200, .content_type = "application/json", .headers = {}, .body = "{}"});
 
     json parsed = std::string{body};
     const auto type = header("content-type");

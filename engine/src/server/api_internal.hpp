@@ -66,11 +66,21 @@ inline ApiResponse no_content() {
 std::string now_iso();
 std::string iso(SysMs t);
 std::optional<SysMs> parse_iso(const std::string& s);
-// The workflow's enabled scheduleTriggers, parsed; a bad one is a 400 naming its parameters.
+const Node* find_node(const Workflow& wf, const std::string& id);
+// Triggers the server polls every pollMinutes (Api::poll): gmailTrigger, rssTrigger.
+bool is_polled(std::string_view type);
+// Triggers whose webhook activation registers with the service: githubTrigger, telegramTrigger.
+bool is_remote(std::string_view type);
+// The workflow's enabled scheduleTriggers and polled triggers, parsed; a bad one is a 400 naming
+// its parameters.
 std::vector<std::pair<std::string, Schedule>> schedules_of(const Workflow& wf);
 // The workflow's enabled webhookTriggers, parsed: a bad one is a 400, two that would answer the
-// same request a 409.
-std::vector<std::pair<std::string, Webhook>> webhooks_of(const Workflow& wf);
+// same request a 409. With `secret` (node id -> its webhook secret) also the remote triggers, at
+// github/<node id> or telegram/<node id>, checked by X-Hub-Signature-256 or
+// X-Telegram-Bot-Api-Secret-Token.
+std::vector<std::pair<std::string, Webhook>> webhooks_of(
+    const Workflow& wf, const std::function<std::string(const std::string&)>& secret = {});
+std::string hmac_sha256_hex(std::string_view key, std::string_view data);
 bool same(std::string_view a, std::string_view b);  // constant time for equal lengths
 std::string url_decode(std::string_view s);
 std::string param(std::string_view query, std::string_view name);

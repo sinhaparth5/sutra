@@ -297,6 +297,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "502": { $ref: "#/components/responses/WebhookRegistration" }
     delete:
       summary: Delete a workflow and its executions
       operationId: deleteWorkflow
@@ -313,7 +314,8 @@ paths:
         A scheduleTrigger or webhookTrigger with bad parameters is a 400 `invalid_workflow` whose
         `details.path` names them. Two webhookTriggers answering the same method and path are a
         409 `webhook_conflict`. Active webhookTriggers answer at `/webhook/{id}/{path}` (outside
-        /api/v1; see docs/workflow-format.md).
+        /api/v1; see docs/workflow-format.md). githubTrigger and telegramTrigger webhooks are
+        registered with the service first; a refusal is a 502 and the workflow stays inactive.
       operationId: activateWorkflow
       responses:
         "200":
@@ -322,6 +324,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "502": { $ref: "#/components/responses/WebhookRegistration" }
 
   /workflows/{id}/webhook-test:
     parameters: [{ $ref: "#/components/parameters/id" }]
@@ -839,6 +842,9 @@ components:
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     Conflict:
       description: "`version_conflict`, `running` or `not_running`"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    WebhookRegistration:
+      description: "`webhook_registration`: GitHub or Telegram refused a githubTrigger/telegramTrigger webhook, or SUTRA_PUBLIC_URL is unset"
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     VaultUnavailable:
       description: "`vault_unavailable`: no encryption key loaded"
