@@ -455,7 +455,8 @@ function CredentialPicker(props: {
 }) {
   const all = useCredentials().data ?? []
   const [creating, setCreating] = useState(false)
-  const mine = all.filter((c) => c.type === props.type)
+  const types = props.type.split('|') // "smtp|oauth2": any of these
+  const mine = all.filter((c) => types.includes(c.type))
   const NEW = '\0new'
   return (
     <>
@@ -465,7 +466,7 @@ function CredentialPicker(props: {
         options={[...mine.map((c) => c.id), NEW]}
         names={{
           ...Object.fromEntries(mine.map((c) => [c.id, c.name])),
-          [NEW]: `Create new ${props.type}…`,
+          [NEW]: `Create new ${types[0]}…`,
         }}
         onChange={(v) => (v === NEW ? setCreating(true) : props.onChange(v))}
       />
@@ -474,7 +475,7 @@ function CredentialPicker(props: {
       )}
       <CredentialDialog
         open={creating}
-        type={props.type}
+        type={types[0]}
         onOpenChange={setCreating}
         onSaved={(c) => props.onChange(c.id)}
       />

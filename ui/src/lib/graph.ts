@@ -62,6 +62,11 @@ const meta: Record<string, { label: string; group: Group; params?: Record<string
   xml: { label: 'XML', group: 'Data', params: { mode: 'toJson', value: '{{ $json.data }}' } },
   code: { label: 'Code', group: 'Data', params: { code: 'return items' } },
   httpRequest: { label: 'HTTP request', group: 'Actions', params: { method: 'GET', url: '' } },
+  sendEmail: {
+    label: 'Send email',
+    group: 'Actions',
+    params: { credential: '', from: '', to: '', subject: '', text: '' },
+  },
   executeCommand: { label: 'Execute command', group: 'Actions', params: { command: '' } },
   respondToWebhook: { label: 'Respond to webhook', group: 'Actions' },
 }

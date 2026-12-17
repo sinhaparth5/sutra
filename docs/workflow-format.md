@@ -206,6 +206,7 @@ Field names are dot paths (`a.b.0`). Unless noted, parameters are resolved on th
 | `crypto` | `action`, `value`, `outputField` (default `data`) | Per item. `hash` / `hmac` (`secret`) with `algorithm` (`md5`, `sha1`, `sha256` default, `sha512`) in `encoding` (`hex` default, `base64`); `base64Encode`, `base64Decode` (text only); `uuid` (v7); `randomBytes` (`length`, default 16, in `encoding`). |
 | `html` | `value` (HTML), `extract`: list of `{key, selector, returnValue, attribute, returnArray}`, `outputField` (default `data`) | Per item. CSS selectors; `returnValue` is `text` (default), `html` (inner) or `attribute`. One match unless `returnArray`; no match gives `null`. |
 | `xml` | `mode` (`toJson` default, `toXml`), `value`, `outputField` (default `data`) | Per item. Attributes become `@name`, mixed text `#text`, repeated children arrays; a text-only element is a string. `toXml` takes a one-key object as the root, otherwise wraps in `<root>`. |
+| `sendEmail` | `credential` (`smtp` or Gmail `oauth2`), `from`, `to`, `cc`, `bcc` (comma-separated), `replyTo`, `subject`, `text`, `html`, `attachments`: list of `{fileName, mimeType, content}` with base64 `content` | One email per item; outputs `{messageId, accepted}`. Text and html together send multipart/alternative. A rejected recipient, failed login or message over 25 MB fails the item. |
 
 ### `httpRequest` parameters
 

@@ -2,6 +2,7 @@
 
 #include "core/uuid.hpp"
 #include "runtime/expr.hpp"
+#include "server/mail.hpp"
 
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
@@ -913,5 +914,31 @@ Outputs date_time(NodeContext& ctx) { return per_item(ctx, date_op); }
 Outputs crypto_node(NodeContext& ctx) { return per_item(ctx, crypto_op); }
 Outputs html_node(NodeContext& ctx) { return per_item(ctx, html_op); }
 Outputs xml_node(NodeContext& ctx) { return per_item(ctx, xml_op); }
+
+// One email per item through an smtp or oauth2 (Gmail) credential.
+Outputs send_email(NodeContext& ctx) {
+  if (!ctx.credential) throw std::runtime_error("credentials need the vault: run under sutra serve");
+  const auto& in = main_input(ctx);
+  expr::Resolver r{ctx};
+  Items out;
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    const json p = r.resolve(ctx.parameters, in[i], i);
+    const auto s = [&](const char* k) { return p.contains(k) ? sutra::to_string(p[k]).value_or("") : ""; };
+    server::Mail m{.from = s("from"), .to = s("to"), .subject = s("subject"), .text = s("text"),
+                   .cc = s("cc"), .bcc = s("bcc"), .reply_to = s("replyTo"), .html = s("html")};
+    for (const auto& a : p.value("attachments", json::array()))
+      m.attachments.push_back({.file_name = a.value("fileName", "attachment"),
+                               .mime_type = a.value("mimeType", ""),
+                               .base64 = a.value("content", "")});
+    auto accepted = json::array();
+    for (const auto* list : {&m.to, &m.cc, &m.bcc})
+      for (auto& a : server::addresses(*list)) accepted.push_back(std::move(a));
+    const auto id = server::send_mail(ctx.credential(p.value("credential", ""), ""), std::move(m));
+    Item o = derive(in[i], i);
+    o.json = {{"messageId", id}, {"accepted", std::move(accepted)}};
+    out.push_back(std::move(o));
+  }
+  return {{"main", std::move(out)}};
+}
 
 }  // namespace sutra

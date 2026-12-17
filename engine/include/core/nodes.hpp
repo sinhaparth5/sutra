@@ -94,6 +94,11 @@ Outputs html_node(NodeContext& ctx);
 // children as arrays); mode toXml renders JSON `value` as XML. Result goes to outputField.
 Outputs xml_node(NodeContext& ctx);
 
+// sendEmail: {credential (smtp | oauth2), from, to, cc, bcc, replyTo, subject, text, html,
+// attachments: [{fileName, mimeType, content (base64)}]}. One email per item; outputs
+// {messageId, accepted}.
+Outputs send_email(NodeContext& ctx);
+
 // One already-resolved condition {left, operator, right, type}. A value that cannot be coerced
 // to `type` (missing field, null, "abc" as number) makes every operator false, except
 // isEmpty/notExists, which are true for it.
