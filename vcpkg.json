@@ -12,8 +12,10 @@
       "name": "curl",
       "features": ["http2", "openssl"]
     },
+    "lexbor",
     "nlohmann-json",
     "openssl",
+    "pugixml",
     "quickjs-ng",
     "sqlite3",
     "zlib",

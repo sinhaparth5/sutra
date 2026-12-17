@@ -54,6 +54,12 @@ const meta: Record<string, { label: string; group: Group; params?: Record<string
   splitOut: { label: 'Split out', group: 'Data', params: { field: '' } },
   dateTime: { label: 'Date & time', group: 'Data', params: { operation: 'format' } },
   crypto: { label: 'Crypto', group: 'Data', params: { action: 'hash', value: '' } },
+  html: {
+    label: 'HTML Extract',
+    group: 'Data',
+    params: { value: '{{ $json.data }}', extract: [{ key: 'title', selector: 'title' }] },
+  },
+  xml: { label: 'XML', group: 'Data', params: { mode: 'toJson', value: '{{ $json.data }}' } },
   code: { label: 'Code', group: 'Data', params: { code: 'return items' } },
   httpRequest: { label: 'HTTP request', group: 'Actions', params: { method: 'GET', url: '' } },
   executeCommand: { label: 'Execute command', group: 'Actions', params: { command: '' } },

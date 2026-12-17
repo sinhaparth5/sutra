@@ -1,5 +1,7 @@
 import {
   ArrowUpDown,
+  CodeXml,
+  FileCode,
   CalendarClock,
   CopyMinus,
   KeyRound,
@@ -50,6 +52,8 @@ const icons: Record<string, LucideIcon> = {
   splitOut: Ungroup,
   dateTime: CalendarClock,
   crypto: KeyRound,
+  html: CodeXml,
+  xml: FileCode,
   code: Code,
   httpRequest: Globe,
   executeCommand: Terminal,

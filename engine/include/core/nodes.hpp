@@ -86,6 +86,13 @@ Outputs date_time(NodeContext& ctx);
 // encoding hex|base64, base64Encode | base64Decode of value, uuid, randomBytes (length, default
 // 16). The result goes to outputField (default "data").
 Outputs crypto_node(NodeContext& ctx);
+// Per item: runs each `extract` entry {key, selector (CSS), returnValue text|html|attribute,
+// attribute, returnArray} against the HTML in `value`; the {key: result} object goes to
+// outputField (default "data").
+Outputs html_node(NodeContext& ctx);
+// Per item: mode toJson parses the XML in `value` (attributes "@name", text "#text", repeated
+// children as arrays); mode toXml renders JSON `value` as XML. Result goes to outputField.
+Outputs xml_node(NodeContext& ctx);
 
 // One already-resolved condition {left, operator, right, type}. A value that cannot be coerced
 // to `type` (missing field, null, "abc" as number) makes every operator false, except

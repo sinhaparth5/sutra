@@ -6,6 +6,10 @@
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
+#include <lexbor/html/html.h>
+#include <lexbor/css/css.h>
+#include <lexbor/selectors/selectors.h>
+#include <pugixml.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -14,6 +18,7 @@
 #include <cstdint>
 #include <format>
 #include <iterator>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <random>
@@ -758,6 +763,135 @@ json crypto_op(const json& p) {
       "action must be hash, hmac, base64Encode, base64Decode, uuid or randomBytes");
 }
 
+std::string text_of(const json& p) {
+  const auto raw = p.value("value", json(""));
+  return raw.is_string() ? raw.get<std::string>() : raw.dump();
+}
+
+std::string_view sv(const lxb_char_t* s, std::size_t n) {
+  return {reinterpret_cast<const char*>(s), n};
+}
+const lxb_char_t* lx(std::string_view s) { return reinterpret_cast<const lxb_char_t*>(s.data()); }
+
+// One extraction {key, selector, returnValue text|html|attribute, attribute, returnArray} per
+// entry of `extract`, run against the HTML in `value`.
+json html_op(const json& p) {
+  const auto src = text_of(p);
+  const std::unique_ptr<lxb_html_document_t, decltype(&lxb_html_document_destroy)> doc{
+      lxb_html_document_create(), lxb_html_document_destroy};
+  const std::unique_ptr<lxb_css_parser_t, void (*)(lxb_css_parser_t*)> parser{
+      lxb_css_parser_create(), [](lxb_css_parser_t* x) { lxb_css_parser_destroy(x, true); }};
+  const std::unique_ptr<lxb_selectors_t, void (*)(lxb_selectors_t*)> sel{
+      lxb_selectors_create(), [](lxb_selectors_t* x) { lxb_selectors_destroy(x, true); }};
+  if (!doc || !parser || !sel || lxb_html_document_parse(doc.get(), lx(src), src.size()) ||
+      lxb_css_parser_init(parser.get(), nullptr) || lxb_selectors_init(sel.get()))
+    throw std::runtime_error("could not parse HTML");
+  // Every parsed list lives in the parser's one memory pool: destroying any list frees them all.
+  std::unique_ptr<lxb_css_selector_list_t, decltype(&lxb_css_selector_list_destroy_memory)> pool{
+      nullptr, lxb_css_selector_list_destroy_memory};
+  json out = json::object();
+  for (const auto& e : p.value("extract", json::array())) {
+    const auto key = e.value("key", "");
+    const auto css = e.value("selector", "");
+    const auto what = e.value("returnValue", "text");
+    const auto attr = e.value("attribute", "");
+    const bool many = e.value("returnArray", false);
+    if (key.empty() || css.empty()) throw std::runtime_error("each extract needs key and selector");
+    auto* list = lxb_css_selectors_parse(parser.get(), lx(css), css.size());
+    if (!list) throw std::runtime_error("invalid CSS selector: " + css);
+    if (!pool) pool.reset(list);
+    struct Ctx {
+      std::string_view what, attr;
+      json found = json::array();
+    } c{what, attr};
+    lxb_selectors_opt_set(sel.get(), many ? LXB_SELECTORS_OPT_DEFAULT : LXB_SELECTORS_OPT_MATCH_FIRST);
+    lxb_selectors_find(
+        sel.get(), lxb_dom_interface_node(doc.get()), list,
+        [](lxb_dom_node_t* n, lxb_css_selector_specificity_t, void* v) -> lxb_status_t {
+          auto& c = *static_cast<Ctx*>(v);
+          if (c.what == "attribute") {
+            std::size_t len = 0;
+            const auto* a = lxb_dom_element_get_attribute(lxb_dom_interface_element(n),
+                                                          lx(c.attr), c.attr.size(), &len);
+            c.found.push_back(a ? json(std::string(sv(a, len))) : json());
+          } else if (c.what == "html") {
+            lexbor_str_t s{};
+            lxb_html_serialize_deep_str(n, &s);
+            c.found.push_back(std::string(sv(s.data, s.length)));
+            lexbor_str_destroy(&s, n->owner_document->text, false);
+          } else {
+            std::size_t len = 0;
+            auto* t = lxb_dom_node_text_content(n, &len);
+            c.found.push_back(t ? std::string(sv(t, len)) : std::string());
+            if (t) lxb_dom_document_destroy_text(n->owner_document, t);
+          }
+          return LXB_STATUS_OK;
+        },
+        &c);
+    out[key] = many ? c.found : c.found.empty() ? json() : c.found[0];
+  }
+  return out;
+}
+
+// XML element -> JSON: attributes as "@name", text as "#text" (or the bare string when the
+// element has only text), children by name, repeated names as arrays.
+json from_xml(const pugi::xml_node& n) {
+  json o = json::object();
+  std::string text;
+  for (const auto& a : n.attributes()) o["@" + std::string(a.name())] = a.value();
+  for (const auto& c : n.children()) {
+    if (c.type() == pugi::node_pcdata || c.type() == pugi::node_cdata) {
+      text += c.value();
+    } else if (c.type() == pugi::node_element) {
+      auto v = from_xml(c);
+      auto& slot = o[c.name()];
+      if (slot.is_null()) slot = std::move(v);
+      else {
+        if (!slot.is_array()) slot = json::array({slot});
+        slot.push_back(std::move(v));
+      }
+    }
+  }
+  if (o.empty()) return text;
+  if (!text.empty()) o["#text"] = text;
+  return o;
+}
+
+void to_xml(pugi::xml_node n, const json& v) {
+  if (!v.is_object()) {
+    n.text().set((v.is_string() ? v.get<std::string>() : v.dump()).c_str());
+    return;
+  }
+  for (const auto& [k, x] : v.items()) {
+    if (k == "#text") n.append_child(pugi::node_pcdata).set_value(to_string(x).value_or("").c_str());
+    else if (k.starts_with('@')) n.append_attribute(k.c_str() + 1) = to_string(x).value_or("").c_str();
+    else if (x.is_array())
+      for (const auto& e : x) to_xml(n.append_child(k.c_str()), e);
+    else to_xml(n.append_child(k.c_str()), x);
+  }
+}
+
+// mode toJson: XML string in `value` -> {root: ...}. mode toXml: JSON `value` -> XML string; a
+// single-key object names the root, anything else is wrapped in <root>.
+json xml_op(const json& p) {
+  if (p.value("mode", "toJson") == "toXml") {
+    auto v = p.value("value", json::object());
+    if (v.is_string()) v = json::parse(v.get<std::string>());
+    if (!(v.is_object() && v.size() == 1)) v = {{"root", v}};
+    pugi::xml_document doc;
+    to_xml(doc, v);
+    std::ostringstream os;
+    doc.save(os, "", pugi::format_raw | pugi::format_no_declaration);
+    return os.str();
+  }
+  pugi::xml_document doc;
+  const auto src = text_of(p);
+  if (const auto r = doc.load_buffer(src.data(), src.size()); !r)
+    throw std::runtime_error(std::string("invalid XML: ") + r.description());
+  const auto root = doc.document_element();
+  return {{root.name(), from_xml(root)}};
+}
+
 // Runs op on each item's resolved parameters and stores the result at outputField.
 template <class F>
 Outputs per_item(NodeContext& ctx, F op) {
@@ -777,5 +911,7 @@ Outputs per_item(NodeContext& ctx, F op) {
 
 Outputs date_time(NodeContext& ctx) { return per_item(ctx, date_op); }
 Outputs crypto_node(NodeContext& ctx) { return per_item(ctx, crypto_op); }
+Outputs html_node(NodeContext& ctx) { return per_item(ctx, html_op); }
+Outputs xml_node(NodeContext& ctx) { return per_item(ctx, xml_op); }
 
 }  // namespace sutra
