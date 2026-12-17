@@ -13,7 +13,7 @@ RUN pnpm build
 # bookworm = glibc 2.36, the same glibc as the distroless runtime below.
 FROM gcc:14-bookworm AS engine
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ninja-build zip unzip curl git pkg-config linux-libc-dev python3-pip \
+      ninja-build zip unzip curl git pkg-config linux-libc-dev python3-pip bison flex \
  && pip install --break-system-packages cmake==3.31.6 \
  && rm -rf /var/lib/apt/lists/*
 # arm64 has no prebuilt vcpkg tools; use the system cmake/ninja everywhere.

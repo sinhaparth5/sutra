@@ -119,6 +119,14 @@ Outputs drive_upload(NodeContext& ctx, std::stop_token stop);
 std::pair<Items, std::string> gmail_poll(const nlohmann::json& params, const std::string& cursor,
                                          NodeContext& ctx, std::stop_token stop);
 
+// core/postgres.cpp, one connection per run, `postgres` credential {host, port, database, user,
+// password, sslMode}. Per item, operation executeQuery runs `query` with `queryParams` bound as
+// $1.. (never spliced into the SQL); insert / update write `values` {column: value} into
+// schema.table (update: the row whose keyColumn equals values[keyColumn]), RETURNING *. Each row
+// is one item: bool/int/float/json as JSON, NULL as null, numeric and the rest as Postgres's text
+// (timestamps in UTC, ISO). A statement without rows yields {rowCount}.
+Outputs postgres_node(NodeContext& ctx, std::stop_token stop);
+
 // core/triggers.cpp. rssTrigger poll: the RSS 2.0 / Atom entries of params.url ({id, title, link,
 // published, summary}, oldest first) whose id is not in `cursor`, a JSON array of the ids seen
 // last time, and the new cursor. An empty cursor yields none.

@@ -214,6 +214,7 @@ Field names are dot paths (`a.b.0`). Unless noted, parameters are resolved on th
 | `googleSheets.readRows` | `credential` (`google`), `spreadsheetId`, `range` (default `Sheet1`), `headerRow` (default true) | One item per row, keyed by the header row (or `"0"`, `"1"`, ... without one), plus `row_number`. |
 | `googleSheets.updateRow` | `credential` (`google`), `spreadsheetId`, `sheet` (default `Sheet1`), `keyColumn`, `values` (object by header name) | Per item: the first row whose `keyColumn` equals `values[keyColumn]` gets the other `values`; outputs the whole row plus `row_number`. No match fails the item. |
 | `googleDrive.upload` | `credential` (`google`), `name`, `data` (base64), `mimeType`, `folderId` | Per item; outputs `{id, name, mimeType, size, webViewLink}`. |
+| `postgres` | `credential` (`postgres`: host, port, database, user, password, sslMode), `operation` `executeQuery` (default) \| `insert` \| `update`; executeQuery: `query`, `queryParams` (list, bound as `$1`, `$2`, ...); insert/update: `schema` (default `public`), `table`, `values` `{column: value}`, update: `keyColumn` | Per item, on one connection per run. Every row is an item: bool, integer, float and json/jsonb columns as JSON values, NULL as null, `numeric` and every other type as Postgres prints it (timestamps in UTC, ISO). insert and update return the written rows; a statement with no rows yields `{rowCount}`. Values are always bound as parameters, never put into the SQL text. Stopping the execution cancels the running query. |
 
 ### `httpRequest` parameters
 

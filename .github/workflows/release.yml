@@ -49,7 +49,7 @@ jobs:
           path: ui/dist
       - name: Install build tools
         run: |
-          apt-get update && apt-get install -y ninja-build zip unzip jq linux-libc-dev python3-pip
+          apt-get update && apt-get install -y ninja-build zip unzip jq linux-libc-dev python3-pip bison flex
           pip install --break-system-packages cmake==3.31.6
       - name: Tag matches the project version
         run: |

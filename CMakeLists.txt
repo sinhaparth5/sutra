@@ -27,6 +27,7 @@ find_package(qjs CONFIG REQUIRED)
 find_package(croncpp CONFIG REQUIRED)
 find_package(lexbor CONFIG REQUIRED)
 find_package(pugixml CONFIG REQUIRED)
+find_package(PostgreSQL REQUIRED)
 
 if(NOT SUTRA_GIT_SHA)  # -DSUTRA_GIT_SHA=<sha> where there is no .git (the Dockerfile)
   execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -92,7 +93,7 @@ target_compile_definitions(sutra_core PUBLIC
   SUTRA_VERSION="${PROJECT_VERSION}" SUTRA_GIT_SHA="${SUTRA_GIT_SHA}")
 target_link_libraries(sutra_core PUBLIC Boost::beast Boost::asio ZLIB::ZLIB unofficial::sqlite3::sqlite3
   nlohmann_json::nlohmann_json PRIVATE zstd::libzstd CURL::libcurl OpenSSL::Crypto qjs croncpp::croncpp
-  lexbor::lexbor_static pugixml::pugixml
+  lexbor::lexbor_static pugixml::pugixml PostgreSQL::PostgreSQL
   sutra_warnings)
 
 add_executable(sutra engine/src/main.cpp)

@@ -25,6 +25,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | [`manualTrigger`](#manualtrigger) | yes | 0 | `main` |
 | [`merge`](#merge) |  | any number | `main` |
 | [`noOp`](#noop) |  | 1 | `main` |
+| [`postgres`](#postgres) |  | 1 | `main` |
 | [`removeDuplicates`](#removeduplicates) |  | 1 | `main` |
 | [`respondToWebhook`](#respondtowebhook) |  | 1 | `main` |
 | [`rssTrigger`](#rsstrigger) | yes | 0 | `main` |
@@ -235,6 +236,19 @@ Behaviour: [workflow-format.md](workflow-format.md#output-ports).
 ## noOp
 
 No parameters.
+
+## postgres
+
+| Parameter | Type | Required |
+|---|---|---|
+| `credential` | string | yes |
+| `keyColumn` | string |  |
+| `operation` | `"executeQuery"` \| `"insert"` \| `"update"` |  |
+| `query` | string |  |
+| `queryParams` | array |  |
+| `schema` | string |  |
+| `table` | string |  |
+| `values` | object |  |
 
 ## removeDuplicates
 

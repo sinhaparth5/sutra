@@ -8,7 +8,7 @@ Most nodes take a `baseUrl` parameter, defaulting to the public API, for self-ho
 
 The `s3.*` nodes sign with AWS SigV4 and work with any S3-compatible store: set `endpoint` (and `region`; `auto` for Cloudflare R2). Objects travel as base64 `data`, the same shape `googleDrive.download` and `s3.download` produce.
 
-Postgres and MySQL nodes are not built yet.
+Postgres is a native node, `postgres` (credential type `postgres`); see [workflow-format.md](workflow-format.md#data-shaping-nodes). A MySQL node is not built yet.
 
 | Node | Credential type (fields) | What it does |
 |---|---|---|

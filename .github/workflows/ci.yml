@@ -51,9 +51,18 @@ jobs:
           - { cc: gcc-14, cxx: g++-14, preset: ci }
           - { cc: clang-19, cxx: clang++-19, preset: ci }
           - { cc: clang-19, cxx: clang++-19, preset: ci-tsan }
+    # The postgres node's tests run against this; they skip where SUTRA_TEST_POSTGRES is unset.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: sutra
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 15
     env:
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
+      SUTRA_TEST_POSTGRES: host=localhost port=5432 dbname=postgres user=postgres password=sutra
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -67,7 +76,7 @@ jobs:
           key: vcpkg-${{ matrix.cc }}-${{ hashFiles('vcpkg.json') }}
           restore-keys: vcpkg-${{ matrix.cc }}-
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 clang-19 libstdc++-14-dev
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 clang-19 libstdc++-14-dev bison flex
       - name: Set up vcpkg
         run: |
           git clone https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
@@ -139,7 +148,7 @@ jobs:
           restore-keys: vcpkg-release-
       - name: Install build tools
         run: |
-          apt-get update && apt-get install -y ninja-build zip unzip jq linux-libc-dev python3-pip
+          apt-get update && apt-get install -y ninja-build zip unzip jq linux-libc-dev python3-pip bison flex
           pip install --break-system-packages cmake==3.31.6
       - name: Set up vcpkg
         run: |

@@ -30,7 +30,7 @@ C++20 execution core · SQLite (WAL) storage · embedded QuickJS · React editor
 - Multi-node / HA clustering (single replica `StatefulSet`; SQLite is the ceiling).
 - Multi-tenant auth / RBAC (single-user or reverse-proxy auth).
 - npm packages inside `Code` nodes.
-- Sub-workflows, loops over the graph (DAG only), human-in-the-loop waits.
+- Loops over the graph (DAG only; see the Kahn's sort row in §4), human-in-the-loop waits.
 
 ### Assumptions
 - Self-hosted, one machine; write load is bounded by webhook rate (~hundreds/s), well inside one SQLite writer.
@@ -87,7 +87,7 @@ IDs are UUIDv7 (time-ordered → good B-tree locality, sortable in the UI).
 | SQLite WAL, 1 writer thread + read pool | Zero ops, zero `SQLITE_BUSY`, single-file backup | Hard ceiling on write throughput; no horizontal scale | Sustained > ~20k row writes/s, or a 2nd replica is required → Postgres backend behind a `Storage` interface |
 | Batched commits (5–10 ms) | 10–50× insert throughput | Up to 10 ms durability lag; crash can lose last batch (`synchronous=NORMAL`) | A user needs strict per-execution durability → per-mode `synchronous=FULL` flag |
 | zstd level 3 on `node_runs` blobs | ~75% less disk | CPU on every write/read; blobs not queryable in SQL | Users need to search run data → store a small JSON summary column alongside |
-| Kahn's sort + `std::jthread` pool | Parallel branches, cooperative cancel | No loops/cycles; cross-node state passed via `$node` only | Loop/batch-over-items nodes are needed → add a sub-graph executor |
+| Kahn's sort + `std::jthread` pool | Parallel branches, cooperative cancel | No loops/cycles; cross-node state passed via `$node` only. Looping over items is `executeWorkflow` with `batchSize` (one sub-run per batch, `examples/loop.json`), not a back edge (#81) | A loop needs state carried between iterations that a sub-run's input can't carry → allow back edges into one loop node only, with one `node_runs` row per iteration |
 | QuickJS-ng, runtime per worker, context per eval | No Node dependency, hard mem/time limits | ~5–20× slower than V8; ES2023 only | Code nodes dominate CPU (profile > 50% in JS) → cache compiled bytecode per expression |
 | Boost.Beast (Asio) for HTTP + WS | One library for REST, WS, webhooks; mature | Verbose; Boost compile time | Throughput target misses by > 2× → uWebSockets |
 | croncpp + C++20 `<chrono>` tzdb | Timezones without a tz library | libstdc++ tzdb needs GCC 14+ and tzdata in the image | Target platform lacks tzdb → `date/tz.h` (Howard Hinnant) |

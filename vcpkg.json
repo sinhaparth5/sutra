@@ -13,6 +13,11 @@
       "features": ["http2", "openssl"]
     },
     "lexbor",
+    {
+      "name": "libpq",
+      "default-features": false,
+      "features": ["openssl"]
+    },
     "nlohmann-json",
     "openssl",
     "pugixml",
