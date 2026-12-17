@@ -239,3 +239,18 @@ test('the top bar title renames the workflow; Escape and an empty name keep the 
   await page.keyboard.press('Control+z')
   await expect(title).toHaveValue('Keys')
 })
+
+test('leaving with unsaved edits asks in our own dialog', async ({ page }) => {
+  const { calls } = await open(page)
+  await arrange(page)
+  const nav = page.getByRole('link', { name: 'Executions' }).first()
+  const dialog = page.getByRole('dialog', { name: 'Unsaved changes' })
+  await nav.click()
+  await dialog.getByRole('button', { name: 'Stay' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page).toHaveURL(/\/workflows\/w1$/)
+  await nav.click()
+  await dialog.getByRole('button', { name: 'Save and leave' }).click()
+  await expect(page).toHaveURL(/\/executions/)
+  expect(calls).toEqual(['save'])
+})

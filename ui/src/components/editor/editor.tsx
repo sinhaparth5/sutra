@@ -55,6 +55,14 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
   Popover,
   PopoverContent,
   PopoverDescription,
@@ -333,10 +341,12 @@ function Canvas({ workflow, types, replay }: Props) {
   useEffect(() => setCrumb({ title: name, dirty, onRename: ro ? undefined : setName }), [name, dirty, ro])
   const hasWebhook = nodes.some((n) => n.data.def.type === 'webhookTrigger' && !n.data.def.disabled)
   useEffect(() => () => setCrumb(null), [])
-  useBlocker({
-    shouldBlockFn: () => !confirm('Discard unsaved changes to this workflow?'),
+  // ponytail: reload/close-tab still shows the browser's own prompt; pages can't restyle beforeunload.
+  const leave = useBlocker({
+    shouldBlockFn: () => true,
     enableBeforeUnload: dirty,
     disabled: !dirty,
+    withResolver: true,
   })
 
   useEffect(() => {
@@ -671,6 +681,32 @@ function Canvas({ workflow, types, replay }: Props) {
             </div>
           )}
           <Shortcuts open={help} onOpenChange={setHelp} />
+          <Dialog open={leave.status === 'blocked'} onOpenChange={(o) => !o && leave.reset?.()}>
+            <DialogContent showCloseButton={false}>
+              <DialogHeader>
+                <DialogTitle>Unsaved changes</DialogTitle>
+                <DialogDescription>Save your changes to “{name}” before leaving?</DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button variant="ghost" onClick={() => leave.reset?.()}>
+                  Stay
+                </Button>
+                <Button variant="destructive" onClick={() => leave.proceed?.()}>
+                  Discard
+                </Button>
+                <Button
+                  disabled={save.isPending}
+                  onClick={() =>
+                    save
+                      .mutateAsync({ version: workflow.version, definition: current })
+                      .then(() => leave.proceed?.())
+                  }
+                >
+                  Save and leave
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
           {inspected && replay && (
             <RunPanel
               workflowId={workflow.id}
