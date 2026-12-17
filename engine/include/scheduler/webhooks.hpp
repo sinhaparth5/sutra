@@ -5,8 +5,8 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
-#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -35,8 +35,9 @@ Webhook parse_webhook(const nlohmann::json& params);
 bool webhooks_clash(const Webhook& a, const Webhook& b);
 
 // Webhook routes by namespace (live /webhook, test /webhook-test) and workflow id. A lookup holds
-// the shared lock only to copy the workflow's routes pointer; set() swaps that pointer under the
-// exclusive lock, so toggling workflows never stalls requests.
+// the lock only to copy the workflow's routes pointer; set() swaps that pointer under it, so
+// toggling workflows never stalls requests. A plain mutex, not shared_mutex: glibc's rwlock
+// prefers readers, and steady webhook traffic starved set() forever.
 // ponytail: map by workflow id, then a linear match over that workflow's few triggers, instead
 // of a full radix tree; every path starts with the workflow id, so nothing else shares a level.
 class WebhookRouter {
@@ -69,7 +70,7 @@ class WebhookRouter {
 
  private:
   Clock now_;
-  mutable std::shared_mutex mu_;
+  mutable std::mutex mu_;
   std::map<std::string, std::shared_ptr<const Flow>, std::less<>> flows_[2];  // [test]
 };
 

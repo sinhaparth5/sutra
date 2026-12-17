@@ -74,8 +74,8 @@ std::vector<unsigned char> argon2id(std::string_view password, std::span<const u
   OSSL_PARAM params[] = {
       OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_PASSWORD, const_cast<char*>(password.data()),
                                         password.size()),
-      OSSL_PARAM_construct_octet_string(
-          OSSL_KDF_PARAM_SALT, const_cast<unsigned char*>(salt.data()), salt.size()),
+      OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_SALT,
+                                        const_cast<unsigned char*>(salt.data()), salt.size()),
       OSSL_PARAM_construct_uint32(OSSL_KDF_PARAM_ITER, &passes),
       OSSL_PARAM_construct_uint32(OSSL_KDF_PARAM_ARGON2_MEMCOST, &mem),
       OSSL_PARAM_construct_uint32(OSSL_KDF_PARAM_ARGON2_LANES, &one),
@@ -96,7 +96,8 @@ bool in_cidr(ip::address a, const std::string& cidr) {
   unsigned short bits = net.is_v4() ? 32 : 128;
   if (slash != cidr.npos) {
     const auto [p, e] = std::from_chars(cidr.data() + slash + 1, cidr.data() + cidr.size(), bits);
-    if (e != std::errc{} || p != cidr.data() + cidr.size()) ec = make_error_code(boost::system::errc::invalid_argument);
+    if (e != std::errc{} || p != cidr.data() + cidr.size())
+      ec = make_error_code(boost::system::errc::invalid_argument);
   }
   if (ec || bits > (net.is_v4() ? 32u : 128u))
     throw std::invalid_argument("invalid --trusted-proxy '" + cidr + "'");
@@ -202,8 +203,8 @@ bool Auth::trusted(const std::string& peer) const {
 std::string Auth::client_ip(const Caller& c) const {
   if (c.forwarded_for.empty() || !trusted(c.peer)) return c.peer;
   const auto comma = c.forwarded_for.rfind(',');  // the hop our proxy appended
-  return std::string{trim(comma == c.forwarded_for.npos ? c.forwarded_for
-                                                        : c.forwarded_for.substr(comma + 1))};
+  return std::string{
+      trim(comma == c.forwarded_for.npos ? c.forwarded_for : c.forwarded_for.substr(comma + 1))};
 }
 
 bool Auth::same_origin(const Caller& c) const {
@@ -211,7 +212,8 @@ bool Auth::same_origin(const Caller& c) const {
   return scheme != c.origin.npos && !c.host.empty() && c.origin.substr(scheme + 3) == c.host;
 }
 
-std::string Auth::cookie(const std::string& value, bool secure, std::chrono::seconds max_age) const {
+std::string Auth::cookie(const std::string& value, bool secure,
+                         std::chrono::seconds max_age) const {
   return std::format("{}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{}", kCookie, value,
                      max_age.count(), secure ? "; Secure" : "");
 }
@@ -269,7 +271,8 @@ Auth::Result Auth::login(const Caller& c, std::string_view password) {
     std::lock_guard lock{mu_};
     // ponytail: in-memory, per process; capped by evicting idle IPs when it grows past 10k.
     if (fails_.size() > 10000)
-      std::erase_if(fails_, [&](const auto& kv) { return now - kv.second.last > std::chrono::hours{1}; });
+      std::erase_if(fails_,
+                    [&](const auto& kv) { return now - kv.second.last > std::chrono::hours{1}; });
     auto& f = fails_[ip];
     if (now - f.last > std::chrono::minutes{15}) f.n = 0;
     if (f.n >= kFreeFails) {

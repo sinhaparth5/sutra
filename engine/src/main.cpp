@@ -171,7 +171,8 @@ int token(std::span<char*> args) {
       std::fprintf(stderr, "token %s created; it is shown only once:\n", tid.c_str());
       std::printf("%s\n", tok.c_str());
     } else if (sub == "list") {
-      for (const auto& line : sutra::server::Auth::list_tokens(c)) std::printf("%s\n", line.c_str());
+      for (const auto& line : sutra::server::Auth::list_tokens(c))
+        std::printf("%s\n", line.c_str());
     } else if (!sutra::server::Auth::revoke_token(c, id)) {
       std::fprintf(stderr, "sutra token: no token %s\n", id.c_str());
       return 1;

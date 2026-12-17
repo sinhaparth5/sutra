@@ -249,7 +249,9 @@ ApiResponse Api::handle(std::string_view method, std::string_view target, std::s
   const auto denied = [](const Auth::Result& a) {
     static constexpr std::string_view codes[] = {"unauthorized", "forbidden", "rate_limited"};
     auto r = reply({{"error",
-                     {{"code", codes[a.status == 401 ? 0 : a.status == 403 ? 1 : 2]},
+                     {{"code", codes[a.status == 401   ? 0
+                                     : a.status == 403 ? 1
+                                                       : 2]},
                       {"message", a.message},
                       {"details", nullptr}}}},
                    a.status);

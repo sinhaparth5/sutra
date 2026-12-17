@@ -85,7 +85,7 @@ WebhookRouter::WebhookRouter(Clock now)
 
 void WebhookRouter::set(bool test, const std::string& workflow_id,
                         std::shared_ptr<const Flow> flow) {
-  std::unique_lock lock{mu_};
+  std::lock_guard lock{mu_};
   auto& m = flows_[test];
   if (flow)
     m.insert_or_assign(workflow_id, std::move(flow));
@@ -98,7 +98,7 @@ std::optional<WebhookRouter::Match> WebhookRouter::find(
     const std::vector<std::string>& path) const {
   std::shared_ptr<const Flow> flow;
   {
-    std::shared_lock lock{mu_};
+    std::lock_guard lock{mu_};
     const auto& m = flows_[test];
     const auto it = m.find(workflow_id);
     if (it == m.end()) return std::nullopt;

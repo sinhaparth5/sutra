@@ -45,8 +45,9 @@ struct Fixture {
   }
 
   sutra::server::ApiResponse login(std::string_view pw, std::string peer = "10.0.0.1") {
-    return api.handle("POST", "/api/v1/auth/login", json{{"password", pw}}.dump(),
-                      {.origin = "http://sutra.test", .host = "sutra.test", .peer = std::move(peer)});
+    return api.handle(
+        "POST", "/api/v1/auth/login", json{{"password", pw}}.dump(),
+        {.origin = "http://sutra.test", .host = "sutra.test", .peer = std::move(peer)});
   }
   std::string token() {
     return writer.submit([](sutra::storage::Connection& c) { return Auth::create_token(c, "t"); })
@@ -90,13 +91,15 @@ TEST_CASE("auth: off until a password is set; then every route needs a session o
   const auto tok = f.token();
   CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.authorization = "Bearer " + tok}).status ==
         200);
-  CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.authorization = "Bearer sutra_nope"})
-            .status == 401);
+  CHECK(
+      f.api.handle("GET", "/api/v1/workflows", "", {.authorization = "Bearer sutra_nope"}).status ==
+      401);
   std::string id;
-  f.writer.submit([&](sutra::storage::Connection& c) {
-           id = Auth::list_tokens(c).at(0).substr(0, Auth::list_tokens(c).at(0).find('\t'));
-           CHECK(Auth::revoke_token(c, id));
-         })
+  f.writer
+      .submit([&](sutra::storage::Connection& c) {
+        id = Auth::list_tokens(c).at(0).substr(0, Auth::list_tokens(c).at(0).find('\t'));
+        CHECK(Auth::revoke_token(c, id));
+      })
       .get();
   CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.authorization = "Bearer " + tok}).status ==
         401);
@@ -170,9 +173,10 @@ TEST_CASE("auth: a trusted proxy's header logs in; untrusted peers cannot forge 
   CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.peer = "10.2.0.1", .proxy_user = "ann"})
             .status == 401);
   CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.peer = "10.1.2.3"}).status == 401);
-  CHECK(f.api
-            .handle("POST", "/api/v1/workflows", "{}",
-                    {.origin = "https://evil.test", .host = "s", .peer = "10.1.2.3",
-                     .proxy_user = "ann"})
-            .status == 403);
+  CHECK(
+      f.api
+          .handle(
+              "POST", "/api/v1/workflows", "{}",
+              {.origin = "https://evil.test", .host = "s", .peer = "10.1.2.3", .proxy_user = "ann"})
+          .status == 403);
 }

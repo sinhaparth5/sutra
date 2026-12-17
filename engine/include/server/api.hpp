@@ -58,7 +58,9 @@ class Api {
     return auth_ ? auth_->check(caller, true) : Auth::Result{};
   }
   // The header a trusted proxy names the user in (--trust-proxy-auth), or empty.
-  std::string_view proxy_header() const { return auth_ ? auth_->proxy_header() : ""; }
+  std::string_view proxy_header() const {
+    return auth_ ? std::string_view{auth_->proxy_header()} : std::string_view{};
+  }
 
   // /webhook/<workflow id>/<path> and /webhook-test/...: runs the matching webhookTrigger with
   // {headers, params, query, body}. `done` gets exactly one reply: maybe before this returns,

@@ -40,7 +40,8 @@ TEST_CASE("fresh database migrates to latest and re-running is a no-op") {
     auto& w = db.writer();
     CHECK(schema_version(w) == 7);
     CHECK(count(w, "PRAGMA auto_vacuum") == 2);  // INCREMENTAL
-    for (auto t : {"workflows", "executions", "node_runs", "pinned_data", "credentials", "users", "sessions", "tokens"})
+    for (auto t : {"workflows", "executions", "node_runs", "pinned_data", "credentials", "users",
+                   "sessions", "tokens"})
       CHECK(has_table(w, t));
     migrate(w);
     CHECK(count(w, "SELECT count(*) FROM schema_migrations") == 7);

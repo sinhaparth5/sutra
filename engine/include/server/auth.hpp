@@ -33,8 +33,9 @@ struct Caller {
 class Auth {
  public:
   struct Options {
-    std::string proxy_header;                 // --trust-proxy-auth; empty = off
-    std::vector<std::string> trusted_proxies;  // CIDRs; the header and X-Forwarded-For count only from these
+    std::string proxy_header;  // --trust-proxy-auth; empty = off
+    std::vector<std::string>
+        trusted_proxies;  // CIDRs; the header and X-Forwarded-For count only from these
     std::chrono::hours session_ttl{24 * 7};
   };
   struct Result {

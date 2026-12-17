@@ -41,7 +41,8 @@ struct Server {
   sutra::Executor executor{pool, sutra::builtin_registry(), &writer};
   sutra::ExecutionQueue queue;
   sutra::server::Api api;
-  explicit Server(sutra::ExecutionQueue::Options q = {}) : queue{executor, &writer, q}, api{db, writer, queue} {}
+  explicit Server(sutra::ExecutionQueue::Options q = {})
+      : queue{executor, &writer, q}, api{db, writer, queue} {}
   ~Server() {
     // Members are destroyed after this body; remove the directory last.
     std::error_code ec;
@@ -121,7 +122,6 @@ TEST_CASE("api: node types, routing and auth", "[api]") {
             .starts_with("ReferenceError"));
   CHECK(preview({{"expression", "{{ while(true){} }}"}}).second.contains("error"));
   CHECK(preview({{"expression", 1}}).first == 400);
-
 }
 
 TEST_CASE("api: workflow CRUD with optimistic concurrency", "[api]") {

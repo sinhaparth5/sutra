@@ -93,7 +93,8 @@ Caller caller(const Request& req, const tcp::socket& socket, std::string_view pr
           .host = req[http::field::host],
           .peer = ec ? "" : peer.address().to_string(),
           .forwarded_for = req["X-Forwarded-For"],
-          .proxy_user = proxy_header.empty() ? std::string_view{} : std::string_view{req[proxy_header]}};
+          .proxy_user =
+              proxy_header.empty() ? std::string_view{} : std::string_view{req[proxy_header]}};
 }
 
 Response handle(const Request& req, const ServerOptions& opts, const tcp::socket& socket) {
