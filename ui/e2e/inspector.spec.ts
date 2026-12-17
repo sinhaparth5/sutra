@@ -244,6 +244,11 @@ test('repeatable groups: setFields rows and if conditions', async ({ page }) => 
   await d.getByLabel('Type', { exact: true }).first().selectOption('number')
   await monaco(page, 'Value', '5')
   await d.getByRole('button', { name: 'Remove fields 2' }).click()
+  // The filled entry folds to one summary line and reopens on click.
+  const entry = d.getByRole('button', { name: 'total · number · 5' })
+  await expect(entry).toHaveAttribute('aria-expanded', 'false')
+  await entry.click()
+  await expect(d.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('total')
   await d.getByRole('button', { name: 'Add remove' }).click()
   await d.getByRole('textbox', { name: 'Remove 1', exact: true }).fill('tmp')
   await page.keyboard.press('Escape')

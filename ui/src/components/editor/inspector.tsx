@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Braces, Pin, PinOff, Plus, Trash2 } from 'lucide-react'
+import { Braces, ChevronRight, Pin, PinOff, Plus, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
@@ -65,7 +65,7 @@ export function Inspector(props: {
 
   // Narrow screens: one pane at a time, by tab. md and up: all three side by side.
   const pane =
-    'flex min-h-0 flex-col overflow-auto data-[state=inactive]:hidden md:data-[state=inactive]:flex'
+    'flex min-h-0 flex-col overflow-auto p-1 data-[state=inactive]:hidden md:data-[state=inactive]:flex'
   return (
     <Dialog open onOpenChange={(o) => !o && props.onClose()}>
       <DialogContent className="flex h-[90svh] flex-col gap-3 p-3 sm:max-w-[min(96vw,1400px)] max-sm:h-svh max-sm:max-w-full max-sm:rounded-none">
@@ -416,7 +416,7 @@ function Select(props: {
       aria-label={props.label}
       value={props.value}
       onChange={(e) => props.onChange(e.target.value || undefined)}
-      className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm dark:bg-input/30"
+      className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
     >
       <option value="">—</option>
       {props.options.map((o) => (
@@ -599,51 +599,56 @@ function Fixed({ label, schema, value, onChange, sample }: FieldProps) {
           onChange={onChange}
         />
       )
-    case 'group': {
-      const obj = (value ?? {}) as Params
+    case 'group':
       return (
         <div className="flex flex-col gap-3 rounded-lg border p-3">
-          {Object.entries(schema.properties!).map(([k, s]) => (
-            <Field
-              key={k}
-              label={labelize(k)}
-              required={schema.required?.includes(k)}
-              schema={s}
-              value={obj[k]}
-              onChange={(v) => onChange(setKey(obj, k, v))}
-              sample={sample}
-            />
-          ))}
+          <GroupFields schema={schema} value={value} onChange={onChange} sample={sample} />
         </div>
       )
-    }
     case 'list': {
       const list = Array.isArray(value) ? value : []
       const item = itemsOf(schema)
       return (
         <div className="flex flex-col gap-2">
-          {list.map((v, i) => (
+          {list.map((v, i) =>
             // Index keys: entries have no ids, and removing re-mounts the ones after it.
-            <div key={`${i}-${list.length}`} className="flex items-start gap-1">
-              <div className="min-w-0 flex-1">
-                <Fixed
-                  label={`${label} ${i + 1}`}
+            kindOf(item) === 'group' ? (
+              <Entry
+                key={`${i}-${list.length}`}
+                schema={item}
+                value={v}
+                removeLabel={`Remove ${label} ${i + 1}`}
+                onRemove={() => onChange(list.filter((_, j) => j !== i))}
+              >
+                <GroupFields
                   schema={item}
                   value={v}
                   onChange={(nv) => onChange(list.map((x, j) => (j === i ? nv : x)))}
                   sample={sample}
                 />
+              </Entry>
+            ) : (
+              <div key={`${i}-${list.length}`} className="flex items-start gap-1">
+                <div className="min-w-0 flex-1">
+                  <Fixed
+                    label={`${label} ${i + 1}`}
+                    schema={item}
+                    value={v}
+                    onChange={(nv) => onChange(list.map((x, j) => (j === i ? nv : x)))}
+                    sample={sample}
+                  />
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Remove ${label} ${i + 1}`}
+                  onClick={() => onChange(list.filter((_, j) => j !== i))}
+                >
+                  <Trash2 />
+                </Button>
               </div>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Remove ${label} ${i + 1}`}
-                onClick={() => onChange(list.filter((_, j) => j !== i))}
-              >
-                <Trash2 />
-              </Button>
-            </div>
-          ))}
+            ),
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -702,6 +707,70 @@ function Fixed({ label, schema, value, onChange, sample }: FieldProps) {
     case 'json':
       return <Json label={label} value={value} onChange={onChange} />
   }
+}
+
+function GroupFields({ schema, value, onChange, sample }: Omit<FieldProps, 'label'>) {
+  const obj = (value ?? {}) as Params
+  return Object.entries(schema.properties!).map(([k, s]) => (
+    <Field
+      key={k}
+      label={labelize(k)}
+      required={schema.required?.includes(k)}
+      schema={s}
+      value={obj[k]}
+      onChange={(v) => onChange(setKey(obj, k, v))}
+      sample={sample}
+    />
+  ))
+}
+
+const brief = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v))
+
+/** A list entry as one summary line ("total · number · 5"); click to edit. New (empty) ones start open. */
+function Entry(props: {
+  schema: Schema
+  value: unknown
+  removeLabel: string
+  onRemove: () => void
+  children: ReactNode
+}) {
+  const obj = (props.value ?? {}) as Params
+  const [open, setOpen] = useState(() => Object.keys(obj).length === 0)
+  const parts = Object.keys(props.schema.properties!)
+    .map((k) => obj[k])
+    .filter((v) => v !== undefined && v !== '')
+  return (
+    <div className="rounded-lg border">
+      <div className="flex items-center gap-1 pr-1">
+        <button
+          type="button"
+          aria-expanded={open}
+          title={parts.map(brief).join(' · ')}
+          onClick={() => setOpen(!open)}
+          className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <ChevronRight className={`size-4 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`} />
+          {parts.length ? (
+            <span className="truncate">
+              <span className="font-medium">{brief(parts[0])}</span>
+              {parts.slice(1).map((p, i) => (
+                <span key={i} className="text-muted-foreground">
+                  {' '}
+                  · {brief(p)}
+                </span>
+              ))}
+            </span>
+          ) : (
+            <span className="text-muted-foreground italic">Not set</span>
+          )}
+        </button>
+        <Button variant="ghost" size="icon-sm" aria-label={props.removeLabel} onClick={props.onRemove}>
+          <Trash2 />
+        </Button>
+      </div>
+      {open && <div className="flex flex-col gap-3 border-t p-3">{props.children}</div>}
+    </div>
+  )
 }
 
 /** Free JSON (strings need quotes): written back only while it parses. */
