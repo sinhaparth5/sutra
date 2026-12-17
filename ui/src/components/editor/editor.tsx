@@ -93,6 +93,7 @@ function Canvas({ workflow, types, replay }: Props) {
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(initial.nodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>(initial.edges)
   const [saved, setSaved] = useState({ version: workflow.version, json: initial.json })
+  const [name, setName] = useState(workflow.definition.name)
   const [palette, setPalette] = useState(false)
   const [help, setHelp] = useState(false)
   const [inspecting, setInspecting] = useState<string>()
@@ -139,8 +140,8 @@ function Canvas({ workflow, types, replay }: Props) {
   )
 
   const current = useMemo(
-    () => toDefinition(workflow.definition, nodes, edges),
-    [workflow.definition, nodes, edges],
+    () => ({ ...toDefinition(workflow.definition, nodes, edges), name }),
+    [workflow.definition, nodes, edges, name],
   )
   const json = JSON.stringify(current)
   const dirty = json !== saved.json
@@ -154,6 +155,7 @@ function Canvas({ workflow, types, replay }: Props) {
       const sel = new Set(nodes.filter((n) => n.selected).map((n) => n.id))
       setNodes(next.nodes.map((n) => ({ ...n, selected: sel.has(n.id) })))
       setEdges(next.edges)
+      setName(workflow.definition.name)
     }
   }
 
@@ -172,7 +174,9 @@ function Canvas({ workflow, types, replay }: Props) {
     const at = h.at + step
     if (at < 0 || at >= h.stack.length) return
     h.at = at
-    const f = toFlow(JSON.parse(h.stack[at]!) as Workflow['definition'])
+    const def = JSON.parse(h.stack[at]!) as Workflow['definition']
+    const f = toFlow(def)
+    setName(def.name)
     setNodes(f.nodes)
     setEdges(f.edges)
   }
@@ -262,7 +266,7 @@ function Canvas({ workflow, types, replay }: Props) {
     }
   })
 
-  useEffect(() => setCrumb({ title: current.name, dirty }), [current.name, dirty])
+  useEffect(() => setCrumb({ title: name, dirty, onRename: ro ? undefined : setName }), [name, dirty, ro])
   const hasWebhook = nodes.some((n) => n.data.def.type === 'webhookTrigger' && !n.data.def.disabled)
   useEffect(() => () => setCrumb(null), [])
   useBlocker({

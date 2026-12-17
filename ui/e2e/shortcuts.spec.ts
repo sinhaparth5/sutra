@@ -184,3 +184,25 @@ test('shortcuts stay quiet while typing in a field', async ({ page }) => {
   await expect(nodes).toHaveCount(3)
   expect(calls).toEqual(['save'])
 })
+
+test('the top bar title renames the workflow; Escape and an empty name keep the old one', async ({
+  page,
+}) => {
+  const { wf, save } = await open(page)
+  const title = page.getByRole('textbox', { name: 'Workflow name' })
+  await title.fill('Nope')
+  await title.press('Escape')
+  await title.fill('  ')
+  await title.press('Enter')
+  await expect(title).toHaveValue('Keys')
+  await expect(save).toHaveText('Saved')
+  await title.fill('Daily report')
+  await title.press('Enter')
+  await expect(save).toHaveText('Save')
+  await page.keyboard.press('Control+s')
+  await expect(save).toHaveText('Saved')
+  expect(wf.definition.name).toBe('Daily report')
+  expect(wf.name).toBe('Daily report')
+  await page.keyboard.press('Control+z')
+  await expect(title).toHaveValue('Keys')
+})

@@ -60,7 +60,11 @@ export function TopBar() {
         {crumb && (
           <>
             <ChevronRight className="size-3.5" />
-            <span className="max-w-64 truncate font-medium text-foreground">{crumb.title}</span>
+            {crumb.onRename ? (
+              <RenameInput key={crumb.title} title={crumb.title} onRename={crumb.onRename} />
+            ) : (
+              <span className="max-w-64 truncate font-medium text-foreground">{crumb.title}</span>
+            )}
             {crumb.dirty && (
               <span title="Unsaved changes" className="size-1.5 rounded-full bg-warning">
                 <span className="sr-only">Unsaved changes</span>
@@ -100,5 +104,28 @@ export function TopBar() {
         </Button>
       </div>
     </header>
+  )
+}
+
+/** Click to edit; Enter or leaving the field renames, Escape or an empty name puts the old one back. */
+function RenameInput(props: { title: string; onRename: (title: string) => void }) {
+  return (
+    <input
+      aria-label="Workflow name"
+      title="Rename workflow"
+      defaultValue={props.title}
+      size={Math.max(props.title.length, 8)}
+      maxLength={200}
+      className="max-w-64 truncate rounded-md bg-transparent px-1 py-0.5 font-medium text-foreground outline-none hover:bg-muted focus:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+      onBlur={(e) => {
+        const v = e.currentTarget.value.trim()
+        if (v && v !== props.title) props.onRename(v)
+        else e.currentTarget.value = props.title
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') e.currentTarget.value = props.title
+        if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
+      }}
+    />
   )
 }
