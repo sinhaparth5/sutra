@@ -104,6 +104,17 @@ const meta: Record<string, { label: string; group: Group; params?: Record<string
     group: 'Actions',
     params: { credential: '', name: '', data: '{{ $json.data }}' },
   },
+  aiAgent: {
+    label: 'AI Agent',
+    group: 'Actions',
+    params: {
+      provider: 'anthropic',
+      credential: '',
+      model: 'claude-opus-5-5',
+      prompt: '{{ $json.message }}',
+      tools: [],
+    },
+  },
   executeCommand: { label: 'Execute command', group: 'Actions', params: { command: '' } },
   respondToWebhook: { label: 'Respond to webhook', group: 'Actions' },
 }

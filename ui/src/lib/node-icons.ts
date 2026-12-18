@@ -1,5 +1,6 @@
 import {
   ArrowUpDown,
+  Bot,
   CodeXml,
   FileCode,
   Mail,
@@ -58,6 +59,7 @@ const icons: Record<string, LucideIcon> = {
   html: CodeXml,
   xml: FileCode,
   sendEmail: Mail,
+  aiAgent: Bot,
   code: Code,
   httpRequest: Globe,
   executeCommand: Terminal,

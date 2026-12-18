@@ -1,0 +1,17 @@
+{
+  "edges": [
+    {"source": "01936f3a-0000-7000-8000-0000000000e1", "sourcePort": "main", "target": "01936f3a-0000-7000-8000-0000000000e2", "targetPort": 0}
+  ],
+  "name": "Tool: lookup order",
+  "nodes": [
+    {"id": "01936f3a-0000-7000-8000-0000000000e1", "name": "Order number", "type": "executeWorkflowTrigger",
+     "parameters": {"inputSchema": {
+       "type": "object",
+       "properties": {"order": {"type": "integer", "description": "The order number"}},
+       "required": ["order"]
+     }}},
+    {"id": "01936f3a-0000-7000-8000-0000000000e2", "name": "Find order", "type": "code",
+     "parameters": {"code": "// Stands in for a database or shop API lookup.\nconst orders = {\n  1042: { status: 'shipped', items: ['Blue kettle'], tracking: 'https://track.example.com/1042' },\n  1043: { status: 'processing', items: ['Tea set'] },\n}\nconst n = items[0].json.order\nreturn orders[n] ? { order: n, ...orders[n] } : { order: n, error: 'no such order' }"}}
+  ],
+  "version": 1
+}

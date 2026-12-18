@@ -31,6 +31,7 @@ struct Fixture {
             .respond = {},
             .credential = {},
             .run_workflow = {},
+            .workflow = {},
             .tables = {}} {}
 };
 

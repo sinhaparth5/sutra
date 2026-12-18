@@ -32,6 +32,34 @@ const runs: Record<string, unknown> = {
     ],
   },
   n5: { output: Array.from({ length: 5000 }, (_, i) => ({ json: { i }, port: 'main' })) },
+  n11: {
+    output: [
+      {
+        port: 'main',
+        json: {
+          text: 'Order 7 has shipped.',
+          iterations: 2,
+          usage: { inputTokens: 40, outputTokens: 13 },
+          toolCalls: [
+            {
+              iteration: 1,
+              name: 'lookup_order',
+              input: { order: 7 },
+              output: [{ status: 'shipped' }],
+              durationMs: 9,
+            },
+            {
+              iteration: 1,
+              name: 'send_email',
+              input: { to: 'a@b.c' },
+              error: 'smtp is down',
+              durationMs: 3,
+            },
+          ],
+        },
+      },
+    ],
+  },
 }
 
 /** Mocks the engine: one workflow with a node of every type, a three-node chain and its last run. */
@@ -148,18 +176,23 @@ async function monaco(page: Page, label: string, text: string) {
 }
 
 test('every parameter of every built-in node takes an expression and saves', async ({ page }) => {
-  test.setTimeout(120_000) // ~80 fields across 11 drawers, each JSON field mounting a Monaco
+  test.setTimeout(120_000) // ~90 fields across 12 drawers, each JSON field mounting a Monaco
   const m = await open(page)
   const expected: Record<string, Record<string, unknown>> = {}
   for (const [i, t] of types.entries()) {
     await m.inspect(t.type)
     const props = Object.entries(
-      (t.parameters as { properties?: Record<string, { editor?: string }> }).properties ?? {},
+      (
+        t.parameters as {
+          properties?: Record<string, { editor?: string; credentialType?: string; format?: string }>
+        }
+      ).properties ?? {},
     )
     if (!props.length) await expect(m.dialog.getByText('This node has no parameters.')).toBeVisible()
     const want: Record<string, unknown> = {}
     for (const [k, s] of props) {
       if (s.editor) continue // Code's body is JavaScript, edited in Monaco (next test)
+      if (s.credentialType || s.format) continue // pickers (credential, data table) have no expression mode
       const label = k
         .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
         .toLowerCase()
@@ -371,4 +404,17 @@ test('output pane: ports, console, table view, virtualized rows, pin and unpin',
   await page.keyboard.press('Escape')
   await expect(http.getByRole('img', { name: 'Pinned data' })).toBeHidden()
   expect(m.pinCalls).toEqual(['PUT n2', 'PUT n2', 'DELETE n2'])
+})
+
+test('aiAgent output shows its tool calls as an expandable trace', async ({ page }) => {
+  const m = await open(page)
+  await m.inspect('aiAgent')
+  const trace = m.dialog.getByRole('region', { name: 'Agent trace' })
+  await expect(trace).toContainText('2 model calls · 2 tool calls · 40 in / 13 out tokens')
+  await expect(trace).toContainText('Order 7 has shipped.')
+  await expect(trace.getByText('"shipped"')).toBeHidden()
+  await trace.getByText('1. lookup_order').click()
+  await expect(trace.getByText('"shipped"')).toBeVisible()
+  await trace.getByText('1. send_email').click()
+  await expect(trace.getByText('smtp is down')).toBeVisible()
 })

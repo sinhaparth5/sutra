@@ -43,6 +43,7 @@ Items run(const json& cred, json params,
                   .respond = {},
                   .credential = [&](const std::string&, std::string_view) { return cred; },
                   .run_workflow = {},
+                  .workflow = {},
                   .tables = {}};
   return mysql_node(ctx, {}).at("main");
 }
@@ -172,6 +173,7 @@ TEST_CASE("mysql: stopping the execution kills the running query", "[mysql]") {
                   .respond = {},
                   .credential = [&](const std::string&, std::string_view) { return cred; },
                   .run_workflow = {},
+                  .workflow = {},
                   .tables = {}};
   std::stop_source stop;
   std::jthread stopper{[&] {

@@ -33,6 +33,7 @@ NodeContext context(const Node& node, std::vector<Items> inputs = {}) {
           .respond = {},
           .credential = {},
           .run_workflow = {},
+          .workflow = {},
           .tables = {}};
 }
 

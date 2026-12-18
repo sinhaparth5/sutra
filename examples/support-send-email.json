@@ -1,0 +1,21 @@
+{
+  "edges": [
+    {"source": "01936f3a-0000-7000-8000-0000000000f1", "sourcePort": "main", "target": "01936f3a-0000-7000-8000-0000000000f2", "targetPort": 0}
+  ],
+  "name": "Tool: send email",
+  "nodes": [
+    {"id": "01936f3a-0000-7000-8000-0000000000f1", "name": "Email", "type": "executeWorkflowTrigger",
+     "parameters": {"inputSchema": {
+       "type": "object",
+       "properties": {
+         "to": {"type": "string", "description": "Recipient address"},
+         "subject": {"type": "string"},
+         "body": {"type": "string", "description": "Plain text"}
+       },
+       "required": ["to", "subject", "body"]
+     }}},
+    {"id": "01936f3a-0000-7000-8000-0000000000f2", "name": "Send", "type": "sendEmail",
+     "parameters": {"credential": "smtp", "from": "support@example.com", "to": "{{ $json.to }}", "subject": "{{ $json.subject }}", "text": "{{ $json.body }}"}}
+  ],
+  "version": 1
+}

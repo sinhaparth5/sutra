@@ -5,6 +5,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | Node | Trigger | Inputs | Output ports |
 |---|---|---|---|
 | [`aggregate`](#aggregate) |  | 1 | `main` |
+| [`aiAgent`](#aiagent) |  | 1 | `main` |
 | [`code`](#code) |  | 1 | `main` |
 | [`crypto`](#crypto) |  | 1 | `main` |
 | [`dataTable`](#datatable) |  | 1 | `main`, `true`, `false` |
@@ -49,6 +50,25 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 |---|---|---|
 | `fields` | array of object {`as`, `field`, `operation`, `separator`} |  |
 | `groupBy` | array of string |  |
+
+## aiAgent
+
+| Parameter | Type | Required |
+|---|---|---|
+| `baseUrl` | string |  |
+| `credential` | string |  |
+| `maxIterations` | integer |  |
+| `maxTokens` | integer |  |
+| `maxTotalTokens` | integer |  |
+| `memoryTable` | string |  |
+| `model` | string | yes |
+| `prompt` | string | yes |
+| `provider` | `"anthropic"` \| `"openai"` \| `"ollama"` |  |
+| `sessionId` | string |  |
+| `systemPrompt` | string |  |
+| `temperature` | number |  |
+| `toolTimeoutMs` | integer |  |
+| `tools` | array of object {`description`, `name`, `workflowId`} |  |
 
 ## code
 
@@ -124,7 +144,9 @@ Behaviour: [workflow-format.md](workflow-format.md#executecommand-parameters).
 
 ## executeWorkflowTrigger
 
-No parameters.
+| Parameter | Type | Required |
+|---|---|---|
+| `inputSchema` | any |  |
 
 ## filter
 

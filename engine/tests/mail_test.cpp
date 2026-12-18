@@ -98,6 +98,7 @@ Outputs send(const json& params, const json& cred) {
                   .respond = {},
                   .credential = [&](const std::string&, std::string_view) { return cred; },
                   .run_workflow = {},
+                  .workflow = {},
                   .tables = {}};
   return send_email(ctx);
 }

@@ -261,6 +261,7 @@ struct Run {
                     [this](const std::string& id, Items items, std::stop_token st, bool wait) {
                       return exec.run_workflow(id, std::move(items), st, wait, req.info);
                     },
+                    exec.load_workflow,
                     exec.tables};
     const bool test_mode = req.info.mode == "manual" || req.info.mode == "test";
     const auto pinned = test_mode ? req.pinned.find(node.id) : req.pinned.end();

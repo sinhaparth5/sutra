@@ -1,0 +1,28 @@
+{
+  "edges": [
+    {"source": "01936f3a-0000-7000-8000-0000000000d1", "sourcePort": "main", "target": "01936f3a-0000-7000-8000-0000000000d2", "targetPort": 0},
+    {"source": "01936f3a-0000-7000-8000-0000000000d2", "sourcePort": "main", "target": "01936f3a-0000-7000-8000-0000000000d3", "targetPort": 0}
+  ],
+  "name": "Support agent",
+  "nodes": [
+    {"id": "01936f3a-0000-7000-8000-0000000000d1", "name": "Start", "type": "manualTrigger"},
+    {"id": "01936f3a-0000-7000-8000-0000000000d2", "name": "Customer message", "type": "setFields",
+     "parameters": {"fields": [
+       {"name": "email", "type": "string", "value": "ada@example.com"},
+       {"name": "message", "type": "string", "value": "Hi, where is my order 1042? Please email me the status."}
+     ]}},
+    {"id": "01936f3a-0000-7000-8000-0000000000d3", "name": "Agent", "type": "aiAgent",
+     "parameters": {
+       "provider": "ollama",
+       "model": "llama3.2",
+       "systemPrompt": "You are a support agent for an online shop. Look orders up before answering, never guess a status. When the customer asks for an email, send one, then reply with a short summary of what you did.",
+       "prompt": "Customer {{ $json.email }} writes: {{ $json.message }}",
+       "tools": [
+         {"workflowId": "support-lookup-order.json", "name": "lookup_order", "description": "Finds an order by its number: status, items and tracking link."},
+         {"workflowId": "support-send-email.json", "name": "send_email", "description": "Sends an email to the customer."}
+       ],
+       "maxIterations": 6
+     }}
+  ],
+  "version": 1
+}

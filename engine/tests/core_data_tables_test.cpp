@@ -201,6 +201,7 @@ TEST_CASE("dataTable node: operations per item, exists routes true and false", "
                     .respond = {},
                     .credential = {},
                     .run_workflow = {},
+                    .workflow = {},
                     .tables = &d.t};
     return data_table_node(ctx, {});
   };

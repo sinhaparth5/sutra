@@ -44,6 +44,7 @@ NodeResult run(const NodeSpec& spec, json params, Items in = {Item{}}, Credentia
                   .respond = {},
                   .credential = std::move(cred),
                   .run_workflow = {},
+                  .workflow = {},
                   .tables = {}};
   auto runner = spec.make();
   return run_node(*runner, ctx, spec.type, {});
@@ -383,6 +384,7 @@ TEST_CASE("google: sheets rows, drive upload and the gmail poll", "[google]") {
                     .respond = {},
                     .credential = cred,
                     .run_workflow = {},
+                    .workflow = {},
                     .tables = {}};
     const json p = {{"credential", "c1"}, {"baseUrl", srv.url()}, {"query", "from:ada"}};
     routes["GET /users/me/profile"] = {{"historyId", "100"}};

@@ -41,6 +41,16 @@ Outputs execute_workflow(NodeContext& ctx,
 // input2Field (missing or null never matches), each pair merged with input 2 winning; "left"
 // also keeps unmatched input 1 items. waitForAll: input 1 unchanged. A skipped input is empty.
 Outputs merge(NodeContext& ctx);
+// core/agent.cpp (#94), per input item: an LLM (provider anthropic | openai | ollama, through
+// core/llm) answers `prompt` under `systemPrompt`, calling `tools` [{workflowId, name?,
+// description?}] in a loop; a tool call runs that workflow with the arguments as its one item, and
+// its output items (or its error) go back to the model. A tool's input schema is its workflow's
+// executeWorkflowTrigger inputSchema. Caps: maxIterations model calls (default 10),
+// maxTotalTokens (default 100000), toolTimeoutMs per call (default 60000); hitting one is a node
+// error. sessionId keeps the conversation in Data Table memoryTable (default "agent memory").
+// Outputs {text, toolCalls: [{iteration, id, name, input, output | error, durationMs}],
+// iterations, usage: {inputTokens, outputTokens}, sessionId?}.
+Outputs ai_agent(NodeContext& ctx, std::stop_token stop);
 // One request per input item (once total with parameters.batch). Retries connect errors, 429 and
 // 5xx up to maxTries (default 1) with full-jitter backoff, honouring Retry-After; POST/PATCH only
 // with retryNonIdempotent. Returns promptly once `stop` fires. Parameters: docs/workflow-format.md.

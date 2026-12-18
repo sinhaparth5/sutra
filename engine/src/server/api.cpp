@@ -370,6 +370,7 @@ NodeContext Api::service_ctx(const Node& n) {
                 return oauth_->credential(id, rejected);
               },
           .run_workflow = {},
+          .workflow = {},
           .tables = {}};
 }
 

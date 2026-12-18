@@ -40,6 +40,7 @@ Items run(const json& cred, json params,
                   .respond = {},
                   .credential = [&](const std::string&, std::string_view) { return cred; },
                   .run_workflow = {},
+                  .workflow = {},
                   .tables = {}};
   return postgres_node(ctx, {}).at("main");
 }

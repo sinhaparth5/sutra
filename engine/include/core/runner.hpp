@@ -59,6 +59,9 @@ struct NodeContext {
   // and returns no items. Empty in tests that do not need it.
   std::function<Items(const std::string& id, Items items, std::stop_token stop, bool wait)>
       run_workflow;
+  // The stored workflow `id` (the aiAgent node reads its tools' input schemas); throws when there
+  // is none. Empty where executeWorkflow cannot run either.
+  std::function<Workflow(const std::string& id)> workflow;
   // dataTable: sutra's Data Tables; null without a database (sutra run --no-persist).
   DataTables* tables = nullptr;
 };

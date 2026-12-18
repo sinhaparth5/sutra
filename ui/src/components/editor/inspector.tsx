@@ -5,6 +5,7 @@ import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
 import { CredentialDialog } from '@/components/credential-dialog'
+import { AgentTrace } from '@/components/editor/agent-trace'
 import { DataView } from '@/components/editor/data-view'
 import { Badge } from '@/components/ui/badge'
 
@@ -311,6 +312,7 @@ function Output(props: {
               </pre>
             </details>
           )}
+          {run && !pinned && <AgentTrace items={items} />}
           {pinned || run ? (
             <DataView label="Output data" items={items} />
           ) : (

@@ -32,6 +32,7 @@ Outputs call(json params, Items in = {Item{}}, std::stop_token stop = {}) {
                   .respond = {},
                   .credential = {},
                   .run_workflow = {},
+                  .workflow = {},
                   .tables = {}};
   return execute_command(ctx, stop);
 }

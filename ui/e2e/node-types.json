@@ -436,5 +436,87 @@
     },
     "trigger": true,
     "type": "webhookTrigger"
+  },
+  {
+    "casePorts": false,
+    "category": "AI",
+    "displayName": "AI Agent",
+    "inputs": 1,
+    "outputs": ["main"],
+    "parameters": {
+      "properties": {
+        "baseUrl": {
+          "type": "string"
+        },
+        "credential": {
+          "credentialType": "anthropicApiKey|openaiApiKey",
+          "type": "string"
+        },
+        "maxIterations": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "maxTokens": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "maxTotalTokens": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "memoryTable": {
+          "format": "dataTable",
+          "type": "string"
+        },
+        "model": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "provider": {
+          "enum": ["anthropic", "openai", "ollama"]
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "systemPrompt": {
+          "type": "string"
+        },
+        "temperature": {
+          "type": "number"
+        },
+        "toolTimeoutMs": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "tools": {
+          "items": {
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "workflowId": {
+                "format": "workflow",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["workflowId"],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": ["model", "prompt"],
+      "type": "object"
+    },
+    "source": "builtin",
+    "trigger": false,
+    "type": "aiAgent"
   }
 ]
