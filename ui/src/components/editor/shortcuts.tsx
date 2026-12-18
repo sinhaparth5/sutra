@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 const mod = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘' : 'Ctrl'
 
 const list: [string[], string][] = [
+  [[mod, 'K'], 'Command palette: jump anywhere, go to a node'],
   [[mod, 'S'], 'Save'],
   [[mod, 'Enter'], 'Test run (saves first)'],
   [[mod, 'Z'], 'Undo'],

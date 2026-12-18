@@ -24,6 +24,7 @@ import {
   EyeOff,
   Keyboard,
   LayoutGrid,
+  LocateFixed,
   Maximize,
   Play,
   Plus,
@@ -42,6 +43,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { Inspector, RunPanel, WorkflowPicker } from '@/components/editor/inspector'
 import { StatusBadge, type ExecutionStatus as BadgeStatus } from '@/components/status-badge'
+import { useRegisterCommands, type PageCommand } from '@/lib/commands'
 import { ancestors } from '@/lib/params'
 import { NodePalette } from '@/components/editor/node-palette'
 import { Shortcuts } from '@/components/editor/shortcuts'
@@ -158,7 +160,7 @@ function Canvas({ workflow, types, replay }: Props) {
   const [inspecting, setInspecting] = useState<string>()
   const [tip, setTip] = useState<{ x: number; y: number; text: string }>()
   const wrapper = useRef<HTMLDivElement>(null)
-  const { screenToFlowPosition, fitView, deleteElements } = useReactFlow()
+  const { screenToFlowPosition, fitView, deleteElements, setCenter } = useReactFlow()
   const save = useSaveWorkflow(workflow.id)
   const run = useRunWorkflow(workflow.id)
   const cancel = useCancelExecution()
@@ -366,6 +368,36 @@ function Canvas({ workflow, types, replay }: Props) {
       window.removeEventListener('paste', onPaste)
     }
   })
+
+  const fit = () => void fitView({ maxZoom: 1, duration: 200 })
+  const goTo = (n: FlowNode) => {
+    setNodes((ns) => ns.map((x) => (x.selected === (x.id === n.id) ? x : { ...x, selected: x.id === n.id })))
+    const w = n.measured?.width ?? 224
+    const h = n.measured?.height ?? 64
+    void setCenter(n.position.x + w / 2, n.position.y + h / 2, { zoom: 1, duration: 200 })
+  }
+  useRegisterCommands(
+    ro
+      ? []
+      : [
+          ...(
+            [
+              ['add', 'Add node…', Plus, () => setPalette(true)],
+              ['run', 'Run', Play, testRun],
+              ['save', 'Save', Save, saveNow],
+              ['layout', 'Auto-layout', LayoutGrid, autoLayout],
+              ['fit', 'Fit view', Maximize, fit],
+            ] as const
+          ).map(([id, label, icon, run]): PageCommand => ({ id, label, icon, run, group: 'Editor' })),
+          ...flow.map((n): PageCommand => ({
+            id: `node-${n.id}`,
+            label: `Go to node ${n.data.def.name}`,
+            icon: LocateFixed,
+            group: 'Nodes',
+            run: () => goTo(n),
+          })),
+        ],
+  )
 
   useEffect(() => setCrumb({ title: name, dirty, onRename: ro ? undefined : setName }), [name, dirty, ro])
   const hasWebhook = flow.some((n) => n.data.def.type === 'webhookTrigger' && !n.data.def.disabled)
@@ -702,10 +734,7 @@ function Canvas({ workflow, types, replay }: Props) {
                         <ContextMenuShortcut>Shift+L</ContextMenuShortcut>
                       </ContextMenuItem>
                     )}
-                    <ContextMenuItem
-                      disabled={!nodes.length}
-                      onSelect={() => void fitView({ maxZoom: 1, duration: 200 })}
-                    >
+                    <ContextMenuItem disabled={!nodes.length} onSelect={fit}>
                       <Maximize />
                       Fit to view
                     </ContextMenuItem>
