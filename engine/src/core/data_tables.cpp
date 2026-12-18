@@ -3,7 +3,15 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+// GCC 14/15 at -O2 report a false -Wmaybe-uninitialized inside libstdc++'s regex compiler.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
 #include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 #include <set>
 
 #include "core/nodes.hpp"
