@@ -260,7 +260,8 @@ struct Run {
                     credentials,
                     [this](const std::string& id, Items items, std::stop_token st, bool wait) {
                       return exec.run_workflow(id, std::move(items), st, wait, req.info);
-                    }};
+                    },
+                    exec.tables};
     const bool test_mode = req.info.mode == "manual" || req.info.mode == "test";
     const auto pinned = test_mode ? req.pinned.find(node.id) : req.pinned.end();
 
@@ -462,6 +463,7 @@ Items Executor::run_workflow(const std::string& id, Items items, std::stop_token
   child.credentials = credentials;
   child.load_workflow = load_workflow;
   child.submit = submit;
+  child.tables = tables;
   child.depth = depth + 1;
   const auto res = child.run(wf, std::move(req), stop);
   if (res.status != "SUCCESS")

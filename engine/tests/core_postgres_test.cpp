@@ -39,7 +39,8 @@ Items run(const json& cred, json params,
                   .emit = {},
                   .respond = {},
                   .credential = [&](const std::string&, std::string_view) { return cred; },
-                  .run_workflow = {}};
+                  .run_workflow = {},
+                  .tables = {}};
   return postgres_node(ctx, {}).at("main");
 }
 

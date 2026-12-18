@@ -808,6 +808,159 @@ paths:
                   message: { type: string }
         "400": { $ref: "#/components/responses/BadRequest" }
 
+  /data-tables:
+    get:
+      summary: Every data table, by name
+      operationId: listDataTables
+      responses:
+        "200":
+          description: The tables
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/DataTable" } }
+    post:
+      summary: Create a data table
+      operationId: createDataTable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                columns: { type: array, items: { $ref: "#/components/schemas/DataTableColumn" } }
+      responses:
+        "201":
+          description: The table
+          content: { application/json: { schema: { $ref: "#/components/schemas/DataTable" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /data-tables/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      summary: One data table, by id or name
+      operationId: readDataTable
+      responses:
+        "200":
+          description: The table
+          content: { application/json: { schema: { $ref: "#/components/schemas/DataTable" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      summary: >
+        Rename or replace the columns. Values of removed columns are kept but no longer read; a
+        new unique column must hold distinct values (409 otherwise)
+      operationId: updateDataTable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                columns: { type: array, items: { $ref: "#/components/schemas/DataTableColumn" } }
+      responses:
+        "200":
+          description: The table
+          content: { application/json: { schema: { $ref: "#/components/schemas/DataTable" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      summary: Delete a data table and its rows
+      operationId: deleteDataTable
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /data-tables/{id}/rows:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      summary: Rows by id
+      operationId: listDataRows
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - name: cursor
+          in: query
+          description: "`nextCursor` of the previous page (the last row id)"
+          schema: { type: string }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/DataRow" } }
+                  nextCursor: { type: [string, "null"] }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      summary: >
+        Insert rows, all or none. Values are checked against their columns (numeric and
+        true/false strings are converted); 409 on a unique clash or a size limit
+      operationId: createDataRows
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rows]
+              properties:
+                rows: { type: array, items: { type: object } }
+      responses:
+        "201":
+          description: The inserted rows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/DataRow" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /data-tables/{id}/rows/{rowId}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+      - { name: rowId, in: path, required: true, schema: { type: integer } }
+    patch:
+      summary: Merge values into one row
+      operationId: updateDataRow
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              properties:
+                values: { type: object }
+      responses:
+        "200":
+          description: The row
+          content: { application/json: { schema: { $ref: "#/components/schemas/DataRow" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      summary: Delete one row
+      operationId: deleteDataRow
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -1072,3 +1225,33 @@ components:
           additionalProperties: { type: string }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+
+    DataTableColumn:
+      type: object
+      required: [name, type]
+      properties:
+        name: { type: string, description: "letters, digits, _, - and spaces; not id, createdAt or updatedAt" }
+        type: { enum: [string, number, boolean, date, json] }
+        unique: { type: boolean, description: At most one column; upsert and fast lookups use it }
+
+    DataTable:
+      type: object
+      required: [id, name, columns, rowCount, bytes, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        columns: { type: array, items: { $ref: "#/components/schemas/DataTableColumn" } }
+        rowCount: { type: integer }
+        bytes: { type: integer, description: Size of the stored values }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    DataRow:
+      type: object
+      description: id, createdAt, updatedAt and one key per column (null when unset)
+      required: [id, createdAt, updatedAt]
+      properties:
+        id: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      additionalProperties: true

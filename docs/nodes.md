@@ -7,6 +7,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | [`aggregate`](#aggregate) |  | 1 | `main` |
 | [`code`](#code) |  | 1 | `main` |
 | [`crypto`](#crypto) |  | 1 | `main` |
+| [`dataTable`](#datatable) |  | 1 | `main`, `true`, `false` |
 | [`dateTime`](#datetime) |  | 1 | `main` |
 | [`errorTrigger`](#errortrigger) | yes | 0 | `main` |
 | [`executeCommand`](#executecommand) |  | 1 | `main` |
@@ -69,6 +70,17 @@ Behaviour: [workflow-format.md](workflow-format.md#code-parameters).
 | `outputField` | string |  |
 | `secret` | string |  |
 | `value` | any |  |
+
+## dataTable
+
+| Parameter | Type | Required |
+|---|---|---|
+| `filterColumn` | string |  |
+| `filterValue` | any |  |
+| `limit` | integer |  |
+| `operation` | `"insert"` \| `"upsert"` \| `"get"` \| `"update"` \| `"delete"` \| `"exists"` |  |
+| `table` | string | yes |
+| `values` | object |  |
 
 ## dateTime
 

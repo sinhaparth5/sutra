@@ -259,6 +259,42 @@ SET sql = replace(sql, '''test'',''cli'')', '''test'',''cli'',''subworkflow'',''
 WHERE type = 'table' AND name = 'executions';
 PRAGMA writable_schema=RESET;
 )sql",
+    // v11: Data Tables (#86), user tables for state across runs (core/data_tables). A row's
+    // `key` is its unique column's value (JSON text), so upsert and lookups by it are one index
+    // seek; row_count and bytes are kept by triggers for the size limits.
+    R"sql(
+CREATE TABLE data_tables(
+  id           TEXT PRIMARY KEY,
+  name         TEXT NOT NULL UNIQUE,
+  columns_json TEXT NOT NULL,
+  row_count    INTEGER NOT NULL DEFAULT 0,
+  bytes        INTEGER NOT NULL DEFAULT 0,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+CREATE TABLE data_table_rows(
+  id          INTEGER PRIMARY KEY,
+  table_id    TEXT NOT NULL REFERENCES data_tables(id) ON DELETE CASCADE,
+  key         TEXT,
+  values_json TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+CREATE INDEX data_table_rows_table ON data_table_rows(table_id, id);
+CREATE UNIQUE INDEX data_table_rows_key ON data_table_rows(table_id, key);
+CREATE TRIGGER data_table_rows_ins AFTER INSERT ON data_table_rows BEGIN
+  UPDATE data_tables SET row_count = row_count + 1, bytes = bytes + length(NEW.values_json)
+  WHERE id = NEW.table_id;
+END;
+CREATE TRIGGER data_table_rows_upd AFTER UPDATE OF values_json ON data_table_rows BEGIN
+  UPDATE data_tables SET bytes = bytes - length(OLD.values_json) + length(NEW.values_json)
+  WHERE id = NEW.table_id;
+END;
+CREATE TRIGGER data_table_rows_del AFTER DELETE ON data_table_rows BEGIN
+  UPDATE data_tables SET row_count = row_count - 1, bytes = bytes - length(OLD.values_json)
+  WHERE id = OLD.table_id;
+END;
+)sql",
 };
 }  // namespace
 

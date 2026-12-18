@@ -104,6 +104,7 @@ class Executor {
   // Queues an execution without waiting (serve: ExecutionQueue::submit); false when the queue is
   // full. Empty: executeWorkflow with waitForCompletion false fails.
   std::function<bool(Workflow wf, ExecutionRequest& req)> submit;
+  DataTables* tables = nullptr;  // NodeContext::tables
 
   // NodeContext::run_workflow: runs workflow `id` from its executeWorkflowTrigger (else its
   // manualTrigger) in mode "subworkflow" on a pool of its own, so a parent node blocking a worker

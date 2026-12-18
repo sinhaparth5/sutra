@@ -17,6 +17,8 @@
 
 namespace sutra {
 
+class DataTables;  // core/data_tables.hpp
+
 using Outputs = std::map<Port, Items>;
 
 struct NodeError {
@@ -57,6 +59,8 @@ struct NodeContext {
   // and returns no items. Empty in tests that do not need it.
   std::function<Items(const std::string& id, Items items, std::stop_token stop, bool wait)>
       run_workflow;
+  // dataTable: sutra's Data Tables; null without a database (sutra run --no-persist).
+  DataTables* tables = nullptr;
 };
 
 struct NodeRunner {

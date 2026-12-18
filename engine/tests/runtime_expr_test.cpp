@@ -30,7 +30,8 @@ NodeContext context(const Node& node, std::vector<Items> inputs = {}, ExecutionI
           .emit = {},
           .respond = {},
           .credential = {},
-          .run_workflow = {}};
+          .run_workflow = {},
+          .tables = {}};
 }
 
 json resolve(const json& params, const json& item = json::object(), std::size_t index = 0) {
@@ -129,7 +130,8 @@ TEST_CASE("expression error becomes a node error, not a crash", "[expr]") {
                   .emit = {},
                   .respond = {},
                   .credential = {},
-                  .run_workflow = {}};
+                  .run_workflow = {},
+                  .tables = {}};
   struct Runner : NodeRunner {
     NodeResult run(NodeContext& c, std::stop_token) override { return set_fields(c); }
   } runner;

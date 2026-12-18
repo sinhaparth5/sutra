@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { Braces, ChevronRight, Pin, PinOff, Plus, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -16,7 +17,15 @@ import { Textarea } from '@/components/ui/textarea'
 import { api, type NodeRun, type NodeType, type PinnedItems } from '@/lib/api'
 import { labelOf, type DefNode } from '@/lib/graph'
 import { blank, isExpr, itemsOf, kindOf, labelize, segments, setKey, toExpr, type Schema } from '@/lib/params'
-import { useCredentials, useLastRun, usePins, usePreview, useSetPin, useWorkflows } from '@/lib/queries'
+import {
+  useCredentials,
+  useDataTables,
+  useLastRun,
+  usePins,
+  usePreview,
+  useSetPin,
+  useWorkflows,
+} from '@/lib/queries'
 
 const CodeEditor = lazy(() => import('./code-editor'))
 
@@ -149,6 +158,7 @@ export function Inspector(props: {
                       value={params[k]}
                       onChange={(v) => setParam(k, v)}
                       sample={sample}
+                      siblings={params}
                     />
                   ))}
                   {!schema.properties && (
@@ -490,6 +500,7 @@ type FieldProps = {
   onChange: (v: unknown) => void
   sample: unknown
   required?: boolean
+  siblings?: Params // the node's other parameters, for pickers that depend on one
 }
 
 /** One parameter: its Fixed control, or (toggle) an expression resolved per item. */
@@ -497,6 +508,7 @@ function Field(p: FieldProps) {
   const kind = kindOf(p.schema)
   // Code is JavaScript already; its {{ }} is not an expression.
   const [chosen, setChosen] = useState(false)
+  const tables = useDataTables(p.schema.format === 'dataTable' || p.schema.format === 'dataTableColumn')
   // A {{ }} dropped or inserted into a fixed text field turns it into an expression.
   const expr = kind !== 'code' && (chosen || isExpr(p.value))
   const setExpr = setChosen
@@ -507,6 +519,43 @@ function Field(p: FieldProps) {
         <WorkflowPicker
           label={p.label}
           value={typeof p.value === 'string' ? p.value : ''}
+          onChange={p.onChange}
+        />
+      </Row>
+    )
+  const ofTable = (ref: unknown) => tables.data?.find((t) => t.id === ref || t.name === ref)
+  if (p.schema.format === 'dataTable' && !isExpr(p.value)) {
+    const all = tables.data ?? []
+    return (
+      <Row label={label}>
+        <Select
+          label={p.label}
+          value={ofTable(p.value)?.id ?? ''}
+          options={all.map((t) => t.id)}
+          names={Object.fromEntries(all.map((t) => [t.id, t.name]))}
+          onChange={p.onChange}
+        />
+        {!all.length && tables.isSuccess && (
+          <p className="text-xs text-muted-foreground">
+            No data tables yet: create one on the{' '}
+            <Link to="/tables" className="underline">
+              Data tables
+            </Link>{' '}
+            page.
+          </p>
+        )}
+      </Row>
+    )
+  }
+  // Columns of the table the node picked, when it is a fixed one.
+  const columns = ofTable(p.siblings?.table)?.columns
+  if (p.schema.format === 'dataTableColumn' && columns && !isExpr(p.value))
+    return (
+      <Row label={label}>
+        <Select
+          label={p.label}
+          value={typeof p.value === 'string' ? p.value : ''}
+          options={columns.map((c) => c.name)}
           onChange={p.onChange}
         />
       </Row>

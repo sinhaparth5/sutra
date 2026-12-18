@@ -42,7 +42,8 @@ Run code(const std::string& body, const json& inputs = json::array(),
                   .emit = {},
                   .respond = {},
                   .credential = {},
-                  .run_workflow = {}};
+                  .run_workflow = {},
+                  .tables = {}};
   struct Runner : NodeRunner {
     NodeResult run(NodeContext& c, std::stop_token stop) override { return code_node(c, stop); }
   } runner;

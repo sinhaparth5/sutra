@@ -39,15 +39,20 @@ struct Server {
       fs::temp_directory_path() / ("sutra-api-" + std::to_string(std::random_device{}()));
   sutra::storage::Database db{dir};
   sutra::storage::Writer writer{db.writer()};
+  sutra::DataTables tables{db, writer};
   sutra::WorkerPool pool{2};
   sutra::Executor executor{pool, sutra::builtin_registry(), &writer};
   sutra::ExecutionQueue queue;
   sutra::server::Api api;
   bool keep = false;  // leave `dir` for the next Server (a restart)
   explicit Server(sutra::ExecutionQueue::Options q = {})
-      : queue{executor, &writer, q}, api{db, writer, queue} {}
+      : queue{executor, &writer, q}, api{db, writer, queue} {
+    executor.tables = &tables;
+  }
   Server(fs::path d, bool keep_dir)
-      : dir{std::move(d)}, queue{executor, &writer, {}}, api{db, writer, queue}, keep{keep_dir} {}
+      : dir{std::move(d)}, queue{executor, &writer, {}}, api{db, writer, queue}, keep{keep_dir} {
+    executor.tables = &tables;
+  }
   ~Server() {
     // Members are destroyed after this body; remove the directory last.
     std::error_code ec;
@@ -1090,4 +1095,93 @@ TEST_CASE("api: a poll trigger's cursor survives a restart, so nothing fires twi
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     CHECK(runs(s).size() == 1);
   }
+}
+
+TEST_CASE("api: data tables and rows over REST", "[api][datatable]") {
+  Server s;
+  const json cols = {{{"name", "guid"}, {"type", "string"}, {"unique", true}},
+                     {{"name", "n"}, {"type", "number"}}};
+  auto [st, t] = s.call("POST", "/api/v1/data-tables", {{"name", "seen"}, {"columns", cols}});
+  REQUIRE(st == 201);
+  const std::string id = t["id"];
+  CHECK(s.call("POST", "/api/v1/data-tables", {{"name", "seen"}}).first == 409);
+  CHECK(s.call("POST", "/api/v1/data-tables", {{"name", "bad/name"}}).second["error"]["code"] ==
+        "bad_request");
+  CHECK(s.call("GET", "/api/v1/data-tables").second["items"].size() == 1);
+  CHECK(s.call("GET", "/api/v1/data-tables/seen").second["id"] == id);
+  CHECK(s.call("GET", "/api/v1/data-tables/nope").first == 404);
+
+  auto [rs, rows] = s.call("POST", "/api/v1/data-tables/" + id + "/rows",
+                           {{"rows", {{{"guid", "a"}, {"n", "1"}}, {{"guid", "b"}}}}});
+  REQUIRE(rs == 201);
+  CHECK(rows["items"][0]["n"] == 1);
+  CHECK(
+      s.call("POST", "/api/v1/data-tables/" + id + "/rows", {{"rows", {{{"guid", "a"}}}}}).first ==
+      409);
+
+  auto page = s.call("GET", "/api/v1/data-tables/" + id + "/rows?limit=1").second;
+  CHECK(page["items"].size() == 1);
+  const std::string next = page["nextCursor"];
+  page = s.call("GET", "/api/v1/data-tables/" + id + "/rows?limit=1&cursor=" + next).second;
+  CHECK(page["items"][0]["guid"] == "b");
+
+  const auto row = std::to_string(rows["items"][1]["id"].get<std::int64_t>());
+  auto [ps, patched] =
+      s.call("PATCH", "/api/v1/data-tables/" + id + "/rows/" + row, {{"values", {{"n", 7}}}});
+  CHECK(ps == 200);
+  CHECK(patched["n"] == 7);
+  CHECK(s.call("PATCH", "/api/v1/data-tables/" + id + "/rows/x", {{"values", {}}}).first == 404);
+  CHECK(s.call("DELETE", "/api/v1/data-tables/" + id + "/rows/" + row).first == 204);
+  CHECK(s.call("DELETE", "/api/v1/data-tables/" + id + "/rows/" + row).first == 404);
+
+  CHECK(s.call("PATCH", "/api/v1/data-tables/" + id, {{"name", "renamed"}}).second["name"] ==
+        "renamed");
+  CHECK(s.call("DELETE", "/api/v1/data-tables/" + id).first == 204);
+  CHECK(s.call("GET", "/api/v1/data-tables/" + id).first == 404);
+}
+
+TEST_CASE("api: a workflow dedupes items through a data table", "[api][datatable]") {
+  Server s;
+  const json cols = {{{"name", "guid"}, {"type", "string"}, {"unique", true}}};
+  s.call("POST", "/api/v1/data-tables", {{"name", "seen"}, {"columns", cols}});
+  const json def = {
+      {"version", 1},
+      {"name", "dedupe"},
+      {"nodes",
+       {{{"id", "t"}, {"name", "Start"}, {"type", "manualTrigger"}},
+        {{"id", "c"},
+         {"name", "Items"},
+         {"type", "code"},
+         {"parameters", {{"code", "return [{guid: 'a'}, {guid: 'b'}].map(json => ({json}))"}}}},
+        {{"id", "x"},
+         {"name", "Seen?"},
+         {"type", "dataTable"},
+         {"parameters",
+          {{"table", "seen"},
+           {"operation", "exists"},
+           {"filterColumn", "guid"},
+           {"filterValue", "{{ $json.guid }}"}}}},
+        {{"id", "i"},
+         {"name", "Remember"},
+         {"type", "dataTable"},
+         {"parameters",
+          {{"table", "seen"},
+           {"operation", "insert"},
+           {"values", {{"guid", "{{ $json.guid }}"}}}}}}}},
+      {"edges",
+       {{{"source", "t"}, {"target", "c"}},
+        {{"source", "c"}, {"target", "x"}},
+        {{"source", "x"}, {"sourcePort", "false"}, {"target", "i"}}}}};
+  const std::string wid = s.call("POST", "/api/v1/workflows", {{"definition", def}}).second["id"];
+  const auto new_items = [&] {
+    const std::string eid =
+        s.call("POST", "/api/v1/workflows/" + wid + "/run").second["executionId"];
+    const auto e = s.finished(eid);
+    REQUIRE(e["status"] == "SUCCESS");
+    const auto r = s.call("GET", "/api/v1/executions/" + eid + "/nodes/i");
+    return r.first == 200 ? r.second["output"].size() : 0;
+  };
+  CHECK(new_items() == 2);
+  CHECK(new_items() == 0);  // both seen: Remember is skipped
+  CHECK(s.call("GET", "/api/v1/data-tables/seen").second["rowCount"] == 2);
 }

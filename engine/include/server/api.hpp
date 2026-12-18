@@ -16,6 +16,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/data_tables.hpp"
 #include "core/queue.hpp"
 #include "scheduler/scheduler.hpp"
 #include "scheduler/webhooks.hpp"
@@ -126,6 +127,16 @@ class Api {
   ApiResponse get_email_settings(const Req& rq);
   ApiResponse put_email_settings(const Req& rq);
   ApiResponse test_email(const Req& rq);
+  // /data-tables (#86): core/data_tables over REST.
+  ApiResponse list_data_tables(const Req& rq);
+  ApiResponse create_data_table(const Req& rq);
+  ApiResponse read_data_table(const Req& rq);
+  ApiResponse update_data_table(const Req& rq);
+  ApiResponse delete_data_table(const Req& rq);
+  ApiResponse list_data_rows(const Req& rq);
+  ApiResponse create_data_rows(const Req& rq);
+  ApiResponse update_data_row(const Req& rq);
+  ApiResponse delete_data_row(const Req& rq);
   nlohmann::json email_settings();  // {credentialId, from, baseUrl}; "" when unset
   void send_email(const std::string& to, const std::string& subject, const std::string& text);
   ApiResponse forgot_password(std::string_view body, const Caller& caller);
@@ -194,6 +205,7 @@ class Api {
   Auth* auth_;
   const security::MasterKey* key_;
   security::OAuth2* oauth_;
+  DataTables tables_;
   WebhookRouter router_;
   std::mutex poll_mu_;
   std::condition_variable_any poll_cv_;

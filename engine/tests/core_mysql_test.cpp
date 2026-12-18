@@ -42,7 +42,8 @@ Items run(const json& cred, json params,
                   .emit = {},
                   .respond = {},
                   .credential = [&](const std::string&, std::string_view) { return cred; },
-                  .run_workflow = {}};
+                  .run_workflow = {},
+                  .tables = {}};
   return mysql_node(ctx, {}).at("main");
 }
 
@@ -170,7 +171,8 @@ TEST_CASE("mysql: stopping the execution kills the running query", "[mysql]") {
                   .emit = {},
                   .respond = {},
                   .credential = [&](const std::string&, std::string_view) { return cred; },
-                  .run_workflow = {}};
+                  .run_workflow = {},
+                  .tables = {}};
   std::stop_source stop;
   std::jthread stopper{[&] {
     std::this_thread::sleep_for(std::chrono::milliseconds{500});

@@ -30,7 +30,8 @@ struct Fixture {
             .emit = {},
             .respond = {},
             .credential = {},
-            .run_workflow = {}} {}
+            .run_workflow = {},
+            .tables = {}} {}
 };
 
 std::vector<json> jsons(const Outputs& out, const std::string& port) {

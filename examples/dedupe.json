@@ -1,0 +1,65 @@
+{
+  "edges": [
+    {
+      "source": "01936f3a-0000-7000-8000-0000000000d1",
+      "sourcePort": "main",
+      "target": "01936f3a-0000-7000-8000-0000000000d2",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3a-0000-7000-8000-0000000000d2",
+      "sourcePort": "false",
+      "target": "01936f3a-0000-7000-8000-0000000000d3",
+      "targetPort": 0
+    },
+    {
+      "source": "01936f3a-0000-7000-8000-0000000000d3",
+      "sourcePort": "main",
+      "target": "01936f3a-0000-7000-8000-0000000000d4",
+      "targetPort": 0
+    }
+  ],
+  "name": "Dedupe a feed",
+  "nodes": [
+    {
+      "id": "01936f3a-0000-7000-8000-0000000000d1",
+      "name": "Feed",
+      "notes": "Create a data table named seen with a unique string column guid first (Tables page).",
+      "parameters": {
+        "pollMinutes": 15,
+        "url": "https://github.blog/feed/"
+      },
+      "type": "rssTrigger"
+    },
+    {
+      "id": "01936f3a-0000-7000-8000-0000000000d2",
+      "name": "Seen before?",
+      "parameters": {
+        "filterColumn": "guid",
+        "filterValue": "{{ $json.id }}",
+        "operation": "exists",
+        "table": "seen"
+      },
+      "type": "dataTable"
+    },
+    {
+      "id": "01936f3a-0000-7000-8000-0000000000d3",
+      "name": "Remember",
+      "parameters": {
+        "operation": "insert",
+        "table": "seen",
+        "values": {
+          "guid": "{{ $json.id }}"
+        }
+      },
+      "type": "dataTable"
+    },
+    {
+      "id": "01936f3a-0000-7000-8000-0000000000d4",
+      "name": "New item",
+      "notes": "Only items not seen before reach here: post them to Slack, email them, ...",
+      "type": "noOp"
+    }
+  ],
+  "version": 1
+}

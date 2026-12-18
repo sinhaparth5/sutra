@@ -26,6 +26,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/data_tables.hpp"
 #include "core/executor.hpp"
 #include "core/log.hpp"
 #include "core/manifest.hpp"
@@ -259,6 +260,8 @@ int serve(std::span<char*> args) {
     sutra::Executor executor{pool, sutra::builtin_registry(), &writer,
                              [&](const sutra::Event& e) { telemetry.publish(e); }};
     sutra::security::OAuth2 oauth{db, writer, *key};
+    sutra::DataTables tables{db, writer};
+    executor.tables = &tables;
     executor.credentials = [&oauth](const std::string& id, std::string_view rejected) {
       return oauth.credential(id, rejected);
     };
@@ -522,6 +525,8 @@ int run(std::span<char*> args) {
                          e.data["status"] == "SUCCESS" ? "+" : "-", n->name.c_str(),
                          e.data.value("status", "").c_str(), e.data.value("items", 0));
         }};
+    std::optional<sutra::DataTables> tables;
+    if (persist) executor.tables = &tables.emplace(*db, *writer);
     // No stored workflows here: executeWorkflow's workflowId is a file next to this one.
     executor.load_workflow =
         [dir = std::filesystem::path{file}.parent_path()](const std::string& id) {

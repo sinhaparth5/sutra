@@ -41,6 +41,12 @@ class Stmt {
     (bind_one(++i, args), ...);
     return *this;
   }
+  // Binds one argument at ?i (from 1): for a value whose type differs by row, such as NULL.
+  template <class A>
+  Stmt& bind_at(int i, const A& arg) {
+    bind_one(i, arg);
+    return *this;
+  }
 
   bool step();  // true while a row is available
   void run() {

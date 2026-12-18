@@ -43,7 +43,8 @@ NodeResult run(const NodeSpec& spec, json params, Items in = {Item{}}, Credentia
                   .emit = {},
                   .respond = {},
                   .credential = std::move(cred),
-                  .run_workflow = {}};
+                  .run_workflow = {},
+                  .tables = {}};
   auto runner = spec.make();
   return run_node(*runner, ctx, spec.type, {});
 }
@@ -381,7 +382,8 @@ TEST_CASE("google: sheets rows, drive upload and the gmail poll", "[google]") {
                     .emit = {},
                     .respond = {},
                     .credential = cred,
-                    .run_workflow = {}};
+                    .run_workflow = {},
+                    .tables = {}};
     const json p = {{"credential", "c1"}, {"baseUrl", srv.url()}, {"query", "from:ada"}};
     routes["GET /users/me/profile"] = {{"historyId", "100"}};
     auto [none, cur] = gmail_poll(p, "", ctx, {});

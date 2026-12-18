@@ -20,6 +20,8 @@ import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as ExecutionsIndexRouteImport } from './routes/executions/index'
 import { Route as ExecutionsExecutionIdRouteImport } from './routes/executions/$executionId'
+import { Route as TablesIndexRouteImport } from './routes/tables/index'
+import { Route as TablesTableIdRouteImport } from './routes/tables/$tableId'
 import { Route as WorkflowsIndexRouteImport } from './routes/workflows/index'
 import { Route as WorkflowsWorkflowIdRouteImport } from './routes/workflows/$workflowId'
 
@@ -78,6 +80,16 @@ const ExecutionsExecutionIdRoute = ExecutionsExecutionIdRouteImport.update({
   path: '/executions/$executionId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TablesIndexRoute = TablesIndexRouteImport.update({
+  id: '/tables/',
+  path: '/tables/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TablesTableIdRoute = TablesTableIdRouteImport.update({
+  id: '/tables/$tableId',
+  path: '/tables/$tableId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WorkflowsIndexRoute = WorkflowsIndexRouteImport.update({
   id: '/workflows/',
   path: '/workflows/',
@@ -100,8 +112,10 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/executions/$executionId': typeof ExecutionsExecutionIdRoute
+  '/tables/$tableId': typeof TablesTableIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/executions/': typeof ExecutionsIndexRoute
+  '/tables/': typeof TablesIndexRoute
   '/workflows/': typeof WorkflowsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -115,8 +129,10 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/executions/$executionId': typeof ExecutionsExecutionIdRoute
+  '/tables/$tableId': typeof TablesTableIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/executions': typeof ExecutionsIndexRoute
+  '/tables': typeof TablesIndexRoute
   '/workflows': typeof WorkflowsIndexRoute
 }
 export interface FileRoutesById {
@@ -131,8 +147,10 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/executions/$executionId': typeof ExecutionsExecutionIdRoute
+  '/tables/$tableId': typeof TablesTableIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/executions/': typeof ExecutionsIndexRoute
+  '/tables/': typeof TablesIndexRoute
   '/workflows/': typeof WorkflowsIndexRoute
 }
 export interface FileRouteTypes {
@@ -148,8 +166,10 @@ export interface FileRouteTypes {
     | '/settings'
     | '/setup'
     | '/executions/$executionId'
+    | '/tables/$tableId'
     | '/workflows/$workflowId'
     | '/executions/'
+    | '/tables/'
     | '/workflows/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -163,8 +183,10 @@ export interface FileRouteTypes {
     | '/settings'
     | '/setup'
     | '/executions/$executionId'
+    | '/tables/$tableId'
     | '/workflows/$workflowId'
     | '/executions'
+    | '/tables'
     | '/workflows'
   id:
     | '__root__'
@@ -178,8 +200,10 @@ export interface FileRouteTypes {
     | '/settings'
     | '/setup'
     | '/executions/$executionId'
+    | '/tables/$tableId'
     | '/workflows/$workflowId'
     | '/executions/'
+    | '/tables/'
     | '/workflows/'
   fileRoutesById: FileRoutesById
 }
@@ -194,8 +218,10 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   SetupRoute: typeof SetupRoute
   ExecutionsExecutionIdRoute: typeof ExecutionsExecutionIdRoute
+  TablesTableIdRoute: typeof TablesTableIdRoute
   WorkflowsWorkflowIdRoute: typeof WorkflowsWorkflowIdRoute
   ExecutionsIndexRoute: typeof ExecutionsIndexRoute
+  TablesIndexRoute: typeof TablesIndexRoute
   WorkflowsIndexRoute: typeof WorkflowsIndexRoute
 }
 
@@ -278,6 +304,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ExecutionsExecutionIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tables/': {
+      id: '/tables/'
+      path: '/tables'
+      fullPath: '/tables/'
+      preLoaderRoute: typeof TablesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tables/$tableId': {
+      id: '/tables/$tableId'
+      path: '/tables/$tableId'
+      fullPath: '/tables/$tableId'
+      preLoaderRoute: typeof TablesTableIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/workflows/': {
       id: '/workflows/'
       path: '/workflows'
@@ -306,8 +346,10 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   SetupRoute: SetupRoute,
   ExecutionsExecutionIdRoute: ExecutionsExecutionIdRoute,
+  TablesTableIdRoute: TablesTableIdRoute,
   WorkflowsWorkflowIdRoute: WorkflowsWorkflowIdRoute,
   ExecutionsIndexRoute: ExecutionsIndexRoute,
+  TablesIndexRoute: TablesIndexRoute,
   WorkflowsIndexRoute: WorkflowsIndexRoute,
 }
 export const routeTree = rootRouteImport

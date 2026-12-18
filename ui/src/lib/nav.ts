@@ -1,5 +1,6 @@
 import {
   CalendarClock,
+  Database,
   History,
   KeyRound,
   LayoutDashboard,
@@ -20,6 +21,7 @@ export const nav: NavGroup[] = [
       { title: 'Workflows', to: '/workflows', icon: Workflow },
       { title: 'Executions', to: '/executions', icon: History },
       { title: 'Schedules', to: '/schedules', icon: CalendarClock },
+      { title: 'Data tables', to: '/tables', icon: Database },
     ],
   },
   {

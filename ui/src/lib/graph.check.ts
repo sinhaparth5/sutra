@@ -48,6 +48,13 @@ eq(
   ['case_0', 'case_1', 'case_2', 'case_3'],
   'switch expression',
 )
+const dt = t('dataTable', { outputs: ['main', 'true', 'false'] })
+eq(outputsOf(n('dataTable'), dt), ['main'], 'dataTable ports')
+eq(
+  outputsOf(n('dataTable', { parameters: { operation: 'exists' } }), dt),
+  ['true', 'false'],
+  'dataTable exists',
+)
 eq(outputsOf(n('code', { onError: 'errorPort' }), t('code')), ['main', 'error'], 'error port')
 eq(outputsOf(n('code'), t('code'), ['gone']), ['main', 'gone'], 'stale port kept')
 eq(

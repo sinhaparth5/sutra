@@ -230,7 +230,7 @@ export interface paths {
     put?: never
     /**
      * Activate (the definition must validate); registers its triggers
-     * @description A scheduleTrigger or webhookTrigger with bad parameters is a 400 `invalid_workflow` whose `details.path` names them. Two webhookTriggers answering the same method and path are a 409 `webhook_conflict`. Active webhookTriggers answer at `/webhook/{id}/{path}` (outside /api/v1; see docs/workflow-format.md).
+     * @description A scheduleTrigger or webhookTrigger with bad parameters is a 400 `invalid_workflow` whose `details.path` names them. Two webhookTriggers answering the same method and path are a 409 `webhook_conflict`. Active webhookTriggers answer at `/webhook/{id}/{path}` (outside /api/v1; see docs/workflow-format.md). githubTrigger and telegramTrigger webhooks are registered with the service first; a refusal is a 502 and the workflow stays inactive.
      */
     post: operations['activateWorkflow']
     delete?: never
@@ -572,7 +572,7 @@ export interface paths {
     }
     /** The email sender for password reset links */
     get: operations['getEmailSettings']
-    /** Set the email sender: an smtp or oauth2 (Gmail, scope gmail.send) credential, the From address, and the base URL reset links start with. An empty credentialId turns email off. */
+    /** Set the email sender: an smtp, google or oauth2 (Gmail, scope gmail.send) credential, the From address, and the base URL reset links start with. An empty credentialId turns email off. */
     put: operations['putEmailSettings']
     post?: never
     delete?: never
@@ -596,6 +596,86 @@ export interface paths {
     options?: never
     head?: never
     patch?: never
+    trace?: never
+  }
+  '/data-tables': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Every data table, by name */
+    get: operations['listDataTables']
+    put?: never
+    /** Create a data table */
+    post: operations['createDataTable']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/data-tables/{id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    /** One data table, by id or name */
+    get: operations['readDataTable']
+    put?: never
+    post?: never
+    /** Delete a data table and its rows */
+    delete: operations['deleteDataTable']
+    options?: never
+    head?: never
+    /** Rename or replace the columns. Values of removed columns are kept but no longer read; a new unique column must hold distinct values (409 otherwise) */
+    patch: operations['updateDataTable']
+    trace?: never
+  }
+  '/data-tables/{id}/rows': {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    /** Rows by id */
+    get: operations['listDataRows']
+    put?: never
+    /** Insert rows, all or none. Values are checked against their columns (numeric and true/false strings are converted); 409 on a unique clash or a size limit */
+    post: operations['createDataRows']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/data-tables/{id}/rows/{rowId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+        rowId: number
+      }
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /** Delete one row */
+    delete: operations['deleteDataRow']
+    options?: never
+    head?: never
+    /** Merge values into one row */
+    patch: operations['updateDataRow']
     trace?: never
   }
 }
@@ -785,7 +865,7 @@ export interface components {
       }
     }[]
     /**
-     * @description Fields (secret ones marked *): httpBasic user, password*; httpHeader name, value*; bearerToken token*; githubToken token*; oauth2 clientId, clientSecret*, authUrl, tokenUrl, scope, grantType (authorization_code or client_credentials), accessToken*, refreshToken*, expiresAt (unix seconds). An oauth2 token within 60 s of expiresAt, or answered with 401, is refreshed once (single-flight per credential) and stored; a failure is the node error OAUTH_REFRESH_FAILED. Service types for the built-in manifest nodes (docs/integrations.md): jiraApiToken email, token*; discordWebhook and teamsWebhook url*; twilioApi accountSid, authToken*; awsS3 accessKeyId, secretAccessKey*; the others token*.
+     * @description Fields (secret ones marked *): httpBasic user, password*; httpHeader name, value*; bearerToken token*; githubToken token*; oauth2 clientId, clientSecret*, authUrl, tokenUrl, scope, grantType (authorization_code or client_credentials), accessToken*, refreshToken*, expiresAt (unix seconds). An oauth2 token within 60 s of expiresAt, or answered with 401, is refreshed once (single-flight per credential) and stored; a failure is the node error OAUTH_REFRESH_FAILED. Service types for the built-in manifest nodes (docs/integrations.md): jiraApiToken email, token*; discordWebhook and teamsWebhook url*; twilioApi accountSid, authToken*; awsS3 accessKeyId, secretAccessKey*; the others token*. smtp host, port, security, user, password*. googleApp clientId, clientSecret* (the instance's Google OAuth client); google email, scope, accessToken*, refreshToken*, expiresAt: an oauth2 credential that uses the googleApp client; deleting one revokes its token at Google.
      * @enum {string}
      */
     CredentialType:
@@ -834,6 +914,36 @@ export interface components {
       /** Format: date-time */
       updatedAt: string
     }
+    DataTableColumn: {
+      /** @description letters, digits, _, - and spaces; not id, createdAt or updatedAt */
+      name: string
+      /** @enum {unknown} */
+      type: 'string' | 'number' | 'boolean' | 'date' | 'json'
+      /** @description At most one column; upsert and fast lookups use it */
+      unique?: boolean
+    }
+    DataTable: {
+      id: string
+      name: string
+      columns: components['schemas']['DataTableColumn'][]
+      rowCount: number
+      /** @description Size of the stored values */
+      bytes: number
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+    }
+    /** @description id, createdAt, updatedAt and one key per column (null when unset) */
+    DataRow: {
+      id: number
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+    } & {
+      [key: string]: unknown
+    }
   }
   responses: {
     /** @description `unauthorized` (no or wrong credentials; also before setup), `forbidden` (cross-origin or wrong setup code), `not_found` (no account yet), `conflict` (already set up) or `rate_limited` (see Retry-After) */
@@ -865,6 +975,15 @@ export interface components {
     }
     /** @description `version_conflict`, `running` or `not_running` */
     Conflict: {
+      headers: {
+        [name: string]: unknown
+      }
+      content: {
+        'application/json': components['schemas']['Error']
+      }
+    }
+    /** @description `webhook_registration`: GitHub or Telegram refused a githubTrigger/telegramTrigger webhook, or SUTRA_PUBLIC_URL is unset */
+    WebhookRegistration: {
       headers: {
         [name: string]: unknown
       }
@@ -1303,6 +1422,7 @@ export interface operations {
       400: components['responses']['BadRequest']
       404: components['responses']['NotFound']
       409: components['responses']['Conflict']
+      502: components['responses']['WebhookRegistration']
     }
   }
   deleteWorkflow: {
@@ -1350,6 +1470,7 @@ export interface operations {
       400: components['responses']['BadRequest']
       404: components['responses']['NotFound']
       409: components['responses']['Conflict']
+      502: components['responses']['WebhookRegistration']
     }
   }
   listenWebhookTest: {
@@ -2058,6 +2179,250 @@ export interface operations {
         }
       }
       400: components['responses']['BadRequest']
+    }
+  }
+  listDataTables: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The tables */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            items: components['schemas']['DataTable'][]
+          }
+        }
+      }
+    }
+  }
+  createDataTable: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          name: string
+          columns?: components['schemas']['DataTableColumn'][]
+        }
+      }
+    }
+    responses: {
+      /** @description The table */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DataTable']
+        }
+      }
+      400: components['responses']['BadRequest']
+      409: components['responses']['Conflict']
+    }
+  }
+  readDataTable: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The table */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DataTable']
+        }
+      }
+      404: components['responses']['NotFound']
+    }
+  }
+  deleteDataTable: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      404: components['responses']['NotFound']
+    }
+  }
+  updateDataTable: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          name?: string
+          columns?: components['schemas']['DataTableColumn'][]
+        }
+      }
+    }
+    responses: {
+      /** @description The table */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DataTable']
+        }
+      }
+      400: components['responses']['BadRequest']
+      404: components['responses']['NotFound']
+      409: components['responses']['Conflict']
+    }
+  }
+  listDataRows: {
+    parameters: {
+      query?: {
+        limit?: components['parameters']['limit']
+        /** @description `nextCursor` of the previous page (the last row id) */
+        cursor?: string
+      }
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            items: components['schemas']['DataRow'][]
+            nextCursor: string | null
+          }
+        }
+      }
+      404: components['responses']['NotFound']
+    }
+  }
+  createDataRows: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          rows: Record<string, never>[]
+        }
+      }
+    }
+    responses: {
+      /** @description The inserted rows */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            items: components['schemas']['DataRow'][]
+          }
+        }
+      }
+      400: components['responses']['BadRequest']
+      404: components['responses']['NotFound']
+      409: components['responses']['Conflict']
+    }
+  }
+  deleteDataRow: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+        rowId: number
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      404: components['responses']['NotFound']
+    }
+  }
+  updateDataRow: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+        rowId: number
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          values: Record<string, never>
+        }
+      }
+    }
+    responses: {
+      /** @description The row */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DataRow']
+        }
+      }
+      400: components['responses']['BadRequest']
+      404: components['responses']['NotFound']
+      409: components['responses']['Conflict']
     }
   }
 }

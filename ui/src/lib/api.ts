@@ -13,6 +13,9 @@ export type Preview = Ok<'previewExpression'>
 export type PinnedItems = Schemas['PinnedItems']
 export type Credential = Schemas['Credential']
 export type CredentialTypeInfo = Ok<'listCredentialTypes'>[number]
+export type DataTable = Schemas['DataTable']
+export type DataTableColumn = Schemas['DataTableColumn']
+export type DataRow = Schemas['DataRow'] & Record<string, unknown>
 
 type Ok<Op extends keyof operations> = operations[Op]['responses'] extends
   | { 200: { content: { 'application/json': infer T } } }
@@ -135,6 +138,23 @@ export const api = {
     request<Credential>('PUT', `/credentials/${enc(id)}`, { body }),
   deleteCredential: (id: string) => request<void>('DELETE', `/credentials/${enc(id)}`),
   testCredential: (id: string) => request<Ok<'testCredential'>>('POST', `/credentials/${enc(id)}/test`),
+  dataTables: () => request<{ items: DataTable[] }>('GET', '/data-tables'),
+  dataTable: (id: string) => request<DataTable>('GET', `/data-tables/${enc(id)}`),
+  createDataTable: (body: { name: string; columns: DataTableColumn[] }) =>
+    request<DataTable>('POST', '/data-tables', { body }),
+  updateDataTable: (id: string, body: { name?: string; columns?: DataTableColumn[] }) =>
+    request<DataTable>('PATCH', `/data-tables/${enc(id)}`, { body }),
+  deleteDataTable: (id: string) => request<void>('DELETE', `/data-tables/${enc(id)}`),
+  dataRows: (id: string, query: Query<'listDataRows'> = {}) =>
+    request<{ items: DataRow[]; nextCursor: string | null }>('GET', `/data-tables/${enc(id)}/rows`, {
+      query,
+    }),
+  insertDataRows: (id: string, rows: Record<string, unknown>[]) =>
+    request<{ items: DataRow[] }>('POST', `/data-tables/${enc(id)}/rows`, { body: { rows } }),
+  updateDataRow: (id: string, rowId: number, values: Record<string, unknown>) =>
+    request<DataRow>('PATCH', `/data-tables/${enc(id)}/rows/${rowId}`, { body: { values } }),
+  deleteDataRow: (id: string, rowId: number) =>
+    request<void>('DELETE', `/data-tables/${enc(id)}/rows/${rowId}`),
   oauth2AuthUrl: (credentialId: string, redirectUri: string) =>
     request<Ok<'oauth2AuthUrl'>>('GET', '/oauth2/auth-url', { query: { credentialId, redirectUri } }),
 }

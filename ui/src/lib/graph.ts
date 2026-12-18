@@ -73,6 +73,7 @@ const meta: Record<string, { label: string; group: Group; params?: Record<string
   },
   xml: { label: 'XML', group: 'Data', params: { mode: 'toJson', value: '{{ $json.data }}' } },
   code: { label: 'Code', group: 'Data', params: { code: 'return items' } },
+  dataTable: { label: 'Data table', group: 'Data', params: { table: '', operation: 'insert', values: {} } },
   httpRequest: { label: 'HTTP request', group: 'Actions', params: { method: 'GET', url: '' } },
   sendEmail: {
     label: 'Send email',
@@ -111,6 +112,9 @@ export function outputsOf(node: DefNode, type: NodeType | undefined, used: strin
   const p = node.parameters ?? {}
   let outs = type?.outputs ?? []
   if (node.type === 'switch' && !p.fallback) outs = outs.filter((o) => o !== 'fallback')
+  // dataTable: true/false for exists, main for every other operation.
+  if (node.type === 'dataTable')
+    outs = outs.filter((o) => (p.operation === 'exists') === (o === 'true' || o === 'false'))
   if (type?.casePorts) {
     const n =
       p.mode === 'expression'

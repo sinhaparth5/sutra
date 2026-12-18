@@ -215,6 +215,7 @@ Api::Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, 
       auth_(auth),
       key_(key),
       oauth_(oauth),
+      tables_(db, writer),
       poller_([this](std::stop_token st) { poll_loop(st); }),
       scheduler_([this](const std::string& w, const std::string& t) { fire_cron(w, t); }) {}
 
@@ -361,7 +362,8 @@ NodeContext Api::service_ctx(const Node& n) {
                 if (!oauth_) throw std::runtime_error("the credential vault is not available");
                 return oauth_->credential(id, rejected);
               },
-          .run_workflow = {}};
+          .run_workflow = {},
+          .tables = {}};
 }
 
 std::function<std::string(const std::string&)> Api::secrets(const std::string& workflow_id) const {
@@ -493,6 +495,10 @@ ApiResponse Api::handle(std::string_view method, std::string_view target, std::s
                  e.status);
   } catch (const storage::Backpressure& e) {
     return reply({{"error", {{"code", "busy"}, {"message", e.what()}, {"details", nullptr}}}}, 503);
+  } catch (const DataTableError& e) {
+    const auto code = e.status == 404 ? "not_found" : e.status == 409 ? "conflict" : "bad_request";
+    return reply({{"error", {{"code", code}, {"message", e.what()}, {"details", nullptr}}}},
+                 e.status);
   } catch (const std::exception& e) {
     log::error("api {} {}: {}", method, path, e.what());
     return reply({{"error", {{"code", "internal"}, {"message", e.what()}, {"details", nullptr}}}},
@@ -537,6 +543,15 @@ std::span<const Api::Route> Api::routes() {
       {"GET", "/settings/email", &Api::get_email_settings},
       {"PUT", "/settings/email", &Api::put_email_settings},
       {"POST", "/settings/email/test", &Api::test_email},
+      {"GET", "/data-tables", &Api::list_data_tables},
+      {"POST", "/data-tables", &Api::create_data_table},
+      {"GET", "/data-tables/{id}", &Api::read_data_table},
+      {"PATCH", "/data-tables/{id}", &Api::update_data_table},
+      {"DELETE", "/data-tables/{id}", &Api::delete_data_table},
+      {"GET", "/data-tables/{id}/rows", &Api::list_data_rows},
+      {"POST", "/data-tables/{id}/rows", &Api::create_data_rows},
+      {"PATCH", "/data-tables/{id}/rows/{rowId}", &Api::update_data_row},
+      {"DELETE", "/data-tables/{id}/rows/{rowId}", &Api::delete_data_row},
   };
   return table;
 }

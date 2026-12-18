@@ -134,6 +134,13 @@ Outputs postgres_node(NodeContext& ctx, std::stop_token stop);
 // base64, NULL as null, DECIMAL and dates as MySQL prints them (session time zone UTC).
 Outputs mysql_node(NodeContext& ctx, std::stop_token stop);
 
+// core/data_tables.cpp, a Data Table (#86) per input item: parameters table (id or name) and
+// operation insert | upsert (values) | get (filterColumn = filterValue, else every row; limit,
+// default 100) | update (filter, values) | delete (filter) | exists (filter). Outputs the rows
+// written, read, updated or deleted on "main"; exists sends the input item to "true" or "false".
+// Needs ctx.tables (sutra serve, or sutra run without --no-persist).
+Outputs data_table_node(NodeContext& ctx, std::stop_token stop);
+
 // core/triggers.cpp. rssTrigger poll: the RSS 2.0 / Atom entries of params.url ({id, title, link,
 // published, summary}, oldest first) whose id is not in `cursor`, a JSON array of the ids seen
 // last time, and the new cursor. An empty cursor yields none.

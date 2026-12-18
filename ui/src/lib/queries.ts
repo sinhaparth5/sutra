@@ -32,6 +32,9 @@ export const keys = {
   stats: ['stats'] as const,
   credentials: ['credentials'] as const,
   credentialTypes: ['credential-types'] as const,
+  dataTables: ['data-tables'] as const,
+  dataTable: (id: string) => ['data-tables', id] as const,
+  dataRows: (id: string) => ['data-tables', id, 'rows'] as const,
 }
 
 // ponytail: first 200 workflows only; make it infinite like executions once someone has more.
@@ -72,6 +75,31 @@ export const useStats = () => useQuery(statsQuery())
 export const useMe = () => useQuery(meQuery())
 export const useCredentials = () => useQuery(credentialsQuery())
 export const useCredentialTypes = () => useQuery(credentialTypesQuery())
+
+export const dataTablesQuery = () =>
+  queryOptions({ queryKey: keys.dataTables, queryFn: async () => (await api.dataTables()).items })
+export const dataTableQuery = (id: string) =>
+  queryOptions({ queryKey: keys.dataTable(id), queryFn: () => api.dataTable(id) })
+export const dataRowsQuery = (id: string) =>
+  infiniteQueryOptions({
+    queryKey: keys.dataRows(id),
+    queryFn: ({ pageParam }) => api.dataRows(id, { cursor: pageParam, limit: 200 }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  })
+export const useDataTables = (enabled = true) => useQuery({ ...dataTablesQuery(), enabled })
+export const useDataTable = (id: string) => useQuery(dataTableQuery(id))
+export const useDataRows = (id: string) => useInfiniteQuery(dataRowsQuery(id))
+
+/** Runs a data table write, then refreshes every table and row query; errors become toasts. */
+export function useDataTableMutation<A extends unknown[], R>(fn: (...args: A) => Promise<R>) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (args: A) => fn(...args),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.dataTables }),
+    onError: (e) => toast.error(e.message),
+  })
+}
 
 /** Create (no id) or update a credential, then refresh the list. */
 export function useSaveCredential() {
