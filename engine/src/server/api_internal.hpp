@@ -96,7 +96,8 @@ inline constexpr std::string_view kWorkflowSelect =
 json workflow_row(const storage::Stmt& s, bool definition);
 
 inline constexpr std::string_view kExecutionSelect =
-    "SELECT id, workflow_id, mode, status, started_at, finished_at, error, retry_of FROM "
+    "SELECT id, workflow_id, mode, status, started_at, finished_at, error, retry_of, "
+    "workflow_version FROM "
     "executions ";
 json execution_row(const storage::Stmt& s);
 

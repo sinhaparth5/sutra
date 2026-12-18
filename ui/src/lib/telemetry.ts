@@ -77,6 +77,7 @@ export function applyFrame(qc: QueryClient, f: Frame) {
       const row: Execution = {
         id: f.executionId,
         workflowId: f.workflowId || null,
+        workflowVersion: null, // not in the frame; the next list refetch fills it
         mode: f.mode as Execution['mode'],
         status: 'RUNNING',
         startedAt: f.serverTime,

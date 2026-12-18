@@ -224,7 +224,14 @@ function ExecutionsPage() {
                 </TableCell>
                 <TableCell>
                   {e.workflowId ? (
-                    (names.get(e.workflowId) ?? e.workflowId)
+                    <>
+                      {names.get(e.workflowId) ?? e.workflowId}
+                      {e.workflowVersion && (
+                        <span className="ml-1.5 font-mono text-xs text-muted-foreground">
+                          v{e.workflowVersion}
+                        </span>
+                      )}
+                    </>
                   ) : (
                     <span className="text-muted-foreground">CLI run</span>
                   )}

@@ -2,7 +2,9 @@
 #include "server/api.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
+#include <cstdlib>
 #include <map>
 #include <string>
 
@@ -16,6 +18,49 @@
 namespace sutra::server {
 
 using namespace detail;
+
+namespace {
+
+// Versions kept per workflow besides those an execution ran: SUTRA_WORKFLOW_VERSIONS, default 50.
+std::int64_t versions_kept() {
+  static const std::int64_t n = [] {
+    std::int64_t v = 50;
+    const char* env = std::getenv("SUTRA_WORKFLOW_VERSIONS");
+    const std::string_view e = env ? env : "";
+    std::from_chars(e.data(), e.data() + e.size(), v);  // unparsable: keep default
+    return std::max<std::int64_t>(v, 1);
+  }();
+  return n;
+}
+
+// Adds a version to the history (no-op if it is there) and prunes the old ones. Writer thread.
+void keep_version(storage::Connection& c, const std::string& id, std::int64_t version,
+                  std::string_view def, const std::string& at, std::string_view note) {
+  const auto blob = storage::compress(def);
+  auto q = c.query(
+      "INSERT OR IGNORE INTO workflow_versions(workflow_id, version, definition_zst, saved_at, "
+      "note) VALUES (?, ?, ?, ?, ?)");
+  if (note.empty())
+    q.bind(id, version, std::span{blob}, at, nullptr).run();
+  else
+    q.bind(id, version, std::span{blob}, at, note).run();
+  c.query(
+       "DELETE FROM workflow_versions WHERE workflow_id = ?1 AND version <= ?2 AND version NOT "
+       "IN (SELECT workflow_version FROM executions WHERE workflow_id = ?1 AND "
+       "workflow_version IS NOT NULL)")
+      .bind(id, version - versions_kept())
+      .run();
+}
+
+std::int64_t version_param(const std::string& seg) {
+  std::int64_t v = 0;
+  const auto [end, ec] = std::from_chars(seg.data(), seg.data() + seg.size(), v);
+  if (ec != std::errc{} || end != seg.data() + seg.size() || v < 1)
+    throw HttpError{404, "not_found", "version not found"};
+  return v;
+}
+
+}  // namespace
 
 ApiResponse Api::get_node_types(const Req&) { return reply(builtin_registry().schemas()); }
 
@@ -109,6 +154,7 @@ ApiResponse Api::create_workflow(const Req& rq) {
          "updated_at) VALUES (?, ?, 0, ?, 1, ?, ?)")
         .bind(id, wf.name, def, at, at)
         .run();
+    keep_version(c, id, 1, def, at, "");
     return 0u;
   });
   return reply(get_workflow(id), 201);
@@ -120,36 +166,96 @@ ApiResponse Api::update_workflow(const Req& rq) {
   const auto b = parse_body(rq.body);
   if (!b.contains("version") || !b["version"].is_number_integer())
     throw HttpError{400, "bad_request", "missing integer \"version\""};
-  const auto version = b["version"].get<std::int64_t>();
-  const auto wf = parse_definition(b);
+  return reply(save_workflow(rq.seg[1], b["version"].get<std::int64_t>(), parse_definition(b), ""));
+}
+
+json Api::save_workflow(const std::string& id, std::int64_t version, const Workflow& wf,
+                        std::string_view note) {
   const auto def = serialize_workflow(wf);
   const auto schedules = schedules_of(wf);
-  auto hooks = webhooks_of(wf, secrets(rq.seg[1]));
-  const auto old = get_workflow(rq.seg[1]);  // 404
+  auto hooks = webhooks_of(wf, secrets(id));
+  const auto old = get_workflow(id);  // 404
   const auto before = parse_workflow(old["definition"].dump());
   bool active = false;
-  std::int64_t current = 0;
   write(writer_, "workflow was changed by someone else", [&](storage::Connection& c) {
-    auto s = c.query("SELECT version, active FROM workflows WHERE id = ?");
-    s.bind(rq.seg[1]);
+    auto s =
+        c.query("SELECT version, active, definition_json, updated_at FROM workflows WHERE id = ?");
+    s.bind(id);
     if (!s.step()) return 404u;
-    current = s.int64(0);
+    const auto current = s.int64(0);
     active = s.int64(1) != 0;
     if (current != version) return 409u;
+    // Workflows saved before the history existed get their current version recorded first.
+    keep_version(c, id, current, s.text(2), std::string{s.text(3)}, "");
+    const auto at = now_iso();
     c.query(
          "UPDATE workflows SET name = ?, definition_json = ?, version = version + 1, "
          "updated_at = ? WHERE id = ?")
-        .bind(wf.name, def, now_iso(), rq.seg[1])
+        .bind(wf.name, def, at, id)
         .run();
+    keep_version(c, id, current + 1, def, at, note);
     return 0u;
   });
   if (active) {
-    set_webhooks(rq.seg[1], wf, std::move(hooks));
-    scheduler_.set(rq.seg[1], schedules);
-    poll_now(rq.seg[1], wf);
-    sync_remote(rq.seg[1], &before, &wf);  // after the save, so a 409 changes nothing remote
+    set_webhooks(id, wf, std::move(hooks));
+    scheduler_.set(id, schedules);
+    poll_now(id, wf);
+    sync_remote(id, &before, &wf);  // after the save, so a 409 changes nothing remote
   }
-  return reply(get_workflow(rq.seg[1]));
+  return get_workflow(id);
+}
+
+// Newest first. A workflow saved before the history existed lists only its current version.
+ApiResponse Api::list_versions(const Req& rq) {
+  const auto wf = get_workflow(rq.seg[1]);  // 404
+  auto r = db_.read();
+  auto s = r->query(
+      "SELECT version, saved_at, note, definition_zst FROM workflow_versions "
+      "WHERE workflow_id = ? ORDER BY version DESC");
+  s.bind(rq.seg[1]);
+  json items = json::array();
+  while (s.step()) {
+    const auto def = json::parse(storage::decompress(s.blob(3)));
+    items.push_back({{"version", s.int64(0)},
+                     {"savedAt", s.text(1)},
+                     {"note", text_or_null(s, 2)},
+                     {"nodeCount", def["nodes"].size()}});
+  }
+  if (items.empty() || items[0]["version"] != wf["version"])
+    items.insert(items.begin(), json{{"version", wf["version"]},
+                                     {"savedAt", wf["updatedAt"]},
+                                     {"note", nullptr},
+                                     {"nodeCount", wf["definition"]["nodes"].size()}});
+  return reply({{"items", items}});
+}
+
+ApiResponse Api::read_version(const Req& rq) {
+  const auto v = version_param(rq.seg[3]);
+  const auto wf = get_workflow(rq.seg[1]);  // 404
+  if (v == wf["version"].get<std::int64_t>())
+    return reply({{"version", v},
+                  {"savedAt", wf["updatedAt"]},
+                  {"note", nullptr},
+                  {"definition", wf["definition"]}});
+  auto r = db_.read();
+  auto s = r->query(
+      "SELECT saved_at, note, definition_zst FROM workflow_versions "
+      "WHERE workflow_id = ? AND version = ?");
+  s.bind(rq.seg[1], v);
+  if (!s.step()) throw HttpError{404, "not_found", "version not found"};
+  return reply({{"version", v},
+                {"savedAt", s.text(0)},
+                {"note", text_or_null(s, 1)},
+                {"definition", json::parse(storage::decompress(s.blob(2)))}});
+}
+
+// Saves the old definition as a new version; history is never rewritten.
+ApiResponse Api::restore_version(const Req& rq) {
+  const auto old = json::parse(read_version(rq).body);
+  const auto current = get_workflow(rq.seg[1])["version"].get<std::int64_t>();
+  const auto v = old["version"].get<std::int64_t>();
+  return reply(save_workflow(rq.seg[1], current, parse_definition(old),
+                             "restored from v" + std::to_string(v)));
 }
 
 ApiResponse Api::delete_workflow(const Req& rq) {

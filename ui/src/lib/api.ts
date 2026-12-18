@@ -6,6 +6,8 @@ export type WorkflowSummary = Schemas['WorkflowSummary']
 export type WorkflowListItem = Schemas['WorkflowListItem']
 export type Definition = Schemas['Definition']
 export type Execution = Schemas['Execution']
+export type WorkflowVersion = Schemas['WorkflowVersion']
+export type WorkflowVersionSummary = Schemas['WorkflowVersionSummary']
 export type ExecutionStatus = Schemas['ExecutionStatus']
 export type NodeType = Schemas['NodeType']
 export type NodeRun = Schemas['NodeRun']
@@ -118,6 +120,10 @@ export const api = {
   listenWebhookTest: (id: string) =>
     request<Ok<'listenWebhookTest'>>('POST', `/workflows/${enc(id)}/webhook-test`),
   runWorkflow: (id: string) => request<Ok<'runWorkflow'>>('POST', `/workflows/${enc(id)}/run`),
+  versions: (id: string) => request<Ok<'listWorkflowVersions'>>('GET', `/workflows/${enc(id)}/versions`),
+  version: (id: string, v: number) => request<WorkflowVersion>('GET', `/workflows/${enc(id)}/versions/${v}`),
+  restoreVersion: (id: string, v: number) =>
+    request<Workflow>('POST', `/workflows/${enc(id)}/versions/${v}/restore`),
   executions: (query: Query<'listExecutions'> = {}) =>
     request<ExecutionPage>('GET', '/executions', { query }),
   execution: (id: string) => request<ExecutionDetail>('GET', `/executions/${enc(id)}`),

@@ -196,7 +196,8 @@ json execution_row(const storage::Stmt& s) {
           {"startedAt", s.text(4)},
           {"finishedAt", text_or_null(s, 5)},
           {"error", text_or_null(s, 6)},
-          {"retryOf", text_or_null(s, 7)}};
+          {"retryOf", text_or_null(s, 7)},
+          {"workflowVersion", s.is_null(8) ? json(nullptr) : json(s.int64(8))}};
 }
 
 }  // namespace detail
@@ -528,6 +529,9 @@ std::span<const Api::Route> Api::routes() {
       {"POST", "/workflows/{id}/webhook-test", &Api::listen_webhook_test},
       {"POST", "/workflows/{id}/run", &Api::run_workflow},
       {"GET", "/workflows/{id}/pins", &Api::list_pins},
+      {"GET", "/workflows/{id}/versions", &Api::list_versions},
+      {"GET", "/workflows/{id}/versions/{version}", &Api::read_version},
+      {"POST", "/workflows/{id}/versions/{version}/restore", &Api::restore_version},
       {"PUT", "/workflows/{id}/pins/{nodeId}", &Api::put_pin},
       {"DELETE", "/workflows/{id}/pins/{nodeId}", &Api::delete_pin},
       {"GET", "/schedules", &Api::list_schedules},

@@ -18,6 +18,7 @@ same([shift('2026-12-31', 1), shift('2026-03-01', -1)], ['2027-01-01', '2026-02-
 const run = (startedAt: string, finishedAt: string | null, status: Execution['status']): Execution => ({
   id: startedAt,
   workflowId: 'w',
+  workflowVersion: 1,
   mode: 'cron',
   status,
   startedAt,

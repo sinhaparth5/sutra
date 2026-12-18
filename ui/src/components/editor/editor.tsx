@@ -24,6 +24,7 @@ import {
   EyeOff,
   Keyboard,
   LayoutGrid,
+  History as HistoryIcon,
   LocateFixed,
   Maximize,
   Play,
@@ -45,10 +46,12 @@ import { Inspector, RunPanel, WorkflowPicker } from '@/components/editor/inspect
 import { StatusBadge, type ExecutionStatus as BadgeStatus } from '@/components/status-badge'
 import { useRegisterCommands, type PageCommand } from '@/lib/commands'
 import { ancestors } from '@/lib/params'
+import { History } from '@/components/editor/history'
 import { NodePalette } from '@/components/editor/node-palette'
 import { Shortcuts } from '@/components/editor/shortcuts'
 import { NoteNode } from '@/components/editor/note-node'
 import { WorkflowEdge, WorkflowNode } from '@/components/editor/workflow-node'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   ContextMenu,
@@ -157,6 +160,7 @@ function Canvas({ workflow, types, replay }: Props) {
   const [menu, setMenu] = useState<Menu>()
   const claimed = useRef(false)
   const [help, setHelp] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [inspecting, setInspecting] = useState<string>()
   const [tip, setTip] = useState<{ x: number; y: number; text: string }>()
   const wrapper = useRef<HTMLDivElement>(null)
@@ -218,6 +222,7 @@ function Canvas({ workflow, types, replay }: Props) {
       setEdges(next.edges)
       setName(workflow.definition.name)
       setAlerts(workflow.definition.alerts !== false)
+      setErrorWorkflow(workflow.definition.errorWorkflow)
     }
   }
 
@@ -387,6 +392,7 @@ function Canvas({ workflow, types, replay }: Props) {
               ['save', 'Save', Save, saveNow],
               ['layout', 'Auto-layout', LayoutGrid, autoLayout],
               ['fit', 'Fit view', Maximize, fit],
+              ['history', 'Version history', HistoryIcon, () => setHistoryOpen(true)],
             ] as const
           ).map(([id, label, icon, run]): PageCommand => ({ id, label, icon, run, group: 'Editor' })),
           ...flow.map((n): PageCommand => ({
@@ -538,6 +544,11 @@ function Canvas({ workflow, types, replay }: Props) {
                   {ro ? (
                     <Panel position="top-left" className="flex items-center gap-2">
                       <StatusBadge status={replay.status.toLowerCase() as BadgeStatus} />
+                      {replay.workflowVersion && (
+                        <Badge variant="outline" title="The saved version this run used">
+                          v{replay.workflowVersion}
+                        </Badge>
+                      )}
                       <Button variant="outline" asChild>
                         <Link to="/workflows/$workflowId" params={{ workflowId: workflow.id }}>
                           Open in editor
@@ -575,6 +586,14 @@ function Canvas({ workflow, types, replay }: Props) {
                       >
                         <Save />
                         {save.isPending ? 'Saving…' : dirty ? 'Save' : 'Saved'}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Version history"
+                        onClick={() => setHistoryOpen(true)}
+                      >
+                        <HistoryIcon />
                       </Button>
                       <Popover>
                         <PopoverTrigger asChild>
@@ -760,6 +779,9 @@ function Canvas({ workflow, types, replay }: Props) {
               </div>
             )}
             <Shortcuts open={help} onOpenChange={setHelp} />
+            {!ro && (
+              <History workflow={workflow} dirty={dirty} open={historyOpen} onOpenChange={setHistoryOpen} />
+            )}
             <Dialog open={leave.status === 'blocked'} onOpenChange={(o) => !o && leave.reset?.()}>
               <DialogContent showCloseButton={false}>
                 <DialogHeader>

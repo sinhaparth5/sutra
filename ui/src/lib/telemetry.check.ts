@@ -19,6 +19,7 @@ const ids = { executionId: 'e1', workflowId: 'w1', serverTime: at }
 const exec: ExecutionDetail = {
   id: 'e1',
   workflowId: 'w1',
+  workflowVersion: 1,
   mode: 'manual',
   status: 'QUEUED',
   startedAt: at,

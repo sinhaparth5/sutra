@@ -168,6 +168,13 @@ class Api {
   ApiResponse run_workflow(const Req& rq);
   ApiResponse toggle_workflow(const Req& rq);  // activate and deactivate
   ApiResponse update_workflow(const Req& rq);
+  ApiResponse list_versions(const Req& rq);
+  ApiResponse read_version(const Req& rq);
+  ApiResponse restore_version(const Req& rq);
+  // Stores wf as the next version of workflow id if `version` is still current (else 409), keeps
+  // it in the version history, and re-registers an active workflow's triggers.
+  nlohmann::json save_workflow(const std::string& id, std::int64_t version, const Workflow& wf,
+                               std::string_view note);
   nlohmann::json get_workflow(const std::string& id);  // 404 if missing
 
   ApiResponse route(std::string_view method, std::string_view path, std::string_view query,

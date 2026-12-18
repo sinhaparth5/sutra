@@ -390,6 +390,55 @@ paths:
           headers: { Retry-After: { schema: { type: integer } } }
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
+  /workflows/{id}/versions:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      summary: Saved versions, newest first
+      description: >-
+        Every save keeps its definition. The newest `SUTRA_WORKFLOW_VERSIONS` (default 50) are
+        kept, plus any version an execution ran.
+      operationId: listWorkflowVersions
+      responses:
+        "200":
+          description: The versions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/WorkflowVersionSummary" } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /workflows/{id}/versions/{version}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+      - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      summary: One saved version with its definition
+      operationId: getWorkflowVersion
+      responses:
+        "200":
+          description: The version
+          content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowVersion" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /workflows/{id}/versions/{version}/restore:
+    parameters:
+      - $ref: "#/components/parameters/id"
+      - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    post:
+      summary: Save this version's definition as a new version
+      description: History is never rewritten; the new version's note is "restored from vN".
+      operationId: restoreWorkflowVersion
+      responses:
+        "200":
+          description: Restored
+          content: { application/json: { schema: { $ref: "#/components/schemas/Workflow" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/WebhookRegistration" }
+
   /workflows/{id}/pins:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get:
@@ -1208,16 +1257,35 @@ components:
 
     Execution:
       type: object
-      required: [id, workflowId, mode, status, startedAt, finishedAt, error, retryOf]
+      required: [id, workflowId, workflowVersion, mode, status, startedAt, finishedAt, error, retryOf]
       properties:
         id: { type: string }
         retryOf: { type: [string, "null"], description: the execution this one re-runs (a manual retry, or a retryOnCrash re-run after a crash) }
         workflowId: { type: [string, "null"], description: null for `sutra run` executions }
+        workflowVersion: { type: [integer, "null"], description: the saved version it ran; null for CLI runs and runs before version history }
         mode: { enum: [manual, cron, webhook, test, cli, subworkflow, error] }
         status: { $ref: "#/components/schemas/ExecutionStatus" }
         startedAt: { type: string, format: date-time }
         finishedAt: { type: [string, "null"], format: date-time }
         error: { type: [string, "null"] }
+
+    WorkflowVersionSummary:
+      type: object
+      required: [version, savedAt, note, nodeCount]
+      properties:
+        version: { type: integer }
+        savedAt: { type: string, format: date-time }
+        note: { type: [string, "null"], description: e.g. "restored from v3" }
+        nodeCount: { type: integer }
+
+    WorkflowVersion:
+      type: object
+      required: [version, savedAt, note, definition]
+      properties:
+        version: { type: integer }
+        savedAt: { type: string, format: date-time }
+        note: { type: [string, "null"] }
+        definition: { $ref: "#/components/schemas/Definition" }
 
     NodeRunSummary:
       type: object

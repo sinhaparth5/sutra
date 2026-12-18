@@ -375,8 +375,9 @@ ExecutionResult Executor::run(const Workflow& wf, ExecutionRequest req, std::sto
   r.persist([id = info.id, wid = info.workflow_id, mode = info.mode,
              at = now_iso()](storage::Connection& c) {
     auto q = c.query(
-        "INSERT INTO executions(id, workflow_id, mode, status, started_at) VALUES (?, ?, ?, "
-        "'RUNNING', ?) ON CONFLICT(id) DO UPDATE SET status = 'RUNNING', "
+        "INSERT INTO executions(id, workflow_id, workflow_version, mode, status, started_at) "
+        "VALUES (?1, ?2, (SELECT version FROM workflows WHERE id = ?2), ?3, 'RUNNING', ?4) "
+        "ON CONFLICT(id) DO UPDATE SET status = 'RUNNING', "
         "started_at = excluded.started_at");  // the queue inserted it as QUEUED
     if (wid.empty())
       q.bind(id, nullptr, mode, at).run();
@@ -535,13 +536,16 @@ bool ExecutionQueue::submit(Workflow wf, ExecutionRequest& req, Done done) {
     if (draining_ || queued_.size() >= capacity_) return false;
     // Under the lock so the QUEUED insert is queued on the writer before any runner's RUNNING
     // upsert; it blocks at most the writer's enqueue timeout.
+    // ponytail: workflow_version is the stored version when the row is written, so a save racing
+    // a submit can label a run with the newer version; carry it in the request if that matters.
     if (writer_)
       writer_->post([id = req.info.id, wid = req.info.workflow_id, mode = req.info.mode,
                      start = req.start, trigger = std::move(trigger),
                      at = now_iso()](storage::Connection& c) {
         auto q = c.query(
-            "INSERT INTO executions(id, workflow_id, mode, status, started_at, start_node, "
-            "trigger_zst) VALUES (?, ?, ?, 'QUEUED', ?, ?, ?)");
+            "INSERT INTO executions(id, workflow_id, workflow_version, mode, status, "
+            "started_at, start_node, trigger_zst) VALUES (?1, ?2, (SELECT version FROM "
+            "workflows WHERE id = ?2), ?3, 'QUEUED', ?4, ?5, ?6)");
         if (wid.empty())
           q.bind(id, nullptr, mode, at, start, trigger).run();
         else

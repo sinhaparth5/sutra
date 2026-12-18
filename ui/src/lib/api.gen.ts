@@ -299,6 +299,71 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/workflows/{id}/versions': {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    /**
+     * Saved versions, newest first
+     * @description Every save keeps its definition. The newest `SUTRA_WORKFLOW_VERSIONS` (default 50) are kept, plus any version an execution ran.
+     */
+    get: operations['listWorkflowVersions']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/workflows/{id}/versions/{version}': {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+        version: number
+      }
+      cookie?: never
+    }
+    /** One saved version with its definition */
+    get: operations['getWorkflowVersion']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/workflows/{id}/versions/{version}/restore': {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+        version: number
+      }
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Save this version's definition as a new version
+     * @description History is never rewritten; the new version's note is "restored from vN".
+     */
+    post: operations['restoreWorkflowVersion']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/workflows/{id}/pins': {
     parameters: {
       query?: never
@@ -899,6 +964,8 @@ export interface components {
       retryOf: string | null
       /** @description null for `sutra run` executions */
       workflowId: string | null
+      /** @description the saved version it ran; null for CLI runs and runs before version history */
+      workflowVersion: number | null
       /** @enum {unknown} */
       mode: 'manual' | 'cron' | 'webhook' | 'test' | 'cli' | 'subworkflow' | 'error'
       status: components['schemas']['ExecutionStatus']
@@ -907,6 +974,21 @@ export interface components {
       /** Format: date-time */
       finishedAt: string | null
       error: string | null
+    }
+    WorkflowVersionSummary: {
+      version: number
+      /** Format: date-time */
+      savedAt: string
+      /** @description e.g. "restored from v3" */
+      note: string | null
+      nodeCount: number
+    }
+    WorkflowVersion: {
+      version: number
+      /** Format: date-time */
+      savedAt: string
+      note: string | null
+      definition: components['schemas']['Definition']
     }
     NodeRunSummary: {
       nodeId: string
@@ -1637,6 +1719,81 @@ export interface operations {
           'application/json': components['schemas']['Error']
         }
       }
+    }
+  }
+  listWorkflowVersions: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The versions */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            items: components['schemas']['WorkflowVersionSummary'][]
+          }
+        }
+      }
+      404: components['responses']['NotFound']
+    }
+  }
+  getWorkflowVersion: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+        version: number
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The version */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WorkflowVersion']
+        }
+      }
+      404: components['responses']['NotFound']
+    }
+  }
+  restoreWorkflowVersion: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+        version: number
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Restored */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Workflow']
+        }
+      }
+      400: components['responses']['BadRequest']
+      404: components['responses']['NotFound']
+      502: components['responses']['WebhookRegistration']
     }
   }
   listPins: {

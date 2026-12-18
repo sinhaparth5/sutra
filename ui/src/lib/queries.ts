@@ -25,6 +25,8 @@ import {
 export const keys = {
   workflows: ['workflows'] as const,
   workflow: (id: string) => ['workflows', id] as const,
+  versions: (id: string) => ['workflows', id, 'versions'] as const,
+  version: (id: string, v: number) => ['workflows', id, 'versions', v] as const,
   executions: (filter: ExecutionFilter = {}) => ['executions', 'list', filter] as const,
   execution: (id: string) => ['executions', id] as const,
   nodeTypes: ['node-types'] as const,
@@ -42,6 +44,11 @@ export const workflowsQuery = () =>
   queryOptions({ queryKey: keys.workflows, queryFn: () => api.workflows({ limit: 200 }) })
 export const workflowQuery = (id: string) =>
   queryOptions({ queryKey: keys.workflow(id), queryFn: () => api.workflow(id) })
+export const versionsQuery = (id: string) =>
+  queryOptions({ queryKey: keys.versions(id), queryFn: () => api.versions(id) })
+// A saved version never changes.
+export const versionQuery = (id: string, v: number) =>
+  queryOptions({ queryKey: keys.version(id, v), queryFn: () => api.version(id, v), staleTime: Infinity })
 export const executionsQuery = (filter: ExecutionFilter = {}) =>
   infiniteQueryOptions({
     queryKey: keys.executions(filter),
@@ -303,6 +310,21 @@ export function useDeleteWorkflow() {
       qc.removeQueries({ queryKey: keys.workflow(id), exact: true })
       void qc.invalidateQueries({ queryKey: keys.stats })
       void qc.invalidateQueries({ queryKey: ['schedules'] })
+    },
+  })
+}
+
+/** Saves version v's definition as a new version, then the editor adopts it like any newer copy. */
+export function useRestoreVersion(id: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: number) => api.restoreVersion(id, v),
+    onError: (err) => toast.error('Could not restore', { description: err.message }),
+    onSuccess: (w, v) => {
+      qc.setQueryData(keys.workflow(id), w)
+      void qc.invalidateQueries({ queryKey: keys.versions(id), exact: true })
+      void qc.invalidateQueries({ queryKey: keys.workflows, exact: true })
+      toast.success(`Restored v${v} as v${w.version}`)
     },
   })
 }

@@ -1256,3 +1256,79 @@ TEST_CASE("api: a failing workflow sends one alert per throttle window", "[alert
   CHECK(tr["ok"] == true);
   CHECK(slack.seen().size() == 2);
 }
+
+TEST_CASE("api: version history lists, reads, restores and prunes", "[api][versions]") {
+  Server s;
+  auto [st, wf] = s.call("POST", "/api/v1/workflows", {{"definition", workflow("v1")}});
+  REQUIRE(st == 201);
+  const std::string id = wf["id"];
+  const auto url = "/api/v1/workflows/" + id;
+  const auto save = [&](std::int64_t v, std::string name) {
+    REQUIRE(s.call("PUT", url, {{"version", v}, {"definition", workflow(std::move(name))}}).first ==
+            200);
+  };
+  save(1, "v2");
+
+  // v2 is run, so it outlives pruning.
+  const std::string eid = s.call("POST", url + "/run").second["executionId"];
+  const auto e = s.finished(eid);
+  CHECK(e["workflowVersion"] == 2);
+
+  auto [list_st, list] = s.call("GET", url + "/versions");
+  REQUIRE(list_st == 200);
+  REQUIRE(list["items"].size() == 2);
+  CHECK(list["items"][0]["version"] == 2);
+  CHECK(list["items"][0]["nodeCount"] == 2);
+  CHECK(list["items"][1]["version"] == 1);
+  CHECK(list["items"][1]["note"].is_null());
+
+  auto [one_st, one] = s.call("GET", url + "/versions/1");
+  REQUIRE(one_st == 200);
+  CHECK(one["definition"]["name"] == "v1");
+  CHECK(s.call("GET", url + "/versions/9").first == 404);
+  CHECK(s.call("GET", url + "/versions/x").first == 404);
+  CHECK(s.call("GET", "/api/v1/workflows/missing/versions").first == 404);
+
+  // Restore saves v1's definition as v3; v1 and v2 stay.
+  auto [res_st, res] = s.call("POST", url + "/versions/1/restore");
+  REQUIRE(res_st == 200);
+  CHECK(res["version"] == 3);
+  CHECK(res["definition"]["name"] == "v1");
+  list = s.call("GET", url + "/versions").second;
+  REQUIRE(list["items"].size() == 3);
+  CHECK(list["items"][0]["note"] == "restored from v1");
+
+  // Past the default 50, old versions go unless an execution ran them.
+  for (std::int64_t v = 3; v < 60; ++v) save(v, "v" + std::to_string(v + 1));
+  list = s.call("GET", url + "/versions").second;
+  std::set<std::int64_t> kept;
+  for (const auto& it : list["items"]) kept.insert(it["version"].get<std::int64_t>());
+  CHECK(kept.size() == 51);
+  CHECK(kept.contains(2));
+  CHECK_FALSE(kept.contains(1));
+  CHECK_FALSE(kept.contains(10));
+  CHECK(kept.contains(11));
+  CHECK(*kept.rbegin() == 60);
+  CHECK(s.call("GET", url + "/versions/2").second["definition"]["name"] == "v2");
+}
+
+TEST_CASE("api: a workflow saved before version history keeps its old version", "[api][versions]") {
+  Server s;
+  const std::string id =
+      s.call("POST", "/api/v1/workflows", {{"definition", workflow("old")}}).second["id"];
+  const auto url = "/api/v1/workflows/" + id;
+  s.writer
+      .submit([&](sutra::storage::Connection& c) {
+        c.query("DELETE FROM workflow_versions WHERE workflow_id = ?").bind(id).run();
+        return 0;
+      })
+      .get();
+  auto list = s.call("GET", url + "/versions").second;
+  REQUIRE(list["items"].size() == 1);  // the current one, from the workflows row
+  CHECK(s.call("GET", url + "/versions/1").second["definition"]["name"] == "old");
+
+  REQUIRE(s.call("PUT", url, {{"version", 1}, {"definition", workflow("new")}}).first == 200);
+  list = s.call("GET", url + "/versions").second;
+  REQUIRE(list["items"].size() == 2);
+  CHECK(s.call("GET", url + "/versions/1").second["definition"]["name"] == "old");
+}

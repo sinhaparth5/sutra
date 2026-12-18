@@ -295,6 +295,18 @@ CREATE TRIGGER data_table_rows_del AFTER DELETE ON data_table_rows BEGIN
   WHERE id = OLD.table_id;
 END;
 )sql",
+    // v12: workflow version history (#90). Each save keeps its definition (zstd, storage/codec);
+    // api_workflows prunes all but the newest versions and any an execution ran.
+    R"sql(
+CREATE TABLE workflow_versions(
+  workflow_id    TEXT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+  version        INTEGER NOT NULL,
+  definition_zst BLOB NOT NULL,
+  saved_at       TEXT NOT NULL,
+  note           TEXT,
+  PRIMARY KEY(workflow_id, version)
+) WITHOUT ROWID;
+)sql",
 };
 }  // namespace
 
