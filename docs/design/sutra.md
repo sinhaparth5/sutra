@@ -49,7 +49,7 @@ C++20 execution core · SQLite (WAL) storage · embedded QuickJS · React editor
  HTTP/WS ──▶│ Boost.Beast server ─┬─ /api/v1 REST ─┐               │
             │                     ├─ /api/v1/ws ◀──┼── telemetry bus│
             │                     ├─ /webhook* ─▶ radix router      │
-            │                     └─ /* embedded UI (gzip, ETag)    │
+            │                     └─ /* embedded UI (zstd, ETag)    │
             │                                       │               │
             │  cron scheduler (jthread, min-heap) ──┤               │
             │                                       ▼               │
@@ -93,7 +93,8 @@ IDs are UUIDv7 (time-ordered → good B-tree locality, sortable in the UI).
 | croncpp + C++20 `<chrono>` tzdb | Timezones without a tz library | libstdc++ tzdb needs GCC 14+ and tzdata in the image | Target platform lacks tzdb → `date/tz.h` (Howard Hinnant) |
 | Radix router under `std::shared_mutex` | Concurrent lookups, live (un)register | Writer starvation possible on heavy toggling | Toggles > 100/s (won't happen) → RCU-style atomic `shared_ptr` swap |
 | AES-256-GCM via OpenSSL, HKDF from master key | Standard AEAD, tamper-evident | Key loss = all credentials lost | Need key rotation → store `key_id` per row and re-encrypt job |
-| UI embedded as gzip byte arrays | True single binary | Binary grows ~1–2 MB; UI change = rebuild | Dev loop pain → `--ui-dir` flag to serve from disk in dev |
+| UI embedded as zstd-19 byte arrays, served as-is to `zstd` clients; others get gzip made once per asset and cached | True single binary; the UI costs ~2.7 MB, not ~4 MB as gzip-9 | UI change = rebuild; the first plain-HTTP load pays a one-off gzip per asset | Dev loop pain → `--ui-dir` flag to serve from disk in dev |
+| Release size budget: 20 MiB hard cap (`scripts/check-release.sh`); aim for about 2 MiB under it, a target rather than a gate (#85). Monaco ships JS/JSON only (`trimMonaco` in `ui/vite.config.ts`); vcpkg deps get per-function sections (`triplets/`) so `--gc-sections` reaches them | Room for new native nodes (MySQL, IMAP, MQTT…) without breaking the release check | Every native dependency now has to justify its bytes | Headroom drops under 1 MiB → `-Os` for cold deps (curl, lexbor, pugixml, libpq) in the triplet, then OpenSSL `no-*` options |
 | Frontend: React 19 + TanStack Router/Query/Table + shadcn/ui + Tailwind v4 | Typed routing, server-state cache, accessible primitives we own | More deps than plain React | — |
 | Static link except glibc (distroless/cc ships glibc) | Avoids static-glibc `getaddrinfo`/NSS breakage in libcurl | Image is distroless/cc, not scratch | Need scratch image → musl toolchain + static OpenSSL/curl |
 

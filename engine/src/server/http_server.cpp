@@ -53,8 +53,8 @@ Response text(const Request& req, http::status status, std::string_view type, st
   return res;
 }
 
-bool accepts_gzip(const Request& req) {
-  return req[http::field::accept_encoding].find("gzip") != std::string_view::npos;
+bool accepts(const Request& req, std::string_view coding) {
+  return req[http::field::accept_encoding].find(coding) != std::string_view::npos;
 }
 
 Response serve_asset(const Request& req, const Asset& a) {
@@ -74,11 +74,15 @@ Response serve_asset(const Request& req, const Asset& a) {
   res.set(http::field::cache_control,
           a.path.starts_with(kStaticPrefix) ? "public, max-age=31536000, immutable" : "no-cache");
   res.keep_alive(req.keep_alive());
-  if (accepts_gzip(req)) {
+  // Browsers only advertise zstd over HTTPS, so plain-HTTP clients take the gzip path.
+  if (accepts(req, "zstd")) {
+    res.set(http::field::content_encoding, "zstd");
+    res.body().assign(reinterpret_cast<const char*>(a.zst.data()), a.zst.size());
+  } else if (accepts(req, "gzip")) {
     res.set(http::field::content_encoding, "gzip");
-    res.body().assign(reinterpret_cast<const char*>(a.gz.data()), a.gz.size());
+    res.body() = gzipped(a);
   } else {
-    res.body() = gunzip(a.gz).value_or("");
+    res.body() = raw_bytes(a);
   }
   return res;
 }

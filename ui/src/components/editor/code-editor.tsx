@@ -1,7 +1,6 @@
 // Monaco, bundled: loaded lazily (React.lazy) so the canvas doesn't pay for it, and never from a CDN.
 import Editor, { loader } from '@monaco-editor/react'
-// ponytail: the full build with every language (~4 MB, lazy chunk); trim to editor.api + js/json
-// contributions if the embedded binary's size starts to matter.
+// The full API, with every language but JS/TS/JSON stubbed out in vite.config.ts (trimMonaco).
 import * as monaco from 'monaco-editor'
 import { useTheme } from 'next-themes'
 

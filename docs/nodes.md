@@ -24,6 +24,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | [`limit`](#limit) |  | 1 | `main` |
 | [`manualTrigger`](#manualtrigger) | yes | 0 | `main` |
 | [`merge`](#merge) |  | any number | `main` |
+| [`mysql`](#mysql) |  | 1 | `main` |
 | [`noOp`](#noop) |  | 1 | `main` |
 | [`postgres`](#postgres) |  | 1 | `main` |
 | [`removeDuplicates`](#removeduplicates) |  | 1 | `main` |
@@ -232,6 +233,18 @@ No parameters.
 | `mode` | `"append"` \| `"joinByKey"` \| `"waitForAll"` |  |
 
 Behaviour: [workflow-format.md](workflow-format.md#output-ports).
+
+## mysql
+
+| Parameter | Type | Required |
+|---|---|---|
+| `credential` | string | yes |
+| `keyColumn` | string |  |
+| `operation` | `"executeQuery"` \| `"insert"` \| `"update"` |  |
+| `query` | string |  |
+| `queryParams` | array |  |
+| `table` | string |  |
+| `values` | object |  |
 
 ## noOp
 

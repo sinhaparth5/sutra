@@ -59,10 +59,19 @@ jobs:
           POSTGRES_PASSWORD: sutra
         ports: ["5432:5432"]
         options: --health-cmd pg_isready --health-interval 2s --health-retries 15
+      # And the mysql node's, against SUTRA_TEST_MYSQL (mysql:8.4 turns TLS on with a self-signed cert).
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: sutra
+          MYSQL_DATABASE: sutra
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -h127.0.0.1 -psutra" --health-interval 2s --health-retries 30
     env:
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
       SUTRA_TEST_POSTGRES: host=localhost port=5432 dbname=postgres user=postgres password=sutra
+      SUTRA_TEST_MYSQL: host=127.0.0.1 port=3306 database=sutra user=root password=sutra
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

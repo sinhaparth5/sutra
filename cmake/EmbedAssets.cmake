@@ -1,5 +1,5 @@
 # Builds the UI (unless SUTRA_SKIP_UI) and turns ui/dist into a C++ table of
-# gzipped assets. Sets SUTRA_EMBEDDED_ASSETS to the generated source file.
+# zstd-compressed assets. Sets SUTRA_EMBEDDED_ASSETS to the generated source file.
 set(SUTRA_UI_DIR ${CMAKE_SOURCE_DIR}/ui)
 set(SUTRA_UI_DIST ${SUTRA_UI_DIR}/dist)
 set(SUTRA_EMBEDDED_ASSETS ${CMAKE_BINARY_DIR}/generated/embedded_assets.cpp)

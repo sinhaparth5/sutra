@@ -2,12 +2,28 @@ import tailwindcss from '@tailwindcss/vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 
 const engine = 'http://localhost:8080'
 
+// The Code editor only edits JavaScript and JSON. monaco-editor's entry also registers about 80
+// other tokenizers, the CSS/HTML language services with their workers, and an LSP client. Every
+// one of those chunks gets embedded in the binary (#85), so they are replaced with empty modules.
+const monacoUnused =
+  /monaco-editor\/esm\/vs\/(languages\/definitions\/(?!javascript\/|typescript\/)[^/]+\/register|languages\/features\/(css|html)\/register|external\/monaco-lsp-client\/out\/index)\.js$/
+const trimMonaco: Plugin = {
+  name: 'sutra:trim-monaco',
+  enforce: 'pre',
+  load: (id) => (monacoUnused.test(id) ? 'export {}' : null),
+}
+
 export default defineConfig({
-  plugins: [tanstackRouter({ target: 'react', autoCodeSplitting: true }), react(), tailwindcss()],
+  plugins: [
+    trimMonaco,
+    tanstackRouter({ target: 'react', autoCodeSplitting: true }),
+    react(),
+    tailwindcss(),
+  ],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   build: {
     // Hash-only file names under /_sutra/: no framework, route or component names leak

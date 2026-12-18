@@ -14,7 +14,11 @@ cmake --preset dev -DSUTRA_SKIP_UI=ON   # engine only: embeds whatever is alread
 cmake --build --preset dev              # also runs pnpm build and embeds the UI
 ctest --preset dev                      # all tests
 ./build/dev/sutra serve                 # 127.0.0.1:8080, data in ./sutra-data
+./build/dev/sutra run examples/hello.json --no-persist   # run one workflow file, no server
+./build/dev/sutra validate <file>       # or --manifest <nodes/x.json>
 ```
+
+Other subcommands: `keygen`, `node-types`, `token`, `user reset-password`, `export`, `import` (see `engine/src/main.cpp`).
 
 Single test: `./build/dev/sutra_tests "test case name"` or `./build/dev/sutra_tests "[tag]"` (Catch2). Tags become ctest labels, e.g. `ctest --preset dev -L gate-phase2`.
 
@@ -40,8 +44,8 @@ Read `docs/design/sutra.md` for the design and its trade-offs, and `docs/workflo
 Execution path: an API call, cron fire (`scheduler/scheduler`, one jthread + min-heap) or webhook (`scheduler/webhooks` router) submits to the bounded `core/queue` (writes a QUEUED row; full queue sheds load as 429/503/MISSED) → `core/executor` runs the DAG with Kahn's algorithm on a shared `WorkerPool` → each node goes through `core/runner` to its implementation. Edges carry `Items` (JSON + binary) over named output ports (`main`, `true`, `false`, `case_N`, `fallback`, `error`); inputs are addressed by index. An edge whose port emitted nothing is *skipped*, and a node whose inputs are all skipped is skipped too (this is what keeps Merge from deadlocking).
 
 Node types (`core/node_types.cpp` is the catalog):
-- Native nodes in `engine/src/core/` (`nodes.cpp`, `http.cpp`, `code.cpp`, `command.cpp`, `google.cpp`, `triggers.cpp`). Polling and service-registered triggers (RSS, Gmail, GitHub, Telegram) live in `triggers.cpp`/`google.cpp`.
-- Declarative REST nodes: `nodes/<service>.<action>.json`, embedded at configure time by `CMakeLists.txt` (edit a manifest → CMake reconfigures). `core/manifest` turns one into a registry entry; users can add more in `<data>/custom-nodes/`. Prefer a manifest over native code for a plain REST integration.
+- Native nodes in `engine/src/core/` (`nodes.cpp`, `http.cpp`, `code.cpp`, `command.cpp`, `postgres.cpp`, `google.cpp`, `triggers.cpp`). Polling and service-registered triggers (RSS, Gmail, GitHub, Telegram) live in `triggers.cpp`/`google.cpp`.
+- Declarative REST nodes: `nodes/<service>.<action>.json`, embedded at configure time by `CMakeLists.txt` (edit a manifest → CMake reconfigures). `core/manifest` turns one into a registry entry; users can add more in `<data>/custom-nodes/`. Prefer a manifest over native code for a plain REST integration. Each built-in manifest gets a replayed-response fixture in `engine/tests/fixtures/nodes/` and a row in `docs/integrations.md`.
 
 Runtime: `runtime/expr` resolves `{{ }}` in parameters via QuickJS (`runtime/js`, sandboxed: no fs/net/os, memory and time limits). One resolver per node run, on the thread that runs it.
 

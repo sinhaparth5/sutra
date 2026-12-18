@@ -127,6 +127,13 @@ std::pair<Items, std::string> gmail_poll(const nlohmann::json& params, const std
 // (timestamps in UTC, ISO). A statement without rows yields {rowCount}.
 Outputs postgres_node(NodeContext& ctx, std::stop_token stop);
 
+// core/mysql.cpp, the same shape on MySQL / MariaDB (Connector/C), `mysql` credential {host, port,
+// database, user, password, sslMode}. executeQuery binds `queryParams` to ? placeholders through a
+// prepared statement; insert / update write `values` into `table` and, MySQL having no RETURNING,
+// yield {rowCount, insertId}. Rows: integers and floats as numbers, JSON parsed, binary columns as
+// base64, NULL as null, DECIMAL and dates as MySQL prints them (session time zone UTC).
+Outputs mysql_node(NodeContext& ctx, std::stop_token stop);
+
 // core/triggers.cpp. rssTrigger poll: the RSS 2.0 / Atom entries of params.url ({id, title, link,
 // published, summary}, oldest first) whose id is not in `cursor`, a JSON array of the ids seen
 // last time, and the new cursor. An empty cursor yields none.

@@ -106,6 +106,15 @@ std::span<const CredentialType> credential_types() {
         {"user", false},
         {"password", true},
         {"sslMode", false}}},
+      // MySQL node (MySQL or MariaDB); sslMode as postgres's: disable | prefer | require |
+      // verify-full.
+      {"mysql",
+       {{"host", false},
+        {"port", false},
+        {"database", false},
+        {"user", false},
+        {"password", true},
+        {"sslMode", false}}},
       {"oauth2",
        {{"clientId", false},
         {"clientSecret", true},
