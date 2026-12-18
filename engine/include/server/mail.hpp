@@ -5,6 +5,13 @@
 
 #include <nlohmann/json.hpp>
 
+namespace sutra::storage {
+class Database;
+}
+namespace sutra::security {
+class OAuth2;
+}
+
 namespace sutra::server {
 
 struct Attachment {
@@ -32,5 +39,10 @@ std::vector<std::string> addresses(const std::string& list);
 // first. Throws std::runtime_error with the server's reason. Returns the Message-ID it sent (made
 // up when m.message_id is empty).
 std::string send_mail(const nlohmann::json& credential, Mail m);
+
+// Sends through the sender saved by PUT /settings/email (settings email.credential, email.from).
+// Throws std::runtime_error when none is set or `oauth` is null.
+void send_configured_mail(storage::Database& db, security::OAuth2* oauth, const std::string& to,
+                          const std::string& subject, const std::string& text);
 
 }  // namespace sutra::server

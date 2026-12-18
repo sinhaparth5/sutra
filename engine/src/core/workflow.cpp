@@ -179,6 +179,7 @@ Workflow parse_workflow(std::string_view text) {
       wf.save_executions != "none")
     throw WorkflowError{"saveSuccessfulExecutions", "expected one of all, errorsOnly, none"};
   wf.error_workflow = o.str("errorWorkflow", "");
+  wf.alerts = o.flag("alerts", true);
 
   o.done();
   return wf;
@@ -215,6 +216,7 @@ std::string serialize_workflow(const Workflow& wf) {
   if (wf.retry_on_crash) out["retryOnCrash"] = true;
   if (wf.save_executions != "all") out["saveSuccessfulExecutions"] = wf.save_executions;
   if (!wf.error_workflow.empty()) out["errorWorkflow"] = wf.error_workflow;
+  if (!wf.alerts) out["alerts"] = false;
   return out.dump(2) + "\n";
 }
 

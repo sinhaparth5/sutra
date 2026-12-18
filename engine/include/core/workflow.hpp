@@ -55,6 +55,7 @@ struct Workflow {
   std::string save_executions = "all";
   // Id of the workflow started (at its errorTrigger) when a cron or webhook run of this one fails.
   std::string error_workflow;
+  bool alerts = true;  // false: failures of this workflow send no failure alert (server/alerts)
 
   // ponytail: linear scans; workflows are tens of nodes. Index them if profiles say so.
   const Node* node(std::string_view id) const;

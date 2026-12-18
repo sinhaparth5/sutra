@@ -1,4 +1,5 @@
 // /settings/email and POST /auth/forgot (#71): the email sender for password reset links.
+// /settings/alerts (#87): failure alerts.
 #include <string>
 
 #include "api_internal.hpp"
@@ -27,12 +28,7 @@ json Api::email_settings() {
 }
 
 void Api::send_email(const std::string& to, const std::string& subject, const std::string& text) {
-  const auto cfg = email_settings();
-  if (cfg["credentialId"] == "") throw std::runtime_error("no email sender is set up");
-  if (!oauth_) throw std::runtime_error("the credential vault is not available");
-  // credential() is load_credential, plus a token refresh for oauth2.
-  send_mail(oauth_->credential(cfg["credentialId"]),
-            {.from = cfg["from"], .to = to, .subject = subject, .text = text});
+  send_configured_mail(db_, oauth_, to, subject, text);
 }
 
 ApiResponse Api::get_email_settings(const Req&) { return reply(email_settings()); }
@@ -91,6 +87,33 @@ ApiResponse Api::test_email(const Req&) {
   } catch (const std::exception& e) {
     return reply({{"ok", false}, {"message", e.what()}});
   }
+}
+
+Alerts& Api::alerts() const {
+  if (!alerts_) throw HttpError{503, "unavailable", "alerts are not available"};
+  return *alerts_;
+}
+
+ApiResponse Api::get_alert_settings(const Req&) { return reply(alerts().settings()); }
+
+ApiResponse Api::put_alert_settings(const Req& rq) {
+  try {
+    alerts().save(writer_, parse_body(rq.body));
+  } catch (const std::invalid_argument& e) {
+    throw HttpError{400, "bad_request", e.what()};
+  }
+  return reply(alerts().settings());
+}
+
+// Sends a sample alert to every channel now -> {ok, message}.
+ApiResponse Api::test_alert(const Req&) {
+  auto& a = alerts();
+  const auto cfg = a.settings();
+  if (cfg["email"] == "" && cfg["chatUrl"] == "" && cfg["webhookUrl"] == "")
+    throw HttpError{400, "bad_request", "no alert channel is set"};
+  std::string failed;
+  for (const auto& e : a.test()) failed += (failed.empty() ? "" : "; ") + e;
+  return reply({{"ok", failed.empty()}, {"message", failed.empty() ? "test alert sent" : failed}});
 }
 
 ApiResponse Api::forgot_password(std::string_view body, const Caller& caller) {

@@ -57,6 +57,10 @@ class ExecutionQueue {
   };
   Stats stats() const;
 
+  // Called on the runner thread when a job that ran ends, before its Done (failure alerts). Set it
+  // before the first submit; what it throws is logged.
+  std::function<void(const Workflow&, const ExecutionInfo&, const ExecutionResult&)> on_finish;
+
  private:
   struct Job {
     Workflow wf;

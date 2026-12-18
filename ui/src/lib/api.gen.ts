@@ -598,6 +598,41 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/settings/alerts': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Failure alerts for cron, webhook and error runs and MISSED cron fires */
+    get: operations['getAlertSettings']
+    /** Set the alert channels and throttle (every field required) */
+    put: operations['putAlertSettings']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/settings/alerts/test': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Send a sample alert to every channel now */
+    post: operations['testAlert']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/data-tables': {
     parameters: {
       query?: never
@@ -682,6 +717,21 @@ export interface paths {
 export type webhooks = Record<string, never>
 export interface components {
   schemas: {
+    AlertSettings: {
+      enabled: boolean
+      /** @description comma-separated recipients, sent through the /settings/email sender; empty = off */
+      email: string
+      /** @enum {unknown} */
+      chatType: 'slack' | 'teams' | 'discord'
+      /** @description the chat's incoming webhook URL; empty = off */
+      chatUrl: string
+      /** @description generic webhook, POSTed {event, workflow, execution, text}; empty = off */
+      webhookUrl: string
+      /** @description only the first alert per workflow in this window; 0 = every one */
+      throttleMinutes: number
+      /** @description for the /executions/{id} link, e.g. https://sutra.example.com */
+      baseUrl: string
+    }
     EmailSettings: {
       credentialId: string
       from: string
@@ -730,6 +780,8 @@ export interface components {
       saveSuccessfulExecutions?: 'all' | 'errorsOnly' | 'none'
       /** @description id of the workflow started at its errorTrigger when a cron or webhook run fails */
       errorWorkflow?: string
+      /** @description false: this workflow's failures send no failure alert; default true */
+      alerts?: boolean
     }
     Node: {
       id: string
@@ -2167,6 +2219,75 @@ export interface operations {
     requestBody?: never
     responses: {
       /** @description ok false carries the mail server's reason */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            ok: boolean
+            message: string
+          }
+        }
+      }
+      400: components['responses']['BadRequest']
+    }
+  }
+  getAlertSettings: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Defaults when unset */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AlertSettings']
+        }
+      }
+    }
+  }
+  putAlertSettings: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AlertSettings']
+      }
+    }
+    responses: {
+      /** @description Saved */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AlertSettings']
+        }
+      }
+      400: components['responses']['BadRequest']
+    }
+  }
+  testAlert: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description ok false carries each failed channel's reason */
       200: {
         headers: {
           [name: string]: unknown

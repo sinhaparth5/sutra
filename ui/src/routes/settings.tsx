@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { Copy, ExternalLink, Link2, Mail, Monitor, Moon, Send, Sun } from 'lucide-react'
+import { BellRing, Copy, ExternalLink, Link2, Mail, Monitor, Moon, Send, Sun } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -12,6 +12,7 @@ import { Illustration } from '@/components/illustration'
 import { Page } from '@/components/page'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { api, ApiError } from '@/lib/api'
 import { GOOGLE_SCOPES, MASK } from '@/lib/credentials'
@@ -23,12 +24,14 @@ export const Route = createFileRoute('/settings')({
       context.queryClient.ensureQueryData(meQuery()),
       context.queryClient.ensureQueryData(credentialsQuery()),
       context.queryClient.ensureQueryData(emailQuery),
+      context.queryClient.ensureQueryData(alertsQuery),
     ]),
   head: () => ({ meta: [{ title: 'Settings · sutra' }] }),
   component: SettingsPage,
 })
 
 const emailQuery = { queryKey: ['settings', 'email'], queryFn: api.emailSettings }
+const alertsQuery = { queryKey: ['settings', 'alerts'], queryFn: api.alertSettings }
 
 function Section(props: { title: string; description: string; children: ReactNode }) {
   return (
@@ -66,6 +69,12 @@ function SettingsPage() {
         description="Sends password reset links. Use any SMTP server (Gmail with an app password, Outlook, Brevo, SES…) or a connected Google account."
       >
         <EmailForm />
+      </Section>
+      <Section
+        title="Alerts"
+        description="Tells you when a scheduled, webhook or error workflow run fails, or a scheduled run is missed because the queue is full. Turn it off for one workflow in its settings."
+      >
+        <AlertsForm />
       </Section>
       <Section title="Appearance" description="Light matches the default design.">
         <ToggleGroup type="single" variant="outline" value={theme} onValueChange={(v) => v && setTheme(v)}>
@@ -475,6 +484,134 @@ function EmailForm() {
           Reset links point to <code>{cfg.baseUrl}</code> (this page's address when you saved).
         </p>
       )}
+    </form>
+  )
+}
+
+type Alerts = Awaited<ReturnType<typeof api.alertSettings>>
+
+function AlertsForm() {
+  const qc = useQueryClient()
+  const { data: cfg } = useQuery(alertsQuery)
+  const { data: email } = useQuery(emailQuery)
+  const [f, setF] = useState<Alerts>(
+    cfg ?? {
+      enabled: false,
+      email: '',
+      chatType: 'slack',
+      chatUrl: '',
+      webhookUrl: '',
+      throttleMinutes: 10,
+      baseUrl: '',
+    },
+  )
+  const [busy, setBusy] = useState(false)
+  const set = (k: 'email' | 'chatUrl' | 'webhookUrl') => (e: { target: { value: string } }) =>
+    setF({ ...f, [k]: e.target.value })
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      setF(await api.putAlertSettings({ ...f, baseUrl: location.origin }))
+      await qc.invalidateQueries({ queryKey: alertsQuery.queryKey })
+      toast.success('Alert settings saved')
+    } catch (err) {
+      toast.error('Could not save', { description: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const test = async () => {
+    setBusy(true)
+    try {
+      const r = await api.testAlert()
+      if (r.ok) toast.success('Test alert sent', { description: r.message })
+      else toast.error('Test alert failed', { description: r.message })
+    } catch (err) {
+      toast.error('Test alert failed', { description: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={(e) => void save(e)} className="space-y-4">
+      <label className="flex items-center gap-3 text-sm font-medium">
+        <Switch
+          aria-label="Send failure alerts"
+          checked={f.enabled}
+          onCheckedChange={(enabled) => setF({ ...f, enabled })}
+        />
+        Send failure alerts
+      </label>
+      <Field
+        id="alert-email"
+        label="Email to"
+        hint={
+          email?.credentialId
+            ? 'Comma-separated. Sent through the email sender below.'
+            : 'Set up the email sender below first.'
+        }
+      >
+        <Input id="alert-email" value={f.email} onChange={set('email')} placeholder="you@example.com" />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-[130px_1fr]">
+        <Field id="alert-chat-type" label="Chat">
+          <select
+            id="alert-chat-type"
+            className={selectCls}
+            value={f.chatType}
+            onChange={(e) => setF({ ...f, chatType: e.target.value as Alerts['chatType'] })}
+          >
+            <option value="slack">Slack</option>
+            <option value="teams">Teams</option>
+            <option value="discord">Discord</option>
+          </select>
+        </Field>
+        <Field id="alert-chat-url" label="Incoming webhook URL">
+          <Input
+            id="alert-chat-url"
+            type="url"
+            value={f.chatUrl}
+            onChange={set('chatUrl')}
+            placeholder="https://hooks.slack.com/services/…"
+          />
+        </Field>
+      </div>
+      <Field
+        id="alert-webhook"
+        label="Generic webhook URL"
+        hint="Gets a JSON POST: {event, workflow, execution, text}."
+      >
+        <Input id="alert-webhook" type="url" value={f.webhookUrl} onChange={set('webhookUrl')} />
+      </Field>
+      <Field
+        id="alert-throttle"
+        label="Minutes between alerts per workflow"
+        hint="Only the first failure in this window is sent. 0 sends every one."
+      >
+        <Input
+          id="alert-throttle"
+          type="number"
+          min={0}
+          max={1440}
+          value={f.throttleMinutes}
+          onChange={(e) => setF({ ...f, throttleMinutes: Number(e.target.value) })}
+          className="w-28"
+        />
+      </Field>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" disabled={busy}>
+          Save alerts
+        </Button>
+        {(cfg?.email || cfg?.chatUrl || cfg?.webhookUrl) && (
+          <Button type="button" variant="outline" disabled={busy} onClick={() => void test()}>
+            <BellRing /> Send test alert
+          </Button>
+        )}
+      </div>
     </form>
   )
 }

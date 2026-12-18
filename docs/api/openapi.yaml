@@ -808,6 +808,49 @@ paths:
                   message: { type: string }
         "400": { $ref: "#/components/responses/BadRequest" }
 
+  /settings/alerts:
+    get:
+      summary: Failure alerts for cron, webhook and error runs and MISSED cron fires
+      operationId: getAlertSettings
+      responses:
+        "200":
+          description: Defaults when unset
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlertSettings" }
+    put:
+      summary: Set the alert channels and throttle (every field required)
+      operationId: putAlertSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AlertSettings" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlertSettings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /settings/alerts/test:
+    post:
+      summary: Send a sample alert to every channel now
+      operationId: testAlert
+      responses:
+        "200":
+          description: ok false carries each failed channel's reason
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, message]
+                properties:
+                  ok: { type: boolean }
+                  message: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
   /data-tables:
     get:
       summary: Every data table, by name
@@ -1004,6 +1047,17 @@ components:
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   schemas:
+    AlertSettings:
+      type: object
+      required: [enabled, email, chatType, chatUrl, webhookUrl, throttleMinutes, baseUrl]
+      properties:
+        enabled: { type: boolean }
+        email: { type: string, description: "comma-separated recipients, sent through the /settings/email sender; empty = off" }
+        chatType: { enum: [slack, teams, discord] }
+        chatUrl: { type: string, description: "the chat's incoming webhook URL; empty = off" }
+        webhookUrl: { type: string, description: "generic webhook, POSTed {event, workflow, execution, text}; empty = off" }
+        throttleMinutes: { type: integer, minimum: 0, maximum: 1440, description: "only the first alert per workflow in this window; 0 = every one" }
+        baseUrl: { type: string, description: "for the /executions/{id} link, e.g. https://sutra.example.com" }
     EmailSettings:
       type: object
       required: [credentialId, from, baseUrl]
@@ -1039,6 +1093,7 @@ components:
         retryOnCrash: { type: boolean, description: re-run executions interrupted by a crash on the next boot }
         saveSuccessfulExecutions: { enum: [all, errorsOnly, none], description: "which cron/webhook executions are kept; default all" }
         errorWorkflow: { type: string, description: "id of the workflow started at its errorTrigger when a cron or webhook run fails" }
+        alerts: { type: boolean, description: "false: this workflow's failures send no failure alert; default true" }
 
     Node:
       type: object

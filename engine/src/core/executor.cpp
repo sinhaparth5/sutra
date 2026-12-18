@@ -668,6 +668,11 @@ void ExecutionQueue::loop(std::stop_token stop) {
     if (res.status == "FAILED" && (info.mode == "cron" || info.mode == "webhook") &&
         !job.wf.error_workflow.empty())
       start_error_workflow(job.wf, info, res);
+    if (on_finish) try {
+        on_finish(job.wf, info, res);
+      } catch (const std::exception& e) {
+        log::error("execution {}: {}", id, e.what());
+      }
     if (job.done) job.done(res);
   }
 }

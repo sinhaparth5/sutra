@@ -22,6 +22,7 @@
 #include "scheduler/webhooks.hpp"
 #include "security/master_key.hpp"
 #include "security/oauth2.hpp"
+#include "server/alerts.hpp"
 #include "server/auth.hpp"
 #include "storage/db.hpp"
 #include "storage/writer.hpp"
@@ -52,7 +53,8 @@ class Api {
   // No auth (or one that is not enabled) leaves the API open. Without a key the /credentials
   // routes answer 503, without oauth the /oauth2 ones.
   Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, Auth* auth = nullptr,
-      const security::MasterKey* key = nullptr, security::OAuth2* oauth = nullptr);
+      const security::MasterKey* key = nullptr, security::OAuth2* oauth = nullptr,
+      Alerts* alerts = nullptr);
 
   // target: path under /api/v1 plus query string. /auth/login and /auth/logout are public; every
   // other route goes through Auth::check.
@@ -127,6 +129,11 @@ class Api {
   ApiResponse get_email_settings(const Req& rq);
   ApiResponse put_email_settings(const Req& rq);
   ApiResponse test_email(const Req& rq);
+  // /settings/alerts (#87): server/alerts; 503 without an Alerts.
+  ApiResponse get_alert_settings(const Req& rq);
+  ApiResponse put_alert_settings(const Req& rq);
+  ApiResponse test_alert(const Req& rq);
+  Alerts& alerts() const;
   // /data-tables (#86): core/data_tables over REST.
   ApiResponse list_data_tables(const Req& rq);
   ApiResponse create_data_table(const Req& rq);
@@ -205,6 +212,7 @@ class Api {
   Auth* auth_;
   const security::MasterKey* key_;
   security::OAuth2* oauth_;
+  Alerts* alerts_;
   DataTables tables_;
   WebhookRouter router_;
   std::mutex poll_mu_;

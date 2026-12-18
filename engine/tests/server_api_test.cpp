@@ -8,6 +8,7 @@
 #include <format>
 #include <fstream>
 #include <future>
+#include <map>
 #include <mutex>
 #include <random>
 #include <set>
@@ -42,16 +43,25 @@ struct Server {
   sutra::DataTables tables{db, writer};
   sutra::WorkerPool pool{2};
   sutra::Executor executor{pool, sutra::builtin_registry(), &writer};
+  sutra::server::Alerts alerts{db};
   sutra::ExecutionQueue queue;
   sutra::server::Api api;
   bool keep = false;  // leave `dir` for the next Server (a restart)
   explicit Server(sutra::ExecutionQueue::Options q = {})
-      : queue{executor, &writer, q}, api{db, writer, queue} {
-    executor.tables = &tables;
+      : queue{executor, &writer, q}, api{db, writer, queue, nullptr, nullptr, nullptr, &alerts} {
+    wire();
   }
   Server(fs::path d, bool keep_dir)
-      : dir{std::move(d)}, queue{executor, &writer, {}}, api{db, writer, queue}, keep{keep_dir} {
+      : dir{std::move(d)},
+        queue{executor, &writer, {}},
+        api{db, writer, queue, nullptr, nullptr, nullptr, &alerts},
+        keep{keep_dir} {
+    wire();
+  }
+  void wire() {
     executor.tables = &tables;
+    queue.on_finish = [this](const sutra::Workflow& w, const sutra::ExecutionInfo& i,
+                             const sutra::ExecutionResult& r) { alerts.finished(w, i, r); };
   }
   ~Server() {
     // Members are destroyed after this body; remove the directory last.
@@ -1184,4 +1194,65 @@ TEST_CASE("api: a workflow dedupes items through a data table", "[api][datatable
   CHECK(new_items() == 2);
   CHECK(new_items() == 0);  // both seen: Remember is skipped
   CHECK(s.call("GET", "/api/v1/data-tables/seen").second["rowCount"] == 2);
+}
+
+TEST_CASE("api: a failing workflow sends one alert per throttle window", "[alerts]") {
+  sutra::test::MockServer slack{[](const auto&, auto&) {}};
+  Server s;
+  const json cfg = {{"enabled", true},
+                    {"email", ""},
+                    {"chatType", "slack"},
+                    {"chatUrl", slack.url("/hook")},
+                    {"webhookUrl", ""},
+                    {"throttleMinutes", 10},
+                    {"baseUrl", "http://sutra.test/"}};
+  CHECK(s.call("PUT", "/api/v1/settings/alerts", json{{"enabled", true}}).first == 400);
+  auto bad = cfg;
+  bad["chatUrl"] = "ftp://x";
+  CHECK(s.call("PUT", "/api/v1/settings/alerts", bad).first == 400);
+  auto [st, saved] = s.call("PUT", "/api/v1/settings/alerts", cfg);
+  REQUIRE(st == 200);
+  CHECK(saved == cfg);
+  CHECK(s.call("GET", "/api/v1/settings/alerts").second == cfg);
+
+  const auto flow = [](bool alerts) {
+    return json{{"version", 1},
+                {"name", alerts ? "Nightly sync" : "Quiet"},
+                {"nodes",
+                 {{{"id", "t"}, {"name", "Start"}, {"type", "manualTrigger"}},
+                  {{"id", "f"}, {"name", "Boom"}, {"type", "stopAndError"}}}},
+                {"edges", {{{"source", "t"}, {"target", "f"}}}},
+                {"alerts", alerts}};
+  };
+  std::map<bool, std::string> wid;
+  for (const bool on : {true, false}) {
+    auto [cst, c] = s.call("POST", "/api/v1/workflows", {{"definition", flow(on)}});
+    REQUIRE(cst == 201);
+    wid[on] = c["id"];
+  }
+  std::vector<std::string> ids;
+  for (const auto& [on, mode] :
+       {std::pair{true, "cron"}, {true, "webhook"}, {true, "manual"}, {false, "cron"}}) {
+    sutra::ExecutionRequest req{
+        .info = {.id = "", .workflow_id = wid[on], .mode = mode, .workflow_name = ""},
+        .start = "t",
+        .trigger_items = {},
+        .pinned = {},
+        .respond = {}};
+    REQUIRE(s.queue.submit(sutra::parse_workflow(flow(on).dump()), req));
+    ids.push_back(req.info.id);
+  }
+  for (const auto& id : ids) CHECK(s.finished(id)["status"] == "FAILED");
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));  // the alert thread posts
+  const auto seen = slack.seen();
+  REQUIRE(seen.size() == 1);
+  const auto text = json::parse(seen[0].body())["text"].get<std::string>();
+  CHECK(text.contains("\"Nightly sync\" failed at node \"Boom\""));
+  CHECK((text.contains("/executions/" + ids[0]) || text.contains("/executions/" + ids[1])));
+  CHECK(!text.contains("sutra.test//"));
+
+  auto [tst, tr] = s.call("POST", "/api/v1/settings/alerts/test");
+  CHECK(tst == 200);
+  CHECK(tr["ok"] == true);
+  CHECK(slack.seen().size() == 2);
 }

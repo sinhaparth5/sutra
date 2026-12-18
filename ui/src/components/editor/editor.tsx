@@ -70,6 +70,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { Switch } from '@/components/ui/switch'
 import { api, type ExecutionDetail, type NodeType, type Workflow } from '@/lib/api'
 import { setCrumb } from '@/lib/crumb'
 import {
@@ -139,6 +140,7 @@ function Canvas({ workflow, types, replay }: Props) {
   const [saved, setSaved] = useState({ version: workflow.version, json: initial.json })
   const [name, setName] = useState(workflow.definition.name)
   const [errorWorkflow, setErrorWorkflow] = useState(workflow.definition.errorWorkflow)
+  const [alerts, setAlerts] = useState(workflow.definition.alerts !== false)
   const [palette, setPalette] = useState(false)
   // Where the next node picked in the palette goes: the spot right-clicked for "Add node here".
   const [paletteAt, setPaletteAt] = useState<XYPosition>()
@@ -190,9 +192,9 @@ function Canvas({ workflow, types, replay }: Props) {
   )
 
   const current = useMemo(() => {
-    const { errorWorkflow: _, ...def } = toDefinition(workflow.definition, nodes, edges)
-    return { ...def, name, ...(errorWorkflow && { errorWorkflow }) }
-  }, [workflow.definition, nodes, edges, name, errorWorkflow])
+    const { errorWorkflow: _, alerts: _a, ...def } = toDefinition(workflow.definition, nodes, edges)
+    return { ...def, name, ...(errorWorkflow && { errorWorkflow }), ...(!alerts && { alerts }) }
+  }, [workflow.definition, nodes, edges, name, errorWorkflow, alerts])
   const json = JSON.stringify(current)
   const dirty = json !== saved.json
 
@@ -206,6 +208,7 @@ function Canvas({ workflow, types, replay }: Props) {
       setNodes(next.nodes.map((n) => ({ ...n, selected: sel.has(n.id) })))
       setEdges(next.edges)
       setName(workflow.definition.name)
+      setAlerts(workflow.definition.alerts !== false)
     }
   }
 
@@ -227,6 +230,7 @@ function Canvas({ workflow, types, replay }: Props) {
     const def = JSON.parse(h.stack[at]!) as Workflow['definition']
     const f = toFlow(def)
     setName(def.name)
+    setAlerts(def.alerts !== false)
     setNodes(f.nodes)
     setEdges(f.edges)
   }
@@ -530,6 +534,10 @@ function Canvas({ workflow, types, replay }: Props) {
                           value={errorWorkflow ?? ''}
                           onChange={setErrorWorkflow}
                         />
+                        <label className="mt-2 flex items-center gap-3 text-sm">
+                          <Switch aria-label="Failure alerts" checked={alerts} onCheckedChange={setAlerts} />
+                          Send failure alerts (Settings → Alerts)
+                        </label>
                       </PopoverContent>
                     </Popover>
                     <Button

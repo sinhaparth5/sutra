@@ -101,6 +101,10 @@ export const api = {
   putEmailSettings: (body: Ok<'getEmailSettings'>) =>
     request<Ok<'putEmailSettings'>>('PUT', '/settings/email', { body }),
   testEmail: () => request<Ok<'testEmail'>>('POST', '/settings/email/test'),
+  alertSettings: () => request<Ok<'getAlertSettings'>>('GET', '/settings/alerts'),
+  putAlertSettings: (body: Ok<'getAlertSettings'>) =>
+    request<Ok<'putAlertSettings'>>('PUT', '/settings/alerts', { body }),
+  testAlert: () => request<Ok<'testAlert'>>('POST', '/settings/alerts/test'),
   nodeTypes: () => request<Ok<'listNodeTypes'>>('GET', '/node-types'),
   workflows: (query: Query<'listWorkflows'> = {}) => request<WorkflowPage>('GET', '/workflows', { query }),
   workflow: (id: string) => request<Workflow>('GET', `/workflows/${enc(id)}`),

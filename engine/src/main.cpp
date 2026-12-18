@@ -272,7 +272,10 @@ int serve(std::span<char*> args) {
       if (!s.step()) throw std::runtime_error("workflow " + id + " not found");
       return sutra::parse_workflow(s.text(0));
     };
+    sutra::server::Alerts alerts{db, &oauth};  // before queue: its runners call it
     sutra::ExecutionQueue queue{executor, &writer, {}};
+    queue.on_finish = [&alerts](const sutra::Workflow& w, const sutra::ExecutionInfo& i,
+                                const sutra::ExecutionResult& r) { alerts.finished(w, i, r); };
     executor.submit = [&queue](sutra::Workflow w, sutra::ExecutionRequest& r) {
       return queue.submit(std::move(w), r);
     };
@@ -281,7 +284,7 @@ int serve(std::span<char*> args) {
     sutra::server::Auth auth{db, writer, auth_opts};
     bootstrap_auth(auth, opts.host, opts.port);
     std::optional<sutra::server::Api> api;
-    api.emplace(db, writer, queue, &auth, key.get(), &oauth);
+    api.emplace(db, writer, queue, &auth, key.get(), &oauth, &alerts);
     if (const auto n = api->recover())
       sutra::log::warn("{} execution(s) interrupted by the last shutdown", n);
     api->load_triggers();

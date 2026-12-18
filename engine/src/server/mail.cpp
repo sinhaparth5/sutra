@@ -14,6 +14,7 @@
 #include "core/nodes.hpp"
 #include "core/uuid.hpp"
 #include "security/oauth2.hpp"
+#include "storage/db.hpp"
 
 namespace sutra::server {
 
@@ -209,6 +210,21 @@ std::string send_mail(const nlohmann::json& credential, Mail m) {
   else
     gmail(credential["data"], msg);
   return m.message_id;
+}
+
+void send_configured_mail(storage::Database& db, security::OAuth2* oauth, const std::string& to,
+                          const std::string& subject, const std::string& text) {
+  std::string id, from;
+  {
+    auto r = db.read();
+    auto s =
+        r->query("SELECT key, value FROM settings WHERE key IN ('email.credential', 'email.from')");
+    while (s.step()) (s.text(0) == "email.credential" ? id : from) = s.text(1);
+  }
+  if (id.empty()) throw std::runtime_error("no email sender is set up");
+  if (!oauth) throw std::runtime_error("the credential vault is not available");
+  // credential() is load_credential, plus a token refresh for oauth2.
+  send_mail(oauth->credential(id), {.from = from, .to = to, .subject = subject, .text = text});
 }
 
 }  // namespace sutra::server

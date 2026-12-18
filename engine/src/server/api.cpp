@@ -208,13 +208,14 @@ constexpr std::string_view kPrefix = "/api/v1";
 }  // namespace
 
 Api::Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, Auth* auth,
-         const security::MasterKey* key, security::OAuth2* oauth)
+         const security::MasterKey* key, security::OAuth2* oauth, Alerts* alerts)
     : db_(db),
       writer_(writer),
       queue_(queue),
       auth_(auth),
       key_(key),
       oauth_(oauth),
+      alerts_(alerts),
       tables_(db, writer),
       poller_([this](std::stop_token st) { poll_loop(st); }),
       scheduler_([this](const std::string& w, const std::string& t) { fire_cron(w, t); }) {}
@@ -267,10 +268,13 @@ void Api::fire_cron(const std::string& workflow_id, const std::string& trigger_i
         .trigger_items = Items{std::move(tick)},
         .pinned = {},
         .respond = {}};
-    if (!queue_.submit(std::move(wf), req))
+    if (!queue_.submit(Workflow{wf}, req)) {
       log::warn("cron {} MISSED: execution queue is full", workflow_id);
+      if (alerts_) alerts_->missed(workflow_id, &wf, "the execution queue is full");
+    }
   } catch (const std::exception& e) {
     log::warn("cron {} MISSED: {}", workflow_id, e.what());
+    if (alerts_) alerts_->missed(workflow_id, nullptr, e.what());
   }
 }
 
@@ -331,8 +335,10 @@ void Api::poll(const std::string& workflow_id, const std::string& trigger_id) {
           .pinned = {},
           .respond = {}};
       // ponytail: a full queue drops these messages; the cursor still moves on.
-      if (!queue_.submit(std::move(wf), req))
+      if (!queue_.submit(Workflow{wf}, req)) {
         log::warn("poll {} MISSED: execution queue is full", workflow_id);
+        if (alerts_) alerts_->missed(workflow_id, &wf, "the execution queue is full");
+      }
     }
     writer_
         .submit([&](storage::Connection& w) {
@@ -543,6 +549,9 @@ std::span<const Api::Route> Api::routes() {
       {"GET", "/settings/email", &Api::get_email_settings},
       {"PUT", "/settings/email", &Api::put_email_settings},
       {"POST", "/settings/email/test", &Api::test_email},
+      {"GET", "/settings/alerts", &Api::get_alert_settings},
+      {"PUT", "/settings/alerts", &Api::put_alert_settings},
+      {"POST", "/settings/alerts/test", &Api::test_alert},
       {"GET", "/data-tables", &Api::list_data_tables},
       {"POST", "/data-tables", &Api::create_data_table},
       {"GET", "/data-tables/{id}", &Api::read_data_table},
