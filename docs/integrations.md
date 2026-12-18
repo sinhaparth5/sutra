@@ -10,6 +10,8 @@ The `s3.*` nodes sign with AWS SigV4 and work with any S3-compatible store: set 
 
 Postgres and MySQL are native nodes, `postgres` and `mysql` (credential types of the same names; `mysql` also works with MariaDB); see [workflow-format.md](workflow-format.md#data-shaping-nodes).
 
+MCP servers connect through the native `mcp` node; see [MCP servers](#mcp-servers) below.
+
 | Node | Credential type (fields) | What it does |
 |---|---|---|
 | [`airtable.createRecord`](#airtablecreaterecord) | `airtableToken` (`token`) | Creates a record from fields (by field name). |
@@ -622,3 +624,15 @@ WhatsApp: send message. Sends a text, or a template message outside the 24-hour 
 | `previewUrl` | boolean |  |  |  |
 | `template` | object |  |  | {"name": "hello_world", "language": {"code": "en_US"}}; sent instead of text |
 | `baseUrl` | string |  | `"https://graph.facebook.com/v21.0"` |  |
+
+## MCP servers
+
+The `mcp` node (MCP Client) calls tools on any [Model Context Protocol](https://modelcontextprotocol.io) server that speaks the Streamable HTTP transport. It is native, not a manifest.
+
+1. Create an `mcpServer` credential: `url` is the server's MCP endpoint (often ending in `/mcp`). For a token, set `headerValue` to what the server expects in `headerName` (default `Authorization`), for example `Bearer <token>`; it is sent as-is. For OAuth, create and connect an `oauth2` credential first and put its id in `oauth2Credential`: its access token is sent as a bearer token and refreshed like the HTTP Request node's. **Test** connects and lists the server's tools.
+2. Add an MCP Client node and pick the credential. Operation `listTools` outputs one item per tool (`name`, `description`, `inputSchema`). `callTool` (the default) runs `tool` with `arguments` once per input item over one session; in the editor the tool is a dropdown from the server and the arguments are a form built from the tool's input schema (expressions work in every field).
+3. Output: `{text, content, structuredContent?}`; `text` joins the text blocks. A tool that answers `isError` fails the node with its text, so `onError` applies.
+
+As tools for the **AI Agent** node: add the credential under `mcpServers` (`[{credential, tools?}]`). Every tool of the server is offered to the model, or only the names in `tools`. A tool call goes to the server and its text comes back to the model; errors go back as error results, like workflow tools. `toolTimeoutMs` bounds each call.
+
+Not supported yet: the stdio transport (it needs a local process), server-to-client requests (sampling, elicitation) and resources or prompts. A server that keeps its event stream open after answering holds the call until the node's timeout.

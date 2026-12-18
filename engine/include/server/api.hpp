@@ -122,6 +122,7 @@ class Api {
   ApiResponse list_credentials(const Req& rq);
   ApiResponse read_credential(const Req& rq);
   ApiResponse test_credential(const Req& rq);
+  ApiResponse mcp_tools(const Req& rq);
   ApiResponse update_credential(const Req& rq);
   const security::MasterKey& vault_key() const;  // 503 without one
   ApiResponse oauth2_auth_url(const Req& rq);

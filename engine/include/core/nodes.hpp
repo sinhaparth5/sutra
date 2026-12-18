@@ -51,6 +51,11 @@ Outputs merge(NodeContext& ctx);
 // Outputs {text, toolCalls: [{iteration, id, name, input, output | error, durationMs}],
 // iterations, usage: {inputTokens, outputTokens}, sessionId?}.
 Outputs ai_agent(NodeContext& ctx, std::stop_token stop);
+// core/mcp.cpp (#95): `credential` (mcpServer) names an MCP server. operation listTools: one item
+// per tool {name, description, inputSchema} (once, whatever the input); callTool (default): per
+// input item, calls `tool` with `arguments` (an object) and outputs {text, content,
+// structuredContent?}. A tool that answers isError fails the node with its text.
+Outputs mcp_node(NodeContext& ctx, std::stop_token stop);
 // One request per input item (once total with parameters.batch). Retries connect errors, 429 and
 // 5xx up to maxTries (default 1) with full-jitter backoff, honouring Retry-After; POST/PATCH only
 // with retryNonIdempotent. Returns promptly once `stop` fires. Parameters: docs/workflow-format.md.

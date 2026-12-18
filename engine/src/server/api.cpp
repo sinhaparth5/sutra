@@ -550,6 +550,7 @@ std::span<const Api::Route> Api::routes() {
       {"PUT", "/credentials/{id}", &Api::update_credential},
       {"DELETE", "/credentials/{id}", &Api::delete_credential},
       {"POST", "/credentials/{id}/test", &Api::test_credential},
+      {"GET", "/credentials/{id}/mcp-tools", &Api::mcp_tools},
       {"GET", "/oauth2/auth-url", &Api::oauth2_auth_url},
       {"GET", "/settings/email", &Api::get_email_settings},
       {"PUT", "/settings/email", &Api::put_email_settings},

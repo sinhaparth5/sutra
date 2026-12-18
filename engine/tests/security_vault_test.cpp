@@ -396,3 +396,37 @@ TEST_CASE("triggers: activation registers github and telegram webhooks, deactiva
   CHECK(call("/telegram/tg", {{"x-telegram-bot-api-secret-token", set["secret_token"]}}) == 404);
   ::unsetenv("SUTRA_PUBLIC_URL");
 }
+
+TEST_CASE("vault: an mcpServer credential tests by listing tools; mcp-tools lists them",
+          "[security][mcp]") {
+  sutra::test::MockServer mcp{[](const auto& req, auto& res) {
+    const auto m = json::parse(req.body());
+    if (!m.contains("id")) return;  // notifications/initialized
+    json result = {{"protocolVersion", "2025-06-18"}};
+    if (m["method"] == "tools/list")
+      result = {{"tools", {{{"name", "search"}, {"inputSchema", {{"type", "object"}}}}}}};
+    res.body() = json{{"jsonrpc", "2.0"}, {"id", m["id"]}, {"result", result}}.dump();
+  }};
+  Vault v;
+  const std::string id = v.call("POST", "/credentials",
+                                {{"name", "docs"},
+                                 {"type", "mcpServer"},
+                                 {"data", {{"url", mcp.url()}, {"headerValue", "Bearer x"}}}})
+                             .second["id"];
+  const auto [st, t] = v.call("POST", "/credentials/" + id + "/test");
+  CHECK(st == 200);
+  CHECK(t == json{{"ok", true}, {"message", "1 tools"}});
+  const auto [lst, l] = v.call("GET", "/credentials/" + id + "/mcp-tools");
+  CHECK(lst == 200);
+  CHECK(l["tools"][0]["name"] == "search");
+  CHECK(mcp.seen().back()["Authorization"] == "Bearer x");
+  CHECK(v.call("GET", "/credentials/nope/mcp-tools").first == 404);
+
+  const std::string dead =
+      v.call(
+           "POST", "/credentials",
+           {{"name", "dead"}, {"type", "mcpServer"}, {"data", {{"url", "http://127.0.0.1:1/mcp"}}}})
+          .second["id"];
+  CHECK(v.call("GET", "/credentials/" + dead + "/mcp-tools").first == 502);
+  CHECK(v.call("POST", "/credentials/" + dead + "/test").second["ok"] == false);
+}

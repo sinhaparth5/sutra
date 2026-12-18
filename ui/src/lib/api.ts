@@ -156,6 +156,7 @@ export const api = {
     request<Credential>('PUT', `/credentials/${enc(id)}`, { body }),
   deleteCredential: (id: string) => request<void>('DELETE', `/credentials/${enc(id)}`),
   testCredential: (id: string) => request<Ok<'testCredential'>>('POST', `/credentials/${enc(id)}/test`),
+  mcpTools: (id: string) => request<Ok<'mcpTools'>>('GET', `/credentials/${enc(id)}/mcp-tools`),
   dataTables: () => request<{ items: DataTable[] }>('GET', '/data-tables'),
   dataTable: (id: string) => request<DataTable>('GET', `/data-tables/${enc(id)}`),
   createDataTable: (body: { name: string; columns: DataTableColumn[] }) =>

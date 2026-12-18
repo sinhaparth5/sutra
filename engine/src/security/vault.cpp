@@ -127,6 +127,10 @@ std::span<const CredentialType> credential_types() {
         {"expiresAt", false}}},  // unix seconds; set by the refresh
       // Connect with Google (#75): the instance's OAuth client, and one account's tokens. The
       // client fields are filled in from googleApp when a token is fetched, never stored here.
+      // MCP server (#95), Streamable HTTP: headerValue is sent as-is in headerName (default
+      // Authorization); or oauth2Credential, an oauth2 credential's id, for a bearer token.
+      {"mcpServer",
+       {{"url", false}, {"headerName", false}, {"headerValue", true}, {"oauth2Credential", false}}},
       {"googleApp", {{"clientId", false}, {"clientSecret", true}}},
       {"google",
        {{"email", false},  // the connected account

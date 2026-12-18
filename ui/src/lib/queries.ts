@@ -96,6 +96,15 @@ export const dataRowsQuery = (id: string) =>
   })
 export const useDataTables = (enabled = true) => useQuery({ ...dataTablesQuery(), enabled })
 export const useDataTable = (id: string) => useQuery(dataTableQuery(id))
+/** An mcpServer credential's tools; idle until a credential id is picked. Errors stay on the query. */
+export const useMcpTools = (credentialId: string | undefined) =>
+  useQuery({
+    queryKey: ['mcp-tools', credentialId],
+    queryFn: () => api.mcpTools(credentialId!),
+    enabled: !!credentialId,
+    retry: false,
+    staleTime: 60_000,
+  })
 export const useDataRows = (id: string) => useInfiniteQuery(dataRowsQuery(id))
 
 /** Runs a data table write, then refreshes every table and row query; errors become toasts. */

@@ -5,6 +5,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -12,6 +13,7 @@
 
 #include "core/data_tables.hpp"
 #include "core/llm.hpp"
+#include "core/mcp.hpp"
 #include "core/nodes.hpp"
 #include "runtime/expr.hpp"
 
@@ -48,13 +50,19 @@ std::string tool_name(std::string s) {
 }
 
 struct Tool {
-  std::string workflow_id;
+  std::string workflow_id;        // a workflow tool, or
+  mcp::Client* server = nullptr;  // an MCP server's tool named `remote`
+  std::string remote;
   json spec;  // {name, description, inputSchema}
 };
 
 // The tools as the model sees them: name and description from the entry or the workflow, input
-// schema from the workflow's executeWorkflowTrigger (any object when it has none).
-std::vector<Tool> tools_of(const json& p, NodeContext& ctx) {
+// schema from the workflow's executeWorkflowTrigger (any object when it has none); then each MCP
+// server's tools (only those in its `tools` list, when it has one), as the server describes them.
+// `servers` keeps the MCP sessions for the node run.
+std::vector<Tool> tools_of(const json& p, NodeContext& ctx,
+                           std::vector<std::unique_ptr<mcp::Client>>& servers,
+                           std::chrono::milliseconds timeout, std::stop_token stop) {
   std::vector<Tool> out;
   std::set<std::string> names;
   const auto list = p.value("tools", json::array());
@@ -75,7 +83,32 @@ std::vector<Tool> tools_of(const json& p, NodeContext& ctx) {
     if (!names.insert(name).second) throw std::runtime_error("two tools are named " + name);
     auto description = str_param(t, "description");
     if (description.empty()) description = "Runs the workflow \"" + wf.name + "\".";
-    out.push_back({id, {{"name", name}, {"description", description}, {"inputSchema", schema}}});
+    out.push_back(
+        {.workflow_id = id,
+         .server = nullptr,
+         .remote = {},
+         .spec = {{"name", name}, {"description", description}, {"inputSchema", schema}}});
+  }
+  const auto mcp_list = p.value("mcpServers", json::array());
+  if (!mcp_list.is_array()) throw std::runtime_error("mcpServers must be a list");
+  for (const auto& s : mcp_list) {
+    const auto pick = s.value("tools", json::array());
+    servers.push_back(std::make_unique<mcp::Client>(str_param(s, "credential"), ctx, timeout));
+    for (const auto& t : servers.back()->tools(stop)) {
+      const auto remote = t.value("name", "");
+      if (!pick.empty() && std::ranges::find(pick, json(remote)) == pick.end()) continue;
+      auto schema = t.value("inputSchema", json::object());
+      if (!schema.is_object()) schema = json::object();
+      schema["type"] = "object";
+      const auto name = tool_name(remote);
+      if (!names.insert(name).second) throw std::runtime_error("two tools are named " + name);
+      out.push_back({.workflow_id = {},
+                     .server = servers.back().get(),
+                     .remote = remote,
+                     .spec = {{"name", name},
+                              {"description", t.value("description", "")},
+                              {"inputSchema", std::move(schema)}}});
+    }
   }
   return out;
 }
@@ -99,6 +132,13 @@ json call_tool(const std::vector<Tool>& tools, const json& call, NodeContext& ct
     if (!interrupted(t, timeout)) own.request_stop();
   }};
   try {
+    if (tool->server) {
+      auto res = tool->server->call(tool->remote, call["input"], own.get_token());
+      auto content = mcp::text_of(res);
+      if (content.size() > kMaxToolResult) content = content.substr(0, kMaxToolResult) + "…(cut)";
+      if (res.value("isError", false)) return fail(content);
+      return {{"content", std::move(content)}, {"isError", false}, {"output", std::move(res)}};
+    }
     Items in{Item{.json = call["input"], .binary = {}, .paired = {}}};
     const auto items = ctx.run_workflow(tool->workflow_id, std::move(in), own.get_token(), true);
     json output = json::array();
@@ -183,7 +223,8 @@ Outputs ai_agent(NodeContext& ctx, std::stop_token stop) {
     const auto max_iterations = int_param(p, "maxIterations", 10, 1);
     const auto max_total = int_param(p, "maxTotalTokens", 100'000, 1);
     const std::chrono::milliseconds tool_timeout{int_param(p, "toolTimeoutMs", 60'000, 1)};
-    const auto tools = tools_of(p, ctx);
+    std::vector<std::unique_ptr<mcp::Client>> servers;
+    const auto tools = tools_of(p, ctx, servers, tool_timeout, stop);
     json specs = json::array();
     for (const auto& t : tools) specs.push_back(t.spec);
 

@@ -769,7 +769,7 @@ paths:
     post:
       summary: >
         Check the credential decrypts and its secret fields are set; for oauth2, fetch or refresh
-        a token if one is due
+        a token if one is due; for mcpServer, connect and list the tools
       operationId: testCredential
       responses:
         "200":
@@ -781,6 +781,40 @@ paths:
                 required: [ok, message]
                 properties: { ok: { type: boolean }, message: { type: string } }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /credentials/{id}/mcp-tools:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      summary: >
+        Connect to an mcpServer credential's MCP server (Streamable HTTP) and list its tools, for
+        the MCP node's tool picker and argument form. Waits at most 15 s.
+      operationId: mcpTools
+      responses:
+        "200":
+          description: The server's tools, every page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tools]
+                properties:
+                  tools:
+                    type: array
+                    items:
+                      type: object
+                      required: [name]
+                      additionalProperties: true
+                      properties:
+                        name: { type: string }
+                        description: { type: string }
+                        inputSchema: { type: object, additionalProperties: true }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502":
+          description: The MCP server could not be reached or answered with an error (mcp_error)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/VaultUnavailable" }
 
   /oauth2/auth-url:
     get:
@@ -1443,11 +1477,14 @@ components:
         authToken*; awsS3 accessKeyId, secretAccessKey*; the others token*. smtp host, port,
         security, user, password*. googleApp clientId, clientSecret* (the instance's Google OAuth
         client); google email, scope, accessToken*, refreshToken*, expiresAt: an oauth2 credential
-        that uses the googleApp client; deleting one revokes its token at Google.
+        that uses the googleApp client; deleting one revokes its token at Google. mcpServer url,
+        headerName (default Authorization), headerValue* (sent as-is), oauth2Credential (an oauth2
+        credential's id, sent as a bearer token).
       enum: [httpBasic, httpHeader, bearerToken, githubToken, oauth2, gitlabToken, slackToken,
         discordWebhook, telegramBotToken, linearApiKey, notionToken, jiraApiToken, stripeSecretKey,
         cloudflareToken, resendApiKey, openaiApiKey, anthropicApiKey, airtableToken, hubspotToken,
-        twilioApi, whatsappToken, teamsWebhook, geminiApiKey, awsS3, smtp, googleApp, google]
+        twilioApi, whatsappToken, teamsWebhook, geminiApiKey, awsS3, smtp, googleApp, google,
+        mcpServer]
 
     Credential:
       type: object

@@ -25,6 +25,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | [`if`](#if) |  | 1 | `true`, `false` |
 | [`limit`](#limit) |  | 1 | `main` |
 | [`manualTrigger`](#manualtrigger) | yes | 0 | `main` |
+| [`mcp`](#mcp) |  | 1 | `main` |
 | [`merge`](#merge) |  | any number | `main` |
 | [`mysql`](#mysql) |  | 1 | `main` |
 | [`noOp`](#noop) |  | 1 | `main` |
@@ -60,6 +61,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | `maxIterations` | integer |  |
 | `maxTokens` | integer |  |
 | `maxTotalTokens` | integer |  |
+| `mcpServers` | array of object {`credential`, `tools`} |  |
 | `memoryTable` | string |  |
 | `model` | string | yes |
 | `prompt` | string | yes |
@@ -256,6 +258,15 @@ Behaviour: [workflow-format.md](workflow-format.md#output-ports).
 ## manualTrigger
 
 No parameters.
+
+## mcp
+
+| Parameter | Type | Required |
+|---|---|---|
+| `arguments` | object |  |
+| `credential` | string | yes |
+| `operation` | `"callTool"` \| `"listTools"` |  |
+| `tool` | string |  |
 
 ## merge
 

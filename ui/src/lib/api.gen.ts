@@ -603,8 +603,27 @@ export interface paths {
     }
     get?: never
     put?: never
-    /** Check the credential decrypts and its secret fields are set; for oauth2, fetch or refresh a token if one is due */
+    /** Check the credential decrypts and its secret fields are set; for oauth2, fetch or refresh a token if one is due; for mcpServer, connect and list the tools */
     post: operations['testCredential']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/credentials/{id}/mcp-tools': {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    /** Connect to an mcpServer credential's MCP server (Streamable HTTP) and list its tools, for the MCP node's tool picker and argument form. Waits at most 15 s. */
+    get: operations['mcpTools']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -1066,7 +1085,7 @@ export interface components {
       }
     }[]
     /**
-     * @description Fields (secret ones marked *): httpBasic user, password*; httpHeader name, value*; bearerToken token*; githubToken token*; oauth2 clientId, clientSecret*, authUrl, tokenUrl, scope, grantType (authorization_code or client_credentials), accessToken*, refreshToken*, expiresAt (unix seconds). An oauth2 token within 60 s of expiresAt, or answered with 401, is refreshed once (single-flight per credential) and stored; a failure is the node error OAUTH_REFRESH_FAILED. Service types for the built-in manifest nodes (docs/integrations.md): jiraApiToken email, token*; discordWebhook and teamsWebhook url*; twilioApi accountSid, authToken*; awsS3 accessKeyId, secretAccessKey*; the others token*. smtp host, port, security, user, password*. googleApp clientId, clientSecret* (the instance's Google OAuth client); google email, scope, accessToken*, refreshToken*, expiresAt: an oauth2 credential that uses the googleApp client; deleting one revokes its token at Google.
+     * @description Fields (secret ones marked *): httpBasic user, password*; httpHeader name, value*; bearerToken token*; githubToken token*; oauth2 clientId, clientSecret*, authUrl, tokenUrl, scope, grantType (authorization_code or client_credentials), accessToken*, refreshToken*, expiresAt (unix seconds). An oauth2 token within 60 s of expiresAt, or answered with 401, is refreshed once (single-flight per credential) and stored; a failure is the node error OAUTH_REFRESH_FAILED. Service types for the built-in manifest nodes (docs/integrations.md): jiraApiToken email, token*; discordWebhook and teamsWebhook url*; twilioApi accountSid, authToken*; awsS3 accessKeyId, secretAccessKey*; the others token*. smtp host, port, security, user, password*. googleApp clientId, clientSecret* (the instance's Google OAuth client); google email, scope, accessToken*, refreshToken*, expiresAt: an oauth2 credential that uses the googleApp client; deleting one revokes its token at Google. mcpServer url, headerName (default Authorization), headerValue* (sent as-is), oauth2Credential (an oauth2 credential's id, sent as a bearer token).
      * @enum {string}
      */
     CredentialType:
@@ -1097,6 +1116,7 @@ export interface components {
       | 'smtp'
       | 'googleApp'
       | 'google'
+      | 'mcpServer'
     Credential: {
       id: string
       name: string
@@ -2355,6 +2375,49 @@ export interface operations {
         }
       }
       404: components['responses']['NotFound']
+    }
+  }
+  mcpTools: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: components['parameters']['id']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The server's tools, every page */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            tools: ({
+              name: string
+              description?: string
+              inputSchema?: {
+                [key: string]: unknown
+              }
+            } & {
+              [key: string]: unknown
+            })[]
+          }
+        }
+      }
+      404: components['responses']['NotFound']
+      /** @description The MCP server could not be reached or answered with an error (mcp_error) */
+      502: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      503: components['responses']['VaultUnavailable']
     }
   }
   oauth2AuthUrl: {

@@ -3,6 +3,7 @@
 #include <string>
 
 #include "api_internal.hpp"
+#include "core/mcp.hpp"
 #include "core/uuid.hpp"
 #include "security/vault.hpp"
 
@@ -203,11 +204,39 @@ ApiResponse Api::test_credential(const Req& rq) {
       return reply({{"ok", false}, {"message", e.what()}});
     }
   }
+  if (c["type"] == "mcpServer") {  // connect and list its tools
+    try {
+      const Node n;
+      auto ctx = service_ctx(n);
+      const auto tools = mcp::Client{rq.seg[1], ctx, std::chrono::seconds{15}}.tools();
+      return reply({{"ok", true}, {"message", std::to_string(tools.size()) + " tools"}});
+    } catch (const std::exception& e) {
+      return reply({{"ok", false}, {"message", e.what()}});
+    }
+  }
   auto missing = json::array();
   for (const auto& f : type_of(c["type"]).fields)
     if (f.secret && c["data"].value(std::string{f.name}, "").empty()) missing.push_back(f.name);
   if (!missing.empty()) return reply({{"ok", false}, {"message", "missing " + missing.dump()}});
   return reply({{"ok", true}, {"message", "decrypted, all secret fields set"}});
+}
+
+// An mcpServer credential's tools, for the MCP node's tool picker and argument form.
+// ponytail: blocks this io thread for up to 15 s, like the OAuth token exchange; move it to a
+// worker if many editors list tools at once.
+ApiResponse Api::mcp_tools(const Req& rq) {
+  vault_key();
+  const Node n;
+  auto ctx = service_ctx(n);
+  try {
+    return reply({{"tools", mcp::Client{rq.seg[1], ctx, std::chrono::seconds{15}}.tools()}});
+  } catch (const security::DecryptError&) {
+    throw;
+  } catch (const std::exception& e) {
+    const std::string msg = e.what();
+    if (msg == "credential " + rq.seg[1] + " not found") throw not_found("credential");
+    throw HttpError{502, "mcp_error", msg};
+  }
 }
 
 // ?credentialId&redirectUri -> {url}. The UI passes <its origin>/oauth2/callback as redirectUri;

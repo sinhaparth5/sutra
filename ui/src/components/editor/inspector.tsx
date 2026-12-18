@@ -22,6 +22,7 @@ import {
   useCredentials,
   useDataTables,
   useLastRun,
+  useMcpTools,
   usePins,
   usePreview,
   useSetPin,
@@ -511,6 +512,12 @@ function Field(p: FieldProps) {
   // Code is JavaScript already; its {{ }} is not an expression.
   const [chosen, setChosen] = useState(false)
   const tables = useDataTables(p.schema.format === 'dataTable' || p.schema.format === 'dataTableColumn')
+  // MCP node: the tools of the server its credential names (a fixed one).
+  const server = p.siblings?.credential
+  const mcp = useMcpTools(
+    p.schema.format?.startsWith('mcp') && typeof server === 'string' && !isExpr(server) ? server : undefined,
+  )
+  const tool = mcp.data?.tools.find((t) => t.name === p.siblings?.tool)
   // A {{ }} dropped or inserted into a fixed text field turns it into an expression.
   const expr = kind !== 'code' && (chosen || isExpr(p.value))
   const setExpr = setChosen
@@ -560,6 +567,38 @@ function Field(p: FieldProps) {
           options={columns.map((c) => c.name)}
           onChange={p.onChange}
         />
+      </Row>
+    )
+  if (p.schema.format === 'mcpTool' && !isExpr(p.value) && (mcp.data || mcp.error))
+    return (
+      <Row label={label}>
+        {mcp.data ? (
+          <Select
+            label={p.label}
+            value={typeof p.value === 'string' ? p.value : ''}
+            options={mcp.data.tools.map((t) => t.name)}
+            onChange={p.onChange}
+          />
+        ) : (
+          <Fixed {...p} />
+        )}
+        {mcp.error && <p className="text-xs text-destructive">Could not list tools: {mcp.error.message}</p>}
+        {tool?.description && <p className="text-xs text-muted-foreground">{tool.description}</p>}
+      </Row>
+    )
+  // The arguments as a form from the tool's input schema, when it describes its fields.
+  const args = tool?.inputSchema as Schema | undefined
+  if (
+    p.schema.format === 'mcpArguments' &&
+    args?.properties &&
+    Object.keys(args.properties).length &&
+    !isExpr(p.value)
+  )
+    return (
+      <Row label={label}>
+        <div className="flex flex-col gap-3 rounded-lg border p-3">
+          <GroupFields schema={args} value={p.value} onChange={p.onChange} sample={p.sample} />
+        </div>
       </Row>
     )
   if (p.schema.credentialType)
