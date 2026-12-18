@@ -71,8 +71,9 @@ std::string catalog() {
     if (t.contains("credentialType")) line += " | credential " + t["credentialType"].dump();
     const auto& p = t["parameters"];
     const auto req = p.value("required", json::array());
+    const auto props = p.value("properties", json::object());
     std::string params;
-    for (const auto& [k, v] : p.value("properties", json::object()).items()) {
+    for (const auto& [k, v] : props.items()) {
       if (k == "credential" && v.contains("credentialType")) {
         if (!t.contains("credentialType")) line += " | credential " + v["credentialType"].dump();
         continue;

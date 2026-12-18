@@ -292,7 +292,8 @@ void Api::form(const std::string& workflow_id, const WebhookRouter::Match& m, bo
     if (!mp) return done(page(400, "Bad request", "<p>The form data did not parse.</p>"));
     parts = std::move(*mp);
   } else {
-    for (const auto& [k, v] : url_form(body).items())
+    const auto fields = url_form(body);
+    for (const auto& [k, v] : fields.items())
       parts[k] = {.value = v.get<std::string>(), .file_name = {}, .mime = {}, .file = false};
   }
   if (p.value("honeypot", true) && parts.contains(std::string{kHoneypot}) &&
