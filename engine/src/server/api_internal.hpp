@@ -83,6 +83,8 @@ std::vector<std::pair<std::string, Webhook>> webhooks_of(
 std::string hmac_sha256_hex(std::string_view key, std::string_view data);
 bool same(std::string_view a, std::string_view b);  // constant time for equal lengths
 std::string url_decode(std::string_view s);
+// "a=1&b=x%20y" -> {"a": "1", "b": "x y"}. ponytail: a repeated key keeps its last value.
+nlohmann::json url_form(std::string_view s);
 std::string param(std::string_view query, std::string_view name);
 std::int64_t limit_param(std::string_view query);
 json parse_body(std::string_view body);

@@ -27,12 +27,9 @@ std::string detail::hmac_sha256_hex(std::string_view key, std::string_view data)
   return out;
 }
 
-namespace {
-
 using json = nlohmann::json;
 
-// "a=1&b=x%20y" -> {"a": "1", "b": "x y"}. ponytail: a repeated key keeps its last value.
-json form(std::string_view s) {
+json detail::url_form(std::string_view s) {
   json out = json::object();
   while (!s.empty()) {
     const auto amp = s.find('&');
@@ -44,6 +41,8 @@ json form(std::string_view s) {
   }
   return out;
 }
+
+namespace {
 
 WebhookReply webhook_error(unsigned status, std::string_view code, std::string_view message,
                            json details = nullptr) {
@@ -91,11 +90,12 @@ ApiResponse Api::listen_webhook_test(const Req& rq) {
   auto wf = parse_workflow(get_workflow(rq.seg[1])["definition"].dump());
   require_valid(wf);
   auto hooks = webhooks_of(wf);
-  if (hooks.empty()) throw HttpError{400, "no_webhook", "workflow has no enabled webhookTrigger"};
+  if (hooks.empty())
+    throw HttpError{400, "no_webhook", "workflow has no enabled webhookTrigger or formTrigger"};
   constexpr auto kListen = std::chrono::seconds{120};
   json urls = json::array();
   for (const auto& [tid, h] : hooks) {
-    std::string path = "/webhook-test/" + rq.seg[1];
+    std::string path = (h.form.is_null() ? "/webhook-test/" : "/form-test/") + rq.seg[1];
     for (const auto& p : h.path) path += "/" + p;
     urls.push_back({{"triggerId", tid}, {"methods", h.methods}, {"path", path}});
   }
@@ -109,8 +109,41 @@ ApiResponse Api::listen_webhook_test(const Req& rq) {
   return reply({{"expiresAt", iso(until)}, {"webhooks", std::move(urls)}});
 }
 
+bool Api::fire(const std::string& workflow_id, const WebhookRouter::Match& m, bool test, Item item,
+               const WebhookDone& done, const std::function<WebhookReply(const std::string&)>& now,
+               std::function<WebhookReply(const ExecutionResult&)> end) {
+  const auto& [trigger_id, hook] = m.flow->hooks[m.hook];
+  ExecutionRequest req{.info = {.id = "",
+                                .workflow_id = workflow_id,
+                                .mode = test ? "test" : "webhook",
+                                .workflow_name = ""},
+                       .start = trigger_id,
+                       .trigger_items = Items{std::move(item)},
+                       .pinned = {},
+                       .respond = {}};
+  const bool wait = hook.response_mode != "immediately";
+  ExecutionQueue::Done on_end;
+  if (wait) {
+    // The first respondToWebhook answers at once and the execution runs on; the end of the
+    // execution answers only if none did.
+    auto answered = std::make_shared<std::atomic<bool>>(false);
+    if (hook.response_mode == "responseNode")
+      req.respond = [done, answered](const json& j) {
+        if (answered->exchange(true)) return false;
+        done(response_reply(j));
+        return true;
+      };
+    on_end = [done, answered, end = std::move(end)](const ExecutionResult& r) {
+      if (!answered->exchange(true)) done(end(r));
+    };
+  }
+  if (!queue_.submit(*m.flow->wf, req, std::move(on_end))) return false;
+  if (!wait) done(now(req.info.id));
+  return true;
+}
+
 void Api::webhook(std::string_view method, std::string_view target, const json& headers,
-                  std::string_view body, WebhookDone done) {
+                  std::string_view body, WebhookDone done, std::string_view ip) {
   try {
     const auto q = target.find('?');
     const auto path = target.substr(0, q);
@@ -120,6 +153,18 @@ void Api::webhook(std::string_view method, std::string_view target, const json& 
       if (j > i) seg.push_back(url_decode(path.substr(i, j - i)));
       i = j + 1;
     }
+    if (!seg.empty() && (seg[0] == "form" || seg[0] == "form-test")) {
+      const bool test = seg[0] == "form-test";
+      const auto m = seg.size() < 3 ? std::nullopt
+                                    : router_.find(test, seg[1], method == "HEAD" ? "GET" : method,
+                                                   {seg.begin() + 2, seg.end()}, true);
+      if (!m)
+        return done({.status = 404,
+                     .content_type = "text/html; charset=utf-8",
+                     .headers = {},
+                     .body = "<!doctype html><title>Not found</title><p>No form here.</p>"});
+      return form(seg[1], *m, test, method, headers, body, ip, done);
+    }
     const auto m =
         seg.size() < 3 || (seg[0] != "webhook" && seg[0] != "webhook-test")
             ? std::nullopt
@@ -127,7 +172,6 @@ void Api::webhook(std::string_view method, std::string_view target, const json& 
     if (!m) return done(webhook_error(404, "not_found", "no webhook at this method and path"));
     const bool test = seg[0] == "webhook-test";
     const auto& [trigger_id, hook] = m->flow->hooks[m->hook];
-
     const auto header = [&](const std::string& name) {
       std::string n = name;
       std::ranges::transform(n, n.begin(), [](unsigned char c) { return std::tolower(c); });
@@ -153,48 +197,27 @@ void Api::webhook(std::string_view method, std::string_view target, const json& 
       if (parsed.is_discarded())
         return done(webhook_error(400, "invalid_json", "request body is not valid JSON"));
     } else if (!hook.raw_body && type.starts_with("application/x-www-form-urlencoded")) {
-      parsed = form(body);
+      parsed = url_form(body);
     }
     Item item;
     item.json = {{"headers", headers},
                  {"params", m->params},
-                 {"query", form(q == target.npos ? "" : target.substr(q + 1))},
+                 {"query", url_form(q == target.npos ? "" : target.substr(q + 1))},
                  {"body", std::move(parsed)}};
     // ponytail: non-UTF-8 bytes (binary bodies) become U+FFFD; store them as BinaryRef when the
     // binary store lands.
     item.json = json::parse(item.json.dump(-1, ' ', false, json::error_handler_t::replace));
 
-    ExecutionRequest req{.info = {.id = "",
-                                  .workflow_id = seg[1],
-                                  .mode = test ? "test" : "webhook",
-                                  .workflow_name = ""},
-                         .start = trigger_id,
-                         .trigger_items = Items{std::move(item)},
-                         .pinned = {},
-                         .respond = {}};
-    const bool wait = hook.response_mode != "immediately";
-    ExecutionQueue::Done on_end;
-    if (wait) {
-      // The first respondToWebhook answers at once and the execution runs on; the end of the
-      // execution answers only if none did.
-      auto answered = std::make_shared<std::atomic<bool>>(false);
-      if (hook.response_mode == "responseNode")
-        req.respond = [done, answered](const json& j) {
-          if (answered->exchange(true)) return false;
-          done(response_reply(j));
-          return true;
-        };
-      on_end = [done, answered](const ExecutionResult& r) {
-        if (!answered->exchange(true)) done(result_reply(r));
-      };
-    }
-    if (!queue_.submit(*m->flow->wf, req, std::move(on_end)))
+    if (!fire(
+            seg[1], *m, test, std::move(item), done,
+            [](const std::string& id) {
+              return WebhookReply{.status = 200,
+                                  .content_type = "application/json",
+                                  .headers = {},
+                                  .body = json{{"executionId", id}}.dump()};
+            },
+            result_reply))
       return done(webhook_error(503, "queue_full", "execution queue is full, retry later"));
-    if (!wait)
-      done({.status = 200,
-            .content_type = "application/json",
-            .headers = {},
-            .body = json{{"executionId", req.info.id}}.dump()});
   } catch (const storage::Backpressure& e) {
     done(webhook_error(503, "busy", e.what()));
   } catch (const std::exception& e) {

@@ -1379,3 +1379,163 @@ TEST_CASE("api: the assistant uses its settings and answers or proposes", "[api]
                     {{"credentialId", "nope"}, {"messages", ask["messages"]}})
                  .second) == "vault_unavailable");  // no vault in this fixture
 }
+
+TEST_CASE("api: formTrigger page, validation, files, honeypot, auth and rate limit",
+          "[api][form]") {
+  Server s;
+  const json fields =
+      json::array({{{"label", "Name"}, {"required", true}, {"placeholder", "Ada <L>"}},
+                   {{"label", "Email"}, {"type", "email"}, {"required", true}},
+                   {{"label", "Age"}, {"name", "age"}, {"type", "number"}},
+                   {{"label", "Topic"}, {"type", "select"}, {"options", {"sales", "support"}}},
+                   {{"label", "Agree"}, {"type", "checkbox"}, {"required", true}},
+                   {{"label", "When"}, {"type", "date"}},
+                   {{"label", "CV"}, {"type", "file"}}});
+  const auto form_flow = [&](json params) {
+    params["fields"] = fields;
+    return json{{"version", 1},
+                {"name", "form"},
+                {"nodes",
+                 {{{"id", "f"},
+                   {"name", "Form"},
+                   {"type", "formTrigger"},
+                   {"parameters", std::move(params)}}}},
+                {"edges", json::array()}};
+  };
+  const auto activate = [&](const json& def) {
+    const std::string id = s.call("POST", "/api/v1/workflows", {{"definition", def}}).second["id"];
+    return std::pair{id, s.call("POST", "/api/v1/workflows/" + id + "/activate").first};
+  };
+  // POST from `ip`; the reply's status, headers and body.
+  const auto send = [&](const std::string& target, std::string_view body, json headers,
+                        std::string_view ip = "10.0.0.1", std::string_view method = "POST") {
+    auto p = std::make_shared<std::promise<sutra::server::WebhookReply>>();
+    auto f = p->get_future();
+    s.api.webhook(
+        method, target, headers, body,
+        [p](sutra::server::WebhookReply r) { p->set_value(std::move(r)); }, ip);
+    REQUIRE(f.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+    return f.get();
+  };
+  const json urlenc = {{"content-type", "application/x-www-form-urlencoded"}};
+  const auto runs = [&](const std::string& id, std::size_t want = 0) {
+    json items;
+    for (int i = 0; i < 250; ++i) {  // the writer commits the run's row in its next batch
+      items = s.call("GET", "/api/v1/executions?workflowId=" + id).second["items"];
+      if (items.size() >= want) break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return items;
+  };
+
+  // A select without options does not activate.
+  auto bad = form_flow({{"path", "x"}});
+  bad["nodes"][0]["parameters"]["fields"][3].erase("options");
+  CHECK(activate(bad).second == 400);
+
+  const auto [id, st] = activate(form_flow({{"path", "contact"},
+                                            {"title", "Contact"},
+                                            {"responseMode", "lastNode"},
+                                            {"maxFileSizeMb", 0.0001},
+                                            {"responseMessage", "Got it"}}));
+  REQUIRE(st == 200);
+  const auto url = "/form/" + id + "/contact";
+  CHECK(send("/form/" + id + "/nope", "", {}, "", "GET").status == 404);
+  CHECK(send("/webhook/" + id + "/contact", "", {}, "", "GET").status == 404);
+
+  const auto page = send(url, "", {}, "", "GET");
+  CHECK(page.status == 200);
+  CHECK(page.content_type.starts_with("text/html"));
+  CHECK(page.body.find("<h1>Contact</h1>") != std::string::npos);
+  CHECK(page.body.find("enctype=\"multipart/form-data\"") != std::string::npos);
+  CHECK(page.body.find("placeholder=\"Ada &lt;L&gt;\"") != std::string::npos);
+  CHECK(page.body.find("name=website") != std::string::npos);
+  CHECK(page.body.find("<script") == std::string::npos);
+
+  // Required fields and formats come back as messages; typed values are kept.
+  auto r = send(url, "f0=&f1=nope&f2=x&f3=other&f5=2026-13", urlenc);
+  CHECK(r.status == 400);
+  CHECK(r.body.find("This field is required.") != std::string::npos);
+  CHECK(r.body.find("Enter an email address.") != std::string::npos);
+  CHECK(r.body.find("Enter a number.") != std::string::npos);
+  CHECK(r.body.find("Choose one of the options.") != std::string::npos);
+  CHECK(r.body.find("This box must be ticked.") != std::string::npos);
+  CHECK(r.body.find("Enter a date (YYYY-MM-DD).") != std::string::npos);
+  CHECK(r.body.find("value=\"nope\"") != std::string::npos);
+  CHECK(runs(id).empty());
+
+  // Multipart with a file: one item, the file as base64; lastNode answers after the run.
+  const auto part = [](const std::string& name, const std::string& value,
+                       const std::string& file = "") {
+    return "--XyZ\r\nContent-Disposition: form-data; name=\"" + name + "\"" +
+           (file.empty() ? "" : "; filename=\"" + file + "\"\r\nContent-Type: text/plain") +
+           "\r\n\r\n" + value + "\r\n";
+  };
+  const json mp = {{"content-type", "multipart/form-data; boundary=XyZ"}};
+  const auto body = part("f0", "Ada") + part("f1", "ada@example.com") + part("f2", "36") +
+                    part("f3", "support") + part("f4", "on") + part("f5", "2026-12-18") +
+                    part("f6", "hello", "cv.txt") + part("website", "") + "--XyZ--\r\n";
+  r = send(url, body, mp);
+  CHECK(r.status == 200);
+  CHECK(r.body.find("Got it") != std::string::npos);
+  REQUIRE(runs(id, 1).size() == 1);
+  const auto eid = runs(id)[0]["id"].get<std::string>();
+  CHECK(s.finished(eid)["status"] == "SUCCESS");
+  const auto item = s.call("GET", "/api/v1/executions/" + eid + "/nodes/f").second["output"][0];
+  CHECK(item["json"]["Name"] == "Ada");
+  CHECK(item["json"]["Email"] == "ada@example.com");
+  CHECK(item["json"]["age"] == 36);
+  CHECK(item["json"]["Topic"] == "support");
+  CHECK(item["json"]["Agree"] == true);
+  CHECK(item["json"]["When"] == "2026-12-18");
+  CHECK(
+      item["json"]["CV"] ==
+      json{{"fileName", "cv.txt"}, {"mimeType", "text/plain"}, {"size", 5}, {"data", "aGVsbG8="}});
+
+  // Over the file limit (0.0001 MB, about 104 bytes): back with a message, nothing runs.
+  auto big = body;
+  big.replace(big.find("hello"), 5, std::string(200, 'x'));
+  r = send(url, big, mp);
+  CHECK(r.status == 400);
+  CHECK(r.body.find("larger than") != std::string::npos);
+  // The honeypot filled in: looks accepted, nothing runs.
+  auto bot = body;
+  bot.replace(bot.find("name=\"website\"\r\n\r\n") + 18, 0, "http://spam");
+  r = send(url, bot, mp);
+  CHECK(r.status == 200);
+  CHECK(runs(id).size() == 1);
+  CHECK(send(url, "--XyZ\r\nbroken", mp).status == 400);
+
+  // Ten posts a minute per IP; another address still gets through.
+  for (int i = 0; i < 5; ++i) send(url, "", urlenc);  // 5 so far from 10.0.0.1, plus these
+  r = send(url, "", urlenc);
+  CHECK(r.status == 429);
+  CHECK(r.headers["retry-after"] == "60");
+  CHECK(send(url, "", urlenc, "10.0.0.2").status == 400);
+
+  // Basic auth and the redirect; the test listener serves /form-test.
+  const auto [aid, ast] = activate(form_flow({{"path", "a"},
+                                              {"basicAuth", {{"user", "u"}, {"password", "p"}}},
+                                              {"respondWith", "redirect"},
+                                              {"redirectUrl", "https://example.com/thanks"}}));
+  REQUIRE(ast == 200);
+  r = send("/form/" + aid + "/a", "", {}, "", "GET");
+  CHECK(r.status == 401);
+  CHECK(r.headers["www-authenticate"].starts_with("Basic"));
+  CHECK(send("/form/" + aid + "/a", "", {{"authorization", "Basic dTp4"}}, "", "GET").status ==
+        401);
+  const json auth = {{"authorization", "Basic dTpw"}};  // u:p
+  CHECK(send("/form/" + aid + "/a", "", auth, "", "GET").status == 200);
+  json post = auth;
+  post["content-type"] = "application/x-www-form-urlencoded";
+  r = send("/form/" + aid + "/a", "f0=Ada&f1=a@b.co&f4=on", post, "10.0.0.3");
+  CHECK(r.status == 303);
+  CHECK(r.headers["location"] == "https://example.com/thanks");
+  CHECK(activate(form_flow({{"path", "b"}, {"respondWith", "redirect"}})).second == 400);
+
+  auto [lst, listen] = s.call("POST", "/api/v1/workflows/" + aid + "/webhook-test");
+  REQUIRE(lst == 200);
+  CHECK(listen["webhooks"][0]["path"] == "/form-test/" + aid + "/a");
+  CHECK(send("/form-test/" + aid + "/a", "", auth, "", "GET").body.find("Test form") !=
+        std::string::npos);
+}

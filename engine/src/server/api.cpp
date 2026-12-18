@@ -86,9 +86,10 @@ std::vector<std::pair<std::string, Webhook>> webhooks_of(
           github ? "x-hub-signature-256" : "x-telegram-bot-api-secret-token";
       (github ? h.hmac_secret : h.auth_value) = secret(n.id);
       out.emplace_back(n.id, std::move(h));
-    } else if (n.type == "webhookTrigger") {
+    } else if (n.type == "webhookTrigger" || n.type == "formTrigger") {
       try {
-        out.emplace_back(n.id, parse_webhook(n.parameters));
+        out.emplace_back(
+            n.id, n.type == "formTrigger" ? parse_form(n.parameters) : parse_webhook(n.parameters));
       } catch (const std::invalid_argument& e) {
         throw HttpError{400,
                         "invalid_workflow",

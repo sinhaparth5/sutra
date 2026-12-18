@@ -91,6 +91,23 @@ Answers HTTP requests at `/webhook/<workflow id>/<path>` while the workflow is a
 
 The trigger emits one item `{headers, params, query, body}`: header names lower-case, `body` parsed when the `Content-Type` is JSON or `application/x-www-form-urlencoded`, otherwise a string (non-UTF-8 bytes become U+FFFD). No matching route is 404; a full execution queue is 503 with `Retry-After`. Two webhookTriggers in one workflow with the same path shape and an overlapping method make activation fail with 409.
 
+### `formTrigger` parameters
+
+A form page at `/form/<workflow id>/<path>` while the workflow is active, and at `/form-test/<workflow id>/<path>` while the editor listens for a test event. It is plain server-rendered HTML with no script, in the editor's colors, dark when the system is. `GET` shows the form; `POST` submits it.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `path` | string | required | Slug after the workflow id, like `webhookTrigger`'s. |
+| `title`, `description` | string | `"Form"`, none | Shown above the fields. |
+| `fields` | array | required | `{label, name?, type?, required?, placeholder?, options?}`. `type`: `text` (default), `email`, `number`, `textarea`, `select` (needs `options`, a list of strings), `checkbox`, `date`, `file`. The item key is `name`, else `label`; two fields with one key fail activation. |
+| `responseMode` | `"onSubmit"` \| `"lastNode"` \| `"responseNode"` | `"onSubmit"` | `onSubmit`: answer at once. `lastNode`: answer when the execution ends (an error page if it failed). `responseNode`: the first `respondToWebhook` answers, as for webhooks. |
+| `respondWith` | `"message"` \| `"redirect"` | `"message"` | After a submission: a page with `responseMessage` (default "Thanks, your response was recorded."), or 303 to `redirectUrl` (http or https). |
+| `basicAuth` | `{user, password}` | none | The page and submissions need HTTP basic auth. |
+| `honeypot` | boolean | `true` | A hidden field people never see; a submission that fills it in gets the thank-you reply and runs nothing. |
+| `maxFileSizeMb` | number | `5` | Per uploaded file. The server's request limit (16 MiB) still caps the whole submission. |
+
+A submission is checked on the server too: required fields, email shape, numbers, dates (`YYYY-MM-DD`), select options and file size. A failing one comes back with the messages and the typed values. Each client IP may submit 10 times a minute across all forms (429 after). The trigger emits one item, field key to value: strings, a number (or `null` when empty), `true`/`false` for checkboxes, and for files `{fileName, mimeType, size, data}` with `data` base64 (`null` when none was chosen).
+
 ### `respondToWebhook` parameters
 
 | Parameter | Type | Default | Notes |

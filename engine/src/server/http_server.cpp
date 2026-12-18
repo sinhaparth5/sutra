@@ -41,7 +41,8 @@ constexpr std::string_view kStaticPrefix = "/_sutra/";
 constexpr auto kWebhookWait = std::chrono::seconds{30};
 
 bool is_webhook(std::string_view path) {
-  return path.starts_with("/webhook/") || path.starts_with("/webhook-test/");
+  return path.starts_with("/webhook/") || path.starts_with("/webhook-test/") ||
+         path.starts_with("/form/") || path.starts_with("/form-test/");
 }
 
 Response text(const Request& req, http::status status, std::string_view type, std::string body) {
@@ -352,7 +353,8 @@ class Session : public std::enable_shared_from_this<Session> {
           if (auto self = weak.lock())
             asio::post(self->stream_.get_executor(),
                        [self, r = std::move(r)]() mutable { self->reply_webhook(std::move(r)); });
-        });
+        },
+        opts_.api->client_ip(caller(req_, stream_.socket(), opts_.api->proxy_header())));
   }
 
   void reply_webhook(WebhookReply r) {

@@ -73,9 +73,13 @@ class Api {
   // /webhook/<workflow id>/<path> and /webhook-test/...: runs the matching webhookTrigger with
   // {headers, params, query, body}. `done` gets exactly one reply: maybe before this returns,
   // maybe later from a runner thread (responseMode lastNode / responseNode). headers: lower-case
-  // names to values.
+  // names to values. /form/... and /form-test/...: a formTrigger's page (GET) and submissions
+  // (POST, rate limited per `ip`), answered as HTML (api_forms.cpp).
   void webhook(std::string_view method, std::string_view target, const nlohmann::json& headers,
-               std::string_view body, WebhookDone done);
+               std::string_view body, WebhookDone done, std::string_view ip = {});
+  std::string client_ip(const Caller& c) const {
+    return auth_ ? auth_->client_ip(c) : std::string{c.peer};
+  }
 
   // GET /oauth2/callback?state&code (outside /api/v1, no token: the random single-use state is
   // the proof): the provider's redirect after consent. Answers a small HTML page.
@@ -215,6 +219,16 @@ class Api {
   // count as kept). A failed registration removes those this call added and is a 502.
   void sync_remote(const std::string& workflow_id, const Workflow* before, const Workflow* after);
 
+  // Queues the trigger of `m` with one item. Answers per its responseMode: now(execution id) at
+  // once (immediately); else the first respondToWebhook, or end(result) when the execution ends.
+  // False when the queue is full (nothing was answered).
+  bool fire(const std::string& workflow_id, const WebhookRouter::Match& m, bool test, Item item,
+            const WebhookDone& done, const std::function<WebhookReply(const std::string&)>& now,
+            std::function<WebhookReply(const ExecutionResult&)> end);
+  void form(const std::string& workflow_id, const WebhookRouter::Match& m, bool test,
+            std::string_view method, const nlohmann::json& headers, std::string_view body,
+            std::string_view ip, const WebhookDone& done);
+
   // Registers (or with an empty list removes) the workflow's live webhook routes.
   void set_webhooks(const std::string& workflow_id, const Workflow& wf,
                     std::vector<std::pair<std::string, Webhook>> hooks);
@@ -228,6 +242,8 @@ class Api {
   Alerts* alerts_;
   DataTables tables_;
   WebhookRouter router_;
+  std::mutex form_mu_;  // form submissions per client IP: {window start, count}
+  std::map<std::string, std::pair<std::chrono::steady_clock::time_point, int>> form_posts_;
   std::mutex poll_mu_;
   std::condition_variable_any poll_cv_;
   std::deque<std::pair<std::string, std::string>> polls_;  // (workflow, trigger)

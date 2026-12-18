@@ -172,7 +172,7 @@ function WorkflowsPage() {
             onChange={(e) => set({ trigger: e.target.value })}
           >
             <option value="">Any trigger</option>
-            {['manualTrigger', 'scheduleTrigger', 'webhookTrigger'].map((t) => (
+            {['manualTrigger', 'scheduleTrigger', 'webhookTrigger', 'formTrigger'].map((t) => (
               <option key={t} value={t}>
                 {triggerLabel(t)}
               </option>

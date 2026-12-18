@@ -419,7 +419,9 @@ function Canvas({ workflow, types, replay }: Props) {
   )
 
   useEffect(() => setCrumb({ title: name, dirty, onRename: ro ? undefined : setName }), [name, dirty, ro])
-  const hasWebhook = flow.some((n) => n.data.def.type === 'webhookTrigger' && !n.data.def.disabled)
+  const hasWebhook = flow.some(
+    (n) => ['webhookTrigger', 'formTrigger'].includes(n.data.def.type) && !n.data.def.disabled,
+  )
   useEffect(() => () => setCrumb(null), [])
   // ponytail: reload/close-tab still shows the browser's own prompt; pages can't restyle beforeunload.
   const leave = useBlocker({
@@ -909,7 +911,13 @@ function TestListener({ listening, onClose }: { listening: Listening; onClose: (
         return (
           <div key={w.triggerId} className="flex items-center gap-2 font-mono text-xs">
             <span className="text-muted-foreground">{w.methods.join(', ')}</span>
-            <span>{url}</span>
+            {w.path.startsWith('/form-test/') ? (
+              <a href={url} target="_blank" rel="noreferrer" className="underline">
+                {url}
+              </a>
+            ) : (
+              <span>{url}</span>
+            )}
             <Button
               variant="ghost"
               size="icon"

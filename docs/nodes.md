@@ -15,6 +15,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | [`executeWorkflow`](#executeworkflow) |  | 1 | `main` |
 | [`executeWorkflowTrigger`](#executeworkflowtrigger) | yes | 0 | `main` |
 | [`filter`](#filter) |  | 1 | `main`, `discarded` |
+| [`formTrigger`](#formtrigger) | yes | 0 | `main` |
 | [`githubTrigger`](#githubtrigger) | yes | 0 | `main` |
 | [`gmailTrigger`](#gmailtrigger) | yes | 0 | `main` |
 | [`googleDrive.upload`](#googledrive.upload) |  | 1 | `main` |
@@ -156,6 +157,22 @@ Behaviour: [workflow-format.md](workflow-format.md#executecommand-parameters).
 |---|---|---|
 | `combine` | `"and"` \| `"or"` |  |
 | `conditions` | array of object {`left`, `operator`, `right`, `type`} | yes |
+
+## formTrigger
+
+| Parameter | Type | Required |
+|---|---|---|
+| `basicAuth` | object {`password`, `user`} |  |
+| `description` | string |  |
+| `fields` | array of object {`label`, `name`, `options`, `placeholder`, `required`, `type`} | yes |
+| `honeypot` | boolean |  |
+| `maxFileSizeMb` | number |  |
+| `path` | string | yes |
+| `redirectUrl` | string |  |
+| `respondWith` | `"message"` \| `"redirect"` |  |
+| `responseMessage` | string |  |
+| `responseMode` | `"onSubmit"` \| `"lastNode"` \| `"responseNode"` |  |
+| `title` | string |  |
 
 ## githubTrigger
 

@@ -26,12 +26,19 @@ struct Webhook {
   bool raw_body = false;                 // body as a string, never parsed
   std::string auth_header, auth_value;   // headerAuth: the header must equal the value
   std::string hmac_header, hmac_secret;  // hmac: hex HMAC-SHA256 of the body, "sha256=" allowed
+  nlohmann::json form;  // a formTrigger's parameters (served at /form); null for webhooks
 };
 
 // Throws std::invalid_argument.
 Webhook parse_webhook(const nlohmann::json& params);
 
-// Same methods overlap and the same path shape ("users/:id" == "users/:x"): ambiguous.
+// A formTrigger: GET shows the form and POST submits it, at /form/<workflow>/<path>. Checks the
+// fields (label, type, select options) and maps responseMode onSubmit|lastNode|responseNode to
+// the webhook's immediately|lastNode|responseNode. Throws std::invalid_argument.
+Webhook parse_form(const nlohmann::json& params);
+
+// Same kind (webhook or form), same methods overlap and the same path shape ("users/:id" ==
+// "users/:x"): ambiguous.
 bool webhooks_clash(const Webhook& a, const Webhook& b);
 
 // Webhook routes by namespace (live /webhook, test /webhook-test) and workflow id. A lookup holds
@@ -62,9 +69,10 @@ class WebhookRouter {
   // ponytail: expired test listeners stay until replaced; they are a few bytes each.
   void set(bool test, const std::string& workflow_id, std::shared_ptr<const Flow> flow);
 
-  // The route for `method` and the slug segments; static segments beat ":params".
+  // The route for `method` and the slug segments; static segments beat ":params". `form`
+  // picks formTriggers (/form) instead of webhooks (/webhook).
   std::optional<Match> find(bool test, std::string_view workflow_id, std::string_view method,
-                            const std::vector<std::string>& path) const;
+                            const std::vector<std::string>& path, bool form = false) const;
 
   Time now() const { return now_(); }
 

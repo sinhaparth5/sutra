@@ -43,6 +43,8 @@ export function parseImport(text: string): Definition {
   return d as Definition
 }
 
-/** "Manual", "Cron", "Webhook" for the trigger badge. */
+/** "Manual", "Cron", "Webhook", "Form" for the trigger badge. */
 export const triggerLabel = (type: string) =>
-  ({ manualTrigger: 'Manual', scheduleTrigger: 'Cron', webhookTrigger: 'Webhook' })[type] ?? type
+  ({ manualTrigger: 'Manual', scheduleTrigger: 'Cron', webhookTrigger: 'Webhook', formTrigger: 'Form' })[
+    type
+  ] ?? type

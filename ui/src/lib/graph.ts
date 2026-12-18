@@ -41,6 +41,19 @@ const meta: Record<string, { label: string; group: Group; params?: Record<string
   manualTrigger: { label: 'Manual trigger', group: 'Triggers' },
   scheduleTrigger: { label: 'Schedule', group: 'Triggers', params: { cron: '0 * * * *' } },
   webhookTrigger: { label: 'Webhook', group: 'Triggers', params: { method: 'POST', path: 'hook' } },
+  formTrigger: {
+    label: 'Form',
+    group: 'Triggers',
+    params: {
+      path: 'contact',
+      title: 'Contact us',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Email', type: 'email', required: true },
+        { label: 'Message', type: 'textarea' },
+      ],
+    },
+  },
   executeWorkflowTrigger: { label: 'When called by a workflow', group: 'Triggers' },
   errorTrigger: { label: 'Error trigger', group: 'Triggers' },
   gmailTrigger: {

@@ -98,8 +98,10 @@ class Auth {
   static std::string hash_password(std::string_view password);
   static bool verify_password(std::string_view password, std::string_view stored);
 
- private:
+  // The peer, or the last X-Forwarded-For hop when the peer is a trusted proxy.
   std::string client_ip(const Caller& c) const;
+
+ private:
   bool trusted(const std::string& peer) const;
   bool same_origin(const Caller& c) const;
   std::string cookie(const std::string& value, bool secure, std::chrono::seconds max_age) const;
