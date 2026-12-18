@@ -42,12 +42,22 @@ struct Edge {
   std::int64_t target_port = 0;
 };
 
+// A sticky note on the editor canvas: stored and round-tripped, never executed.
+struct Note {
+  std::string id;    // shares the node id space (the editor keeps both on one canvas)
+  std::string text;  // markdown
+  Position position;
+  std::int64_t width = 240, height = 160;
+  std::string color = "yellow";  // yellow, blue, green, pink or purple
+};
+
 struct Workflow {
   static constexpr int kFormatVersion = 1;
 
   std::string name;
   std::vector<Node> nodes;
   std::vector<Edge> edges;
+  std::vector<Note> notes;
   std::int64_t max_concurrency = 0;  // runs of this workflow at once in the daemon; 0 = unlimited
   bool retry_on_crash = false;       // re-run executions the process died during (Api::recover)
   // saveSuccessfulExecutions, for cron and webhook runs: "all" keeps them, "errorsOnly" deletes

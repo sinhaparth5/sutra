@@ -96,3 +96,24 @@ TEST_CASE("errors carry a JSON path") {
           "unsupported format version 2");
   rejects("{not json", "", "invalid JSON");
 }
+
+TEST_CASE("notes are stored, defaulted and checked") {
+  const std::string a = R"([{"id": "a", "name": "A", "type": "x"}])";
+  const auto with = [&](const std::string& notes) {
+    return R"({"version": 1, "name": "t", "nodes": )" + a + R"(, "edges": [], "notes": )" + notes +
+           "}";
+  };
+  const Workflow w = parse_workflow(with(R"([{"id": "n", "position": {"x": 1, "y": 2}}])"));
+  REQUIRE(w.notes.size() == 1);
+  CHECK(w.notes[0].text.empty());
+  CHECK(w.notes[0].width == 240);
+  CHECK(w.notes[0].color == "yellow");
+  CHECK(parse_workflow(wf(a)).notes.empty());
+  CHECK_THAT(serialize_workflow(parse_workflow(with("[]"))), !ContainsSubstring("notes"));
+  rejects(with(R"([{"id": "a", "position": {"x": 0, "y": 0}}])"), "notes[0].id", "duplicate id");
+  rejects(with(R"([{"id": "n", "position": {"x": 0, "y": 0}, "color": "red"}])"), "notes[0].color",
+          "expected one of");
+  rejects(with(R"([{"id": "n", "position": {"x": 0, "y": 0}, "size": {"width": 0, "height": 1}}])"),
+          "notes[0].size.width", "must be >= 1");
+  rejects(with(R"([{"id": "n"}])"), "notes[0].position", "is required");
+}

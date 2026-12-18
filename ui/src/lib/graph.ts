@@ -16,9 +16,18 @@ export type Run = {
 }
 export type FlowNode = Node<{ def: DefNode; run?: Run }, 'sutra'>
 export type FlowEdge = Edge<{ count?: number }, 'sutra'>
+export type DefNote = NonNullable<Definition['notes']>[number]
+export type NoteColor = DefNote['color']
+export const noteColors: NoteColor[] = ['yellow', 'blue', 'green', 'pink', 'purple']
+/** A sticky note: on the canvas beside the nodes, never connected, laid out or run. */
+export type NoteNode = Node<{ text: string; color: NoteColor }, 'note'>
+export type CanvasNode = FlowNode | NoteNode
+export const isFlow = (n: CanvasNode): n is FlowNode => n.type === 'sutra'
 export type Types = ReadonlyMap<string, NodeType>
 /** Node-type catalog for the canvas's nodes, so 200 nodes share one lookup. */
 export const TypesContext = createContext<Types>(new Map())
+/** False on a read-only canvas (an execution replay). */
+export const EditableContext = createContext(true)
 /** Ids of nodes with pinned data (a badge on the canvas). */
 export const PinsContext = createContext<ReadonlySet<string>>(new Set())
 
@@ -177,14 +186,27 @@ export function edgeCount(e: FlowEdge, edges: FlowEdge[], runs: Record<string, R
 
 const edgeId = (e: DefEdge) => `${e.source}:${e.sourcePort ?? 'main'}->${e.target}:${e.targetPort ?? 0}`
 
-export function toFlow(def: Definition): { nodes: FlowNode[]; edges: FlowEdge[] } {
+export const noteNode = (n: DefNote): NoteNode => ({
+  id: n.id,
+  type: 'note',
+  position: n.position,
+  width: n.size?.width ?? 240,
+  height: n.size?.height ?? 160,
+  zIndex: -1, // behind nodes and edges
+  data: { text: n.text ?? '', color: n.color ?? 'yellow' },
+})
+
+export function toFlow(def: Definition): { nodes: CanvasNode[]; edges: FlowEdge[] } {
   return {
-    nodes: def.nodes.map(({ position, ...n }, i) => ({
-      id: n.id,
-      type: 'sutra',
-      position: { x: position?.x ?? i * 280, y: position?.y ?? 0 },
-      data: { def: n },
-    })),
+    nodes: [
+      ...def.nodes.map(({ position, ...n }, i): FlowNode => ({
+        id: n.id,
+        type: 'sutra',
+        position: { x: position?.x ?? i * 280, y: position?.y ?? 0 },
+        data: { def: n },
+      })),
+      ...(def.notes ?? []).map(noteNode),
+    ],
     edges: def.edges.map((e) => ({
       id: edgeId(e),
       type: 'sutra',
@@ -196,10 +218,12 @@ export function toFlow(def: Definition): { nodes: FlowNode[]; edges: FlowEdge[] 
   }
 }
 
-export function toDefinition(base: Definition, nodes: FlowNode[], edges: FlowEdge[]): Definition {
+export function toDefinition(base: Definition, nodes: CanvasNode[], edges: FlowEdge[]): Definition {
+  const { notes: _, ...rest } = base
+  const notes = nodes.filter((n) => !isFlow(n)).map(toNote)
   return {
-    ...base,
-    nodes: nodes.map((n) => ({
+    ...rest,
+    nodes: nodes.filter(isFlow).map((n) => ({
       ...n.data.def,
       position: { x: Math.round(n.position.x), y: Math.round(n.position.y) },
     })),
@@ -209,8 +233,20 @@ export function toDefinition(base: Definition, nodes: FlowNode[], edges: FlowEdg
       target: e.target,
       targetPort: Number(e.targetHandle ?? 0),
     })),
+    ...(notes.length > 0 && { notes }),
   }
 }
+
+const toNote = (n: NoteNode): DefNote => ({
+  id: n.id,
+  text: n.data.text,
+  position: { x: Math.round(n.position.x), y: Math.round(n.position.y) },
+  size: {
+    width: Math.round(n.width ?? n.measured?.width ?? 240),
+    height: Math.round(n.height ?? n.measured?.height ?? 160),
+  },
+  color: n.data.color,
+})
 
 export const flowEdge = (e: DefEdge): FlowEdge =>
   toFlow({ version: 1, name: '', nodes: [], edges: [e] }).edges[0]!
@@ -240,8 +276,8 @@ export function newNode(
   return { id: def.id, type: 'sutra', position, data: { def } }
 }
 
-/** The selected nodes and the edges among them, as a definition for the clipboard. */
-export function copyText(base: Definition, nodes: FlowNode[], edges: FlowEdge[]): string | null {
+/** The selected nodes and notes and the edges among them, as a definition for the clipboard. */
+export function copyText(base: Definition, nodes: CanvasNode[], edges: FlowEdge[]): string | null {
   const ids = new Set(nodes.filter((n) => n.selected).map((n) => n.id))
   if (!ids.size) return null
   const def = toDefinition(
@@ -249,7 +285,8 @@ export function copyText(base: Definition, nodes: FlowNode[], edges: FlowEdge[])
     nodes.filter((n) => ids.has(n.id)),
     edges.filter((e) => ids.has(e.source) && ids.has(e.target)),
   )
-  return JSON.stringify({ version: 1, name: def.name, nodes: def.nodes, edges: def.edges }, null, 2)
+  const { name, notes } = def
+  return JSON.stringify({ version: 1, name, nodes: def.nodes, edges: def.edges, notes }, null, 2)
 }
 
 /** Clipboard text back into fresh nodes (new ids, unique names, offset) and their edges; null if it isn't a definition. */
@@ -280,20 +317,32 @@ export function pasteFlow(text: string, taken: Iterable<string>, offset = 40) {
     const target = ids.get(e?.target)
     return source && target ? [flowEdge({ ...e, source, target })] : []
   })
-  return { nodes, edges }
+  const notes = (Array.isArray(def.notes) ? def.notes : []).flatMap((n) =>
+    n?.position
+      ? [
+          noteNode({
+            ...n,
+            id: crypto.randomUUID(),
+            position: { x: n.position.x + offset, y: n.position.y + offset },
+          }),
+        ]
+      : [],
+  )
+  return { nodes, edges, notes }
 }
 
-/** Left→right dagre layout snapped to `grid`; triggers, having no inputs, land in the first column. */
-export function layout(nodes: FlowNode[], edges: FlowEdge[], grid = 20): FlowNode[] {
+/** Left→right dagre layout snapped to `grid`; triggers, having no inputs, land in the first column. Notes stay put. */
+export function layout<N extends CanvasNode>(nodes: N[], edges: FlowEdge[], grid = 20): N[] {
   const g = new dagre.graphlib.Graph()
   g.setGraph({ rankdir: 'LR', nodesep: 40, ranksep: 100 })
   g.setDefaultEdgeLabel(() => ({}))
-  for (const n of nodes)
+  for (const n of nodes.filter(isFlow))
     g.setNode(n.id, { width: n.measured?.width ?? 224, height: n.measured?.height ?? 64 })
   for (const e of edges) g.setEdge(e.source, e.target)
   dagre.layout(g)
   const snap = (v: number) => Math.round(v / grid) * grid
   return nodes.map((n) => {
+    if (!isFlow(n)) return n
     const p = g.node(n.id)
     return { ...n, position: { x: snap(p.x - p.width / 2), y: snap(p.y - p.height / 2) } }
   })

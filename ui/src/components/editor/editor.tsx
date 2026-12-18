@@ -34,6 +34,7 @@ import {
   Square,
   SquareMousePointer,
   SquarePen,
+  StickyNote,
   Trash2,
   X,
 } from 'lucide-react'
@@ -44,6 +45,7 @@ import { StatusBadge, type ExecutionStatus as BadgeStatus } from '@/components/s
 import { ancestors } from '@/lib/params'
 import { NodePalette } from '@/components/editor/node-palette'
 import { Shortcuts } from '@/components/editor/shortcuts'
+import { NoteNode } from '@/components/editor/note-node'
 import { WorkflowEdge, WorkflowNode } from '@/components/editor/workflow-node'
 import { Button } from '@/components/ui/button'
 import {
@@ -78,8 +80,11 @@ import {
   copyText,
   DRAG_TYPE,
   edgeCount,
+  EditableContext,
   flowEdge,
+  isFlow,
   newNode,
+  noteNode,
   layout,
   outputsOf,
   pasteFlow,
@@ -87,6 +92,7 @@ import {
   toFlow,
   PinsContext,
   TypesContext,
+  type CanvasNode,
   type FlowEdge,
   type FlowNode,
 } from '@/lib/graph'
@@ -100,7 +106,7 @@ import {
 import { foldOverlay, onFrame, replayOverlay, type Overlay } from '@/lib/telemetry'
 import { toast } from 'sonner'
 
-const nodeTypes = { sutra: WorkflowNode }
+const nodeTypes = { sutra: WorkflowNode, note: NoteNode }
 const edgeTypes = { sutra: WorkflowEdge }
 const GRID = 20
 
@@ -135,7 +141,8 @@ function Canvas({ workflow, types, replay }: Props) {
   const pins = usePins(workflow.id).data
   const pinned = useMemo(() => new Set(Object.keys(pins ?? {})), [pins])
   const [initial] = useState(() => snapshot(workflow))
-  const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(initial.nodes)
+  const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(initial.nodes)
+  const flow = nodes.filter(isFlow)
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>(initial.edges)
   const [saved, setSaved] = useState({ version: workflow.version, json: initial.json })
   const [name, setName] = useState(workflow.definition.name)
@@ -177,7 +184,7 @@ function Canvas({ workflow, types, replay }: Props) {
   const shownNodes = useMemo(
     () =>
       nodes.map((n) => {
-        const r = overlay.runs[n.id]
+        const r = isFlow(n) && overlay.runs[n.id]
         return r ? { ...n, data: { ...n.data, run: r } } : n
       }),
     [nodes, overlay],
@@ -215,7 +222,7 @@ function Canvas({ workflow, types, replay }: Props) {
   // Undo history of whole definitions, recorded when a change settles (not on every drag frame).
   // ponytail: snapshots of the full JSON, capped at 100; diff-based history if workflows get huge.
   const history = useRef({ stack: [json], at: 0 })
-  const dragging = nodes.some((n) => n.dragging)
+  const dragging = nodes.some((n) => n.dragging || n.resizing)
   useEffect(() => {
     const h = history.current
     if (dragging || json === h.stack[h.at]) return
@@ -257,12 +264,13 @@ function Canvas({ workflow, types, replay }: Props) {
   const toggleDisabled = () =>
     setNodes((ns) =>
       ns.map((n) =>
-        n.selected
+        n.selected && isFlow(n)
           ? { ...n, data: { ...n.data, def: { ...n.data.def, disabled: !n.data.def.disabled } } }
           : n,
       ),
     )
   const selected = nodes.filter((n) => n.selected)
+  const selectedFlow = flow.filter((n) => n.selected)
   const copySelection = () => {
     const text = copyText(workflow.definition, nodes, edges)
     if (text) void navigator.clipboard.writeText(text).then(() => toast.success('Copied'))
@@ -287,15 +295,31 @@ function Canvas({ workflow, types, replay }: Props) {
   const paste = (text: string) => {
     const p = pasteFlow(
       text,
-      nodes.map((n) => n.data.def.name),
+      flow.map((n) => n.data.def.name),
     )
-    if (!p?.nodes.length) return false
+    if (!p || !(p.nodes.length + p.notes.length)) return false
     setNodes((ns) => [
       ...ns.map((n) => (n.selected ? { ...n, selected: false } : n)),
-      ...p.nodes.map((n) => ({ ...n, selected: true })),
+      ...[...p.nodes, ...p.notes].map((n) => ({ ...n, selected: true })),
     ])
     setEdges((es) => [...es, ...p.edges])
     return true
+  }
+
+  /** A blank note at `at` or mid-viewport, selected. */
+  const addNote = (at?: XYPosition) => {
+    const r = wrapper.current!.getBoundingClientRect()
+    const pos = at ?? screenToFlowPosition({ x: r.x + r.width / 2 - 120, y: r.y + r.height / 2 - 80 })
+    const n = noteNode({
+      id: crypto.randomUUID(),
+      text: '',
+      position: { x: Math.round(pos.x / GRID) * GRID, y: Math.round(pos.y / GRID) * GRID },
+      color: 'yellow',
+    })
+    setNodes((ns) => [
+      ...ns.map((x) => (x.selected ? { ...x, selected: false } : x)),
+      { ...n, selected: true },
+    ])
   }
 
   // Re-bound every render so handlers see current state; cheap next to a render.
@@ -318,6 +342,7 @@ function Canvas({ workflow, types, replay }: Props) {
       else if (e.target !== document.body && !wrapper.current?.contains(e.target as Node)) return
       else if (key === 'tab' && !e.shiftKey) act(() => setPalette(true))
       else if (key === 'l' && e.shiftKey) act(autoLayout)
+      else if (key === 'n' && e.shiftKey) act(() => addNote())
       else if (key === 'd' && !e.shiftKey) act(toggleDisabled)
       else if (e.key === '?') act(() => setHelp(true))
     }
@@ -343,7 +368,7 @@ function Canvas({ workflow, types, replay }: Props) {
   })
 
   useEffect(() => setCrumb({ title: name, dirty, onRename: ro ? undefined : setName }), [name, dirty, ro])
-  const hasWebhook = nodes.some((n) => n.data.def.type === 'webhookTrigger' && !n.data.def.disabled)
+  const hasWebhook = flow.some((n) => n.data.def.type === 'webhookTrigger' && !n.data.def.disabled)
   useEffect(() => () => setCrumb(null), [])
   // ponytail: reload/close-tab still shows the browser's own prompt; pages can't restyle beforeunload.
   const leave = useBlocker({
@@ -389,7 +414,7 @@ function Canvas({ workflow, types, replay }: Props) {
 
   /** Adds at `at`, or right of the single selected node and wired to it, or mid-viewport. */
   const add = (type: string, at?: XYPosition) => {
-    const sel = nodes.filter((n) => n.selected)
+    const sel = selectedFlow
     const from = !at && sel.length === 1 ? sel[0] : undefined
     let pos = at
     if (!pos && from) pos = { x: from.position.x + 300, y: from.position.y }
@@ -400,7 +425,7 @@ function Canvas({ workflow, types, replay }: Props) {
     pos = { x: Math.round(pos.x / GRID) * GRID, y: Math.round(pos.y / GRID) * GRID }
     const n = newNode(
       type,
-      nodes.map((x) => x.data.def.name),
+      flow.map((x) => x.data.def.name),
       pos,
     )
     setNodes((ns) => [
@@ -412,342 +437,360 @@ function Canvas({ workflow, types, replay }: Props) {
       setEdges((es) => [...es, flowEdge({ source: from.id, sourcePort: port, target: n.id, targetPort: 0 })])
   }
 
-  const inspected = nodes.find((n) => n.id === inspecting)
+  const inspected = flow.find((n) => n.id === inspecting)
   const setDef = (id: string, def: FlowNode['data']['def']) =>
-    setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, def } } : n)))
+    setNodes((ns) => ns.map((n) => (n.id === id && isFlow(n) ? { ...n, data: { ...n.data, def } } : n)))
 
   return (
     <TypesContext value={typeMap}>
       <PinsContext value={pinned}>
-        <div
-          ref={wrapper}
-          className="relative h-[calc(100svh-3.5rem)]"
-          onDragOver={(e) => {
-            if (ro || !e.dataTransfer.types.includes(DRAG_TYPE)) return
-            e.preventDefault()
-            e.dataTransfer.dropEffect = 'move'
-          }}
-          onDrop={(e) => {
-            const type = e.dataTransfer.getData(DRAG_TYPE)
-            if (!type) return
-            e.preventDefault()
-            add(type, screenToFlowPosition({ x: e.clientX - 112, y: e.clientY - 30 }))
-          }}
-        >
-          <ContextMenu onOpenChange={(o) => !o && setMenu(undefined)}>
-            <ContextMenuTrigger
-              asChild
-              // Panels, buttons and the minimap keep the browser's own menu.
-              onContextMenu={(e) => {
-                if (!claimed.current) e.preventDefault()
-                claimed.current = false
-              }}
-            >
-              <ReactFlow
-                nodes={shownNodes}
-                edges={shownEdges}
-                nodeTypes={nodeTypes}
-                edgeTypes={edgeTypes}
-                onNodesChange={onNodesChange}
-                onEdgesChange={onEdgesChange}
-                onConnect={onConnect}
-                onConnectEnd={onConnectEnd}
-                isValidConnection={(c) => !connectError(c, edges)}
-                onNodeDoubleClick={(_, n) => setInspecting(n.id)}
-                onNodeContextMenu={(_, n) => claim({ kind: 'node', id: n.id })}
-                onEdgeContextMenu={(_, e) => claim({ kind: 'edge', id: e.id })}
-                onPaneContextMenu={(e) =>
-                  claim({ kind: 'pane', at: screenToFlowPosition({ x: e.clientX - 112, y: e.clientY - 30 }) })
-                }
-                nodesDraggable={!ro}
-                nodesConnectable={!ro}
-                zoomOnDoubleClick={false}
-                // The inspector's buttons sit outside the canvas, but xyflow listens on the document.
-                deleteKeyCode={inspected || ro ? null : ['Backspace', 'Delete']}
-                snapToGrid
-                snapGrid={[GRID, GRID]}
-                fitView
-                fitViewOptions={{ maxZoom: 1 }}
-                minZoom={0.1}
-                className="bg-background"
+        <EditableContext value={!ro}>
+          <div
+            ref={wrapper}
+            className="relative h-[calc(100svh-3.5rem)]"
+            onDragOver={(e) => {
+              if (ro || !e.dataTransfer.types.includes(DRAG_TYPE)) return
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'move'
+            }}
+            onDrop={(e) => {
+              const type = e.dataTransfer.getData(DRAG_TYPE)
+              if (!type) return
+              e.preventDefault()
+              add(type, screenToFlowPosition({ x: e.clientX - 112, y: e.clientY - 30 }))
+            }}
+          >
+            <ContextMenu onOpenChange={(o) => !o && setMenu(undefined)}>
+              <ContextMenuTrigger
+                asChild
+                // Panels, buttons and the minimap keep the browser's own menu.
+                onContextMenu={(e) => {
+                  if (!claimed.current) e.preventDefault()
+                  claimed.current = false
+                }}
               >
-                <Background variant={BackgroundVariant.Dots} gap={GRID} size={1.2} />
-                <Controls showInteractive={false} />
-                <MiniMap pannable zoomable className="!rounded-lg !border" />
-                {ro ? (
-                  <Panel position="top-left" className="flex items-center gap-2">
-                    <StatusBadge status={replay.status.toLowerCase() as BadgeStatus} />
-                    <Button variant="outline" asChild>
-                      <Link to="/workflows/$workflowId" params={{ workflowId: workflow.id }}>
-                        Open in editor
-                      </Link>
-                    </Button>
-                    {replay.status === 'QUEUED' || replay.status === 'RUNNING' ? (
-                      <Button
-                        variant="outline"
-                        disabled={cancel.isPending}
-                        onClick={() => cancel.mutate(replay.id)}
-                      >
-                        <Square />
-                        Cancel
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        disabled={retry.isPending}
-                        onClick={() => retry.mutate(replay.id)}
-                      >
-                        <RotateCcw />
-                        Retry
-                      </Button>
-                    )}
-                  </Panel>
-                ) : (
-                  <Panel position="top-left" className="flex items-center gap-2">
-                    <Button variant="outline" onClick={() => setPalette((p) => !p)}>
-                      <Plus />
-                      Add node
-                    </Button>
-                    <Button
-                      disabled={!dirty || save.isPending}
-                      onClick={() => save.mutate({ version: workflow.version, definition: current })}
-                    >
-                      <Save />
-                      {save.isPending ? 'Saving…' : dirty ? 'Save' : 'Saved'}
-                    </Button>
-                    <Popover>
-                      <PopoverTrigger asChild>
-                        <Button variant="ghost" size="icon" aria-label="Workflow settings">
-                          <Settings2 />
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent align="start" className="w-80">
-                        <PopoverHeader>
-                          <PopoverTitle>Error workflow</PopoverTitle>
-                          <PopoverDescription>
-                            Runs from its Error trigger when a scheduled or webhook run of this workflow
-                            fails.
-                          </PopoverDescription>
-                        </PopoverHeader>
-                        <WorkflowPicker
-                          label="Error workflow"
-                          value={errorWorkflow ?? ''}
-                          onChange={setErrorWorkflow}
-                        />
-                        <label className="mt-2 flex items-center gap-3 text-sm">
-                          <Switch aria-label="Failure alerts" checked={alerts} onCheckedChange={setAlerts} />
-                          Send failure alerts (Settings → Alerts)
-                        </label>
-                      </PopoverContent>
-                    </Popover>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Keyboard shortcuts"
-                      onClick={() => setHelp(true)}
-                    >
-                      <Keyboard />
-                    </Button>
-                    <Button variant="outline" disabled={run.isPending} onClick={testRun}>
-                      <Play />
-                      Test workflow
-                    </Button>
-                    {hasWebhook && (
-                      <Button variant="outline" onClick={() => void listen()}>
-                        <Radio />
-                        Listen for test event
-                      </Button>
-                    )}
-                  </Panel>
-                )}
-                {listening && (
-                  <Panel position="top-center">
-                    <TestListener listening={listening} onClose={() => setListening(undefined)} />
-                  </Panel>
-                )}
-                {palette && (
-                  <Panel position="top-right">
-                    <NodePalette
-                      types={types}
-                      onPick={(t) => {
-                        add(t, paletteAt)
-                        setPaletteAt(undefined)
-                      }}
-                      onClose={() => {
-                        setPalette(false)
-                        setPaletteAt(undefined)
-                      }}
-                    />
-                  </Panel>
-                )}
-              </ReactFlow>
-            </ContextMenuTrigger>
-            <ContextMenuContent onCloseAutoFocus={(e) => e.preventDefault()}>
-              {menu?.kind === 'node' && (
-                <>
-                  <ContextMenuItem onSelect={() => setInspecting(menu.id)}>
-                    <SquarePen />
-                    Open
-                  </ContextMenuItem>
-                  {!ro && (
-                    <>
-                      <ContextMenuItem onSelect={duplicate}>
-                        <CopyPlus />
-                        Duplicate
-                      </ContextMenuItem>
-                      <ContextMenuItem onSelect={copySelection}>
-                        <Copy />
-                        Copy
-                        <ContextMenuShortcut>{modKey}+C</ContextMenuShortcut>
-                      </ContextMenuItem>
-                      <ContextMenuItem onSelect={toggleDisabled}>
-                        {selected.every((n) => n.data.def.disabled) ? <Eye /> : <EyeOff />}
-                        {selected.every((n) => n.data.def.disabled) ? 'Enable' : 'Disable'}
-                        <ContextMenuShortcut>D</ContextMenuShortcut>
-                      </ContextMenuItem>
-                      <ContextMenuSeparator />
-                      <ContextMenuItem variant="destructive" onSelect={removeSelection}>
-                        <Trash2 />
-                        {selected.length > 1 ? `Delete ${selected.length} nodes` : 'Delete'}
-                        <ContextMenuShortcut>Del</ContextMenuShortcut>
-                      </ContextMenuItem>
-                    </>
-                  )}
-                </>
-              )}
-              {menu?.kind === 'edge' && !ro && (
-                <ContextMenuItem
-                  variant="destructive"
-                  onSelect={() => void deleteElements({ edges: [{ id: menu.id }] })}
-                >
-                  <Trash2 />
-                  Delete connection
-                </ContextMenuItem>
-              )}
-              {menu?.kind === 'pane' && (
-                <>
-                  {!ro && (
-                    <>
-                      <ContextMenuItem
-                        onSelect={() => {
-                          setPaletteAt(menu.at)
-                          setPalette(true)
-                        }}
-                      >
-                        <Plus />
-                        Add node here
-                        <ContextMenuShortcut>Tab</ContextMenuShortcut>
-                      </ContextMenuItem>
-                      <ContextMenuItem onSelect={pasteClipboard}>
-                        <ClipboardPaste />
-                        Paste
-                        <ContextMenuShortcut>{modKey}+V</ContextMenuShortcut>
-                      </ContextMenuItem>
-                      <ContextMenuSeparator />
-                    </>
-                  )}
-                  <ContextMenuItem
-                    disabled={!nodes.length}
-                    onSelect={() => setNodes((ns) => ns.map((n) => ({ ...n, selected: true })))}
-                  >
-                    <SquareMousePointer />
-                    Select all
-                  </ContextMenuItem>
-                  {!ro && (
-                    <ContextMenuItem disabled={!nodes.length} onSelect={autoLayout}>
-                      <LayoutGrid />
-                      Auto-layout
-                      <ContextMenuShortcut>Shift+L</ContextMenuShortcut>
-                    </ContextMenuItem>
-                  )}
-                  <ContextMenuItem
-                    disabled={!nodes.length}
-                    onSelect={() => void fitView({ maxZoom: 1, duration: 200 })}
-                  >
-                    <Maximize />
-                    Fit to view
-                  </ContextMenuItem>
-                  <ContextMenuSeparator />
-                  <ContextMenuItem onSelect={() => setHelp(true)}>
-                    <Keyboard />
-                    Keyboard shortcuts
-                    <ContextMenuShortcut>?</ContextMenuShortcut>
-                  </ContextMenuItem>
-                </>
-              )}
-            </ContextMenuContent>
-          </ContextMenu>
-          {nodes.length === 0 && !palette && !ro && (
-            <div className="pointer-events-none absolute inset-0 grid place-items-center">
-              <div className="pointer-events-auto flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card/80 p-8 text-center">
-                <p className="text-sm text-muted-foreground">Every workflow starts with a trigger.</p>
-                <Button onClick={() => setPalette(true)}>
-                  <Plus />
-                  Add first node
-                </Button>
-              </div>
-            </div>
-          )}
-          <Shortcuts open={help} onOpenChange={setHelp} />
-          <Dialog open={leave.status === 'blocked'} onOpenChange={(o) => !o && leave.reset?.()}>
-            <DialogContent showCloseButton={false}>
-              <DialogHeader>
-                <DialogTitle>Unsaved changes</DialogTitle>
-                <DialogDescription>Save your changes to “{name}” before leaving?</DialogDescription>
-              </DialogHeader>
-              <DialogFooter>
-                <Button variant="ghost" onClick={() => leave.reset?.()}>
-                  Stay
-                </Button>
-                <Button variant="destructive" onClick={() => leave.proceed?.()}>
-                  Discard
-                </Button>
-                <Button
-                  disabled={save.isPending}
-                  onClick={() =>
-                    save
-                      .mutateAsync({ version: workflow.version, definition: current })
-                      .then(() => leave.proceed?.())
+                <ReactFlow
+                  nodes={shownNodes}
+                  edges={shownEdges}
+                  nodeTypes={nodeTypes}
+                  edgeTypes={edgeTypes}
+                  onNodesChange={onNodesChange}
+                  onEdgesChange={onEdgesChange}
+                  onConnect={onConnect}
+                  onConnectEnd={onConnectEnd}
+                  isValidConnection={(c) => !connectError(c, edges)}
+                  onNodeDoubleClick={(_, n) => isFlow(n) && setInspecting(n.id)}
+                  onNodeContextMenu={(_, n) => claim({ kind: 'node', id: n.id })}
+                  onEdgeContextMenu={(_, e) => claim({ kind: 'edge', id: e.id })}
+                  onPaneContextMenu={(e) =>
+                    claim({
+                      kind: 'pane',
+                      at: screenToFlowPosition({ x: e.clientX - 112, y: e.clientY - 30 }),
+                    })
                   }
+                  nodesDraggable={!ro}
+                  nodesConnectable={!ro}
+                  zoomOnDoubleClick={false}
+                  // The inspector's buttons sit outside the canvas, but xyflow listens on the document.
+                  deleteKeyCode={inspected || ro ? null : ['Backspace', 'Delete']}
+                  snapToGrid
+                  snapGrid={[GRID, GRID]}
+                  fitView
+                  fitViewOptions={{ maxZoom: 1 }}
+                  minZoom={0.1}
+                  className="bg-background"
                 >
-                  Save and leave
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-          {inspected && replay && (
-            <RunPanel
-              workflowId={workflow.id}
-              executionId={replay.id}
-              node={inspected.data.def}
-              onClose={() => setInspecting(undefined)}
-            />
-          )}
-          {inspected && !replay && (
-            <Inspector
-              key={inspected.id}
-              workflowId={workflow.id}
-              node={inspected.data.def}
-              type={typeMap.get(inspected.data.def.type)}
-              upstream={ancestors(inspected.id, edges).map((id) => ({
-                id,
-                name: nodes.find((n) => n.id === id)?.data.def.name ?? id,
-                direct: edges.some((e) => e.source === id && e.target === inspected.id),
-              }))}
-              onChange={(def) => setDef(inspected.id, def)}
-              onClose={() => setInspecting(undefined)}
-            />
-          )}
-          {tip && (
-            <div
-              role="alert"
-              className="pointer-events-none fixed z-50 rounded-md bg-foreground px-2 py-1 text-xs text-background"
-              style={{ left: tip.x + 12, top: tip.y + 12 }}
-            >
-              {tip.text}
-            </div>
-          )}
-        </div>
+                  <Background variant={BackgroundVariant.Dots} gap={GRID} size={1.2} />
+                  <Controls showInteractive={false} />
+                  <MiniMap pannable zoomable className="!rounded-lg !border" />
+                  {ro ? (
+                    <Panel position="top-left" className="flex items-center gap-2">
+                      <StatusBadge status={replay.status.toLowerCase() as BadgeStatus} />
+                      <Button variant="outline" asChild>
+                        <Link to="/workflows/$workflowId" params={{ workflowId: workflow.id }}>
+                          Open in editor
+                        </Link>
+                      </Button>
+                      {replay.status === 'QUEUED' || replay.status === 'RUNNING' ? (
+                        <Button
+                          variant="outline"
+                          disabled={cancel.isPending}
+                          onClick={() => cancel.mutate(replay.id)}
+                        >
+                          <Square />
+                          Cancel
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          disabled={retry.isPending}
+                          onClick={() => retry.mutate(replay.id)}
+                        >
+                          <RotateCcw />
+                          Retry
+                        </Button>
+                      )}
+                    </Panel>
+                  ) : (
+                    <Panel position="top-left" className="flex items-center gap-2">
+                      <Button variant="outline" onClick={() => setPalette((p) => !p)}>
+                        <Plus />
+                        Add node
+                      </Button>
+                      <Button
+                        disabled={!dirty || save.isPending}
+                        onClick={() => save.mutate({ version: workflow.version, definition: current })}
+                      >
+                        <Save />
+                        {save.isPending ? 'Saving…' : dirty ? 'Save' : 'Saved'}
+                      </Button>
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <Button variant="ghost" size="icon" aria-label="Workflow settings">
+                            <Settings2 />
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent align="start" className="w-80">
+                          <PopoverHeader>
+                            <PopoverTitle>Error workflow</PopoverTitle>
+                            <PopoverDescription>
+                              Runs from its Error trigger when a scheduled or webhook run of this workflow
+                              fails.
+                            </PopoverDescription>
+                          </PopoverHeader>
+                          <WorkflowPicker
+                            label="Error workflow"
+                            value={errorWorkflow ?? ''}
+                            onChange={setErrorWorkflow}
+                          />
+                          <label className="mt-2 flex items-center gap-3 text-sm">
+                            <Switch
+                              aria-label="Failure alerts"
+                              checked={alerts}
+                              onCheckedChange={setAlerts}
+                            />
+                            Send failure alerts (Settings → Alerts)
+                          </label>
+                        </PopoverContent>
+                      </Popover>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Keyboard shortcuts"
+                        onClick={() => setHelp(true)}
+                      >
+                        <Keyboard />
+                      </Button>
+                      <Button variant="outline" disabled={run.isPending} onClick={testRun}>
+                        <Play />
+                        Test workflow
+                      </Button>
+                      {hasWebhook && (
+                        <Button variant="outline" onClick={() => void listen()}>
+                          <Radio />
+                          Listen for test event
+                        </Button>
+                      )}
+                    </Panel>
+                  )}
+                  {listening && (
+                    <Panel position="top-center">
+                      <TestListener listening={listening} onClose={() => setListening(undefined)} />
+                    </Panel>
+                  )}
+                  {palette && (
+                    <Panel position="top-right">
+                      <NodePalette
+                        types={types}
+                        onPick={(t) => {
+                          add(t, paletteAt)
+                          setPaletteAt(undefined)
+                        }}
+                        onClose={() => {
+                          setPalette(false)
+                          setPaletteAt(undefined)
+                        }}
+                      />
+                    </Panel>
+                  )}
+                </ReactFlow>
+              </ContextMenuTrigger>
+              <ContextMenuContent onCloseAutoFocus={(e) => e.preventDefault()}>
+                {menu?.kind === 'node' && (
+                  <>
+                    {flow.some((n) => n.id === menu.id) && (
+                      <ContextMenuItem onSelect={() => setInspecting(menu.id)}>
+                        <SquarePen />
+                        Open
+                      </ContextMenuItem>
+                    )}
+                    {!ro && (
+                      <>
+                        <ContextMenuItem onSelect={duplicate}>
+                          <CopyPlus />
+                          Duplicate
+                        </ContextMenuItem>
+                        <ContextMenuItem onSelect={copySelection}>
+                          <Copy />
+                          Copy
+                          <ContextMenuShortcut>{modKey}+C</ContextMenuShortcut>
+                        </ContextMenuItem>
+                        {selectedFlow.length > 0 && (
+                          <ContextMenuItem onSelect={toggleDisabled}>
+                            {selectedFlow.every((n) => n.data.def.disabled) ? <Eye /> : <EyeOff />}
+                            {selectedFlow.every((n) => n.data.def.disabled) ? 'Enable' : 'Disable'}
+                            <ContextMenuShortcut>D</ContextMenuShortcut>
+                          </ContextMenuItem>
+                        )}
+                        <ContextMenuSeparator />
+                        <ContextMenuItem variant="destructive" onSelect={removeSelection}>
+                          <Trash2 />
+                          {selected.length > 1 ? `Delete ${selected.length} nodes` : 'Delete'}
+                          <ContextMenuShortcut>Del</ContextMenuShortcut>
+                        </ContextMenuItem>
+                      </>
+                    )}
+                  </>
+                )}
+                {menu?.kind === 'edge' && !ro && (
+                  <ContextMenuItem
+                    variant="destructive"
+                    onSelect={() => void deleteElements({ edges: [{ id: menu.id }] })}
+                  >
+                    <Trash2 />
+                    Delete connection
+                  </ContextMenuItem>
+                )}
+                {menu?.kind === 'pane' && (
+                  <>
+                    {!ro && (
+                      <>
+                        <ContextMenuItem
+                          onSelect={() => {
+                            setPaletteAt(menu.at)
+                            setPalette(true)
+                          }}
+                        >
+                          <Plus />
+                          Add node here
+                          <ContextMenuShortcut>Tab</ContextMenuShortcut>
+                        </ContextMenuItem>
+                        <ContextMenuItem onSelect={() => addNote(menu.at)}>
+                          <StickyNote />
+                          Add note
+                          <ContextMenuShortcut>Shift+N</ContextMenuShortcut>
+                        </ContextMenuItem>
+                        <ContextMenuItem onSelect={pasteClipboard}>
+                          <ClipboardPaste />
+                          Paste
+                          <ContextMenuShortcut>{modKey}+V</ContextMenuShortcut>
+                        </ContextMenuItem>
+                        <ContextMenuSeparator />
+                      </>
+                    )}
+                    <ContextMenuItem
+                      disabled={!nodes.length}
+                      onSelect={() => setNodes((ns) => ns.map((n) => ({ ...n, selected: true })))}
+                    >
+                      <SquareMousePointer />
+                      Select all
+                    </ContextMenuItem>
+                    {!ro && (
+                      <ContextMenuItem disabled={!nodes.length} onSelect={autoLayout}>
+                        <LayoutGrid />
+                        Auto-layout
+                        <ContextMenuShortcut>Shift+L</ContextMenuShortcut>
+                      </ContextMenuItem>
+                    )}
+                    <ContextMenuItem
+                      disabled={!nodes.length}
+                      onSelect={() => void fitView({ maxZoom: 1, duration: 200 })}
+                    >
+                      <Maximize />
+                      Fit to view
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem onSelect={() => setHelp(true)}>
+                      <Keyboard />
+                      Keyboard shortcuts
+                      <ContextMenuShortcut>?</ContextMenuShortcut>
+                    </ContextMenuItem>
+                  </>
+                )}
+              </ContextMenuContent>
+            </ContextMenu>
+            {nodes.length === 0 && !palette && !ro && (
+              <div className="pointer-events-none absolute inset-0 grid place-items-center">
+                <div className="pointer-events-auto flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card/80 p-8 text-center">
+                  <p className="text-sm text-muted-foreground">Every workflow starts with a trigger.</p>
+                  <Button onClick={() => setPalette(true)}>
+                    <Plus />
+                    Add first node
+                  </Button>
+                </div>
+              </div>
+            )}
+            <Shortcuts open={help} onOpenChange={setHelp} />
+            <Dialog open={leave.status === 'blocked'} onOpenChange={(o) => !o && leave.reset?.()}>
+              <DialogContent showCloseButton={false}>
+                <DialogHeader>
+                  <DialogTitle>Unsaved changes</DialogTitle>
+                  <DialogDescription>Save your changes to “{name}” before leaving?</DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                  <Button variant="ghost" onClick={() => leave.reset?.()}>
+                    Stay
+                  </Button>
+                  <Button variant="destructive" onClick={() => leave.proceed?.()}>
+                    Discard
+                  </Button>
+                  <Button
+                    disabled={save.isPending}
+                    onClick={() =>
+                      save
+                        .mutateAsync({ version: workflow.version, definition: current })
+                        .then(() => leave.proceed?.())
+                    }
+                  >
+                    Save and leave
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+            {inspected && replay && (
+              <RunPanel
+                workflowId={workflow.id}
+                executionId={replay.id}
+                node={inspected.data.def}
+                onClose={() => setInspecting(undefined)}
+              />
+            )}
+            {inspected && !replay && (
+              <Inspector
+                key={inspected.id}
+                workflowId={workflow.id}
+                node={inspected.data.def}
+                type={typeMap.get(inspected.data.def.type)}
+                upstream={ancestors(inspected.id, edges).map((id) => ({
+                  id,
+                  name: flow.find((n) => n.id === id)?.data.def.name ?? id,
+                  direct: edges.some((e) => e.source === id && e.target === inspected.id),
+                }))}
+                onChange={(def) => setDef(inspected.id, def)}
+                onClose={() => setInspecting(undefined)}
+              />
+            )}
+            {tip && (
+              <div
+                role="alert"
+                className="pointer-events-none fixed z-50 rounded-md bg-foreground px-2 py-1 text-xs text-background"
+                style={{ left: tip.x + 12, top: tip.y + 12 }}
+              >
+                {tip.text}
+              </div>
+            )}
+          </div>
+        </EditableContext>
       </PinsContext>
     </TypesContext>
   )

@@ -782,6 +782,27 @@ export interface components {
       errorWorkflow?: string
       /** @description false: this workflow's failures send no failure alert; default true */
       alerts?: boolean
+      notes?: components['schemas']['Note'][]
+    }
+    /** @description A sticky note on the editor canvas; never executed */
+    Note: {
+      /** @description unique across nodes and notes */
+      id: string
+      /** @description markdown */
+      text?: string
+      position: {
+        x: number
+        y: number
+      }
+      size?: {
+        width: number
+        height: number
+      }
+      /**
+       * @default yellow
+       * @enum {unknown}
+       */
+      color: 'yellow' | 'blue' | 'green' | 'pink' | 'purple'
     }
     Node: {
       id: string

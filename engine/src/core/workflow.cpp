@@ -124,6 +124,31 @@ Edge parse_edge(const json& j, const std::string& path) {
   return e;
 }
 
+constexpr const char* kNoteColors[] = {"yellow", "blue", "green", "pink", "purple"};
+
+Note parse_note(const json& j, const std::string& path) {
+  Obj o{j, path};
+  Note n;
+  n.id = o.str("id", {}, true);
+  n.text = o.str("text", "");
+  Obj pos{o.need("position"), o.at("position")};
+  n.position = {pos.num("x"), pos.num("y")};
+  pos.done();
+  if (const json* s = o.get("size")) {
+    Obj size{*s, o.at("size")};
+    n.width = size.num("width");
+    n.height = size.num("height");
+    if (n.width < 1) throw WorkflowError{size.at("width"), "must be >= 1"};
+    if (n.height < 1) throw WorkflowError{size.at("height"), "must be >= 1"};
+    size.done();
+  }
+  n.color = o.str("color", "yellow");
+  if (std::ranges::find(kNoteColors, n.color) == std::end(kNoteColors))
+    throw WorkflowError{o.at("color"), "expected one of yellow, blue, green, pink, purple"};
+  o.done();
+  return n;
+}
+
 }  // namespace
 
 const Node* Workflow::node(std::string_view id) const {
@@ -171,6 +196,17 @@ Workflow parse_workflow(std::string_view text) {
   for (std::size_t i = 0; i < edges.size(); ++i)
     wf.edges.push_back(parse_edge(edges[i], idx("edges", i)));
 
+  if (o.get("notes")) {
+    const json& notes = array(o, "notes");
+    wf.notes.reserve(notes.size());
+    for (std::size_t i = 0; i < notes.size(); ++i) {
+      const std::string path = idx("notes", i);
+      wf.notes.push_back(parse_note(notes[i], path));
+      if (auto [it, ok] = ids.try_emplace(wf.notes.back().id, nodes.size() + i); !ok)
+        throw WorkflowError{path + ".id", "duplicate id \"" + wf.notes.back().id + "\""};
+    }
+  }
+
   wf.max_concurrency = o.num("maxConcurrency", 0);
   if (wf.max_concurrency < 0) throw WorkflowError{"maxConcurrency", "must be >= 0"};
   wf.retry_on_crash = o.flag("retryOnCrash", false);
@@ -217,6 +253,15 @@ std::string serialize_workflow(const Workflow& wf) {
   if (wf.save_executions != "all") out["saveSuccessfulExecutions"] = wf.save_executions;
   if (!wf.error_workflow.empty()) out["errorWorkflow"] = wf.error_workflow;
   if (!wf.alerts) out["alerts"] = false;
+  if (!wf.notes.empty()) {
+    json& notes = out["notes"] = json::array();
+    for (const Note& n : wf.notes)
+      notes.push_back({{"id", n.id},
+                       {"text", n.text},
+                       {"position", {{"x", n.position.x}, {"y", n.position.y}}},
+                       {"size", {{"width", n.width}, {"height", n.height}}},
+                       {"color", n.color}});
+  }
   return out.dump(2) + "\n";
 }
 

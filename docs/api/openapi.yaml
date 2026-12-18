@@ -1094,6 +1094,24 @@ components:
         saveSuccessfulExecutions: { enum: [all, errorsOnly, none], description: "which cron/webhook executions are kept; default all" }
         errorWorkflow: { type: string, description: "id of the workflow started at its errorTrigger when a cron or webhook run fails" }
         alerts: { type: boolean, description: "false: this workflow's failures send no failure alert; default true" }
+        notes: { type: array, items: { $ref: "#/components/schemas/Note" } }
+
+    Note:
+      description: A sticky note on the editor canvas; never executed
+      type: object
+      required: [id, position]
+      properties:
+        id: { type: string, description: unique across nodes and notes }
+        text: { type: string, description: markdown }
+        position:
+          type: object
+          required: [x, y]
+          properties: { x: { type: integer }, y: { type: integer } }
+        size:
+          type: object
+          required: [width, height]
+          properties: { width: { type: integer, minimum: 1 }, height: { type: integer, minimum: 1 } }
+        color: { enum: [yellow, blue, green, pink, purple], default: yellow }
 
     Node:
       type: object

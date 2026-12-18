@@ -44,6 +44,7 @@ Full examples: [`engine/tests/fixtures/`](../engine/tests/fixtures/).
 | `saveSuccessfulExecutions` | `"all"` \| `"errorsOnly"` \| `"none"` | no | Which `cron` and `webhook` executions are kept once finished: `all` (default), `errorsOnly` (successful ones are deleted with their node data), `none` (every one is deleted). Manual and test runs are always kept. Everything kept is still pruned by `SUTRA_EXECUTIONS_MAX_AGE_DAYS` (default 14) and `SUTRA_EXECUTIONS_MAX_COUNT` (default 10000), checked hourly. Omitted when `all`. |
 | `errorWorkflow` | string | no | Id of a workflow to start (at its `errorTrigger`, mode `error`) when a `cron` or `webhook` execution of this one fails. Omitted when empty. |
 | `alerts` | boolean | no | `false` keeps this workflow's failures out of the failure alerts set in Settings → Alerts. Omitted when `true`. |
+| `notes` | array of [Note](#note) | no | Sticky notes on the editor canvas. Stored and round-tripped, never executed. Omitted when empty. |
 
 ## Node
 
@@ -148,6 +149,18 @@ Types such as `github.createIssue` come from declarative JSON manifests: the one
 - `errorPath`: for APIs that answer `200` with an error (Slack `error`, GraphQL `errors`): a value there other than `null`, `false` or `[]` fails the node.
 
 The built-in manifests are listed in [integrations.md](integrations.md).
+
+## Note
+
+A sticky note on the canvas: the editor renders `text` as markdown (bold, italics, lists, links, inline code, headings).
+
+| Field | Type | Default | Notes |
+|---|---|---|---|
+| `id` | string | required | Unique across nodes and notes. |
+| `text` | string | `""` | Markdown. |
+| `position` | `{x, y}` integers | required | Top-left corner on the canvas. |
+| `size` | `{width, height}` integers ≥ 1 | `{240, 160}` | |
+| `color` | `"yellow"` \| `"blue"` \| `"green"` \| `"pink"` \| `"purple"` | `"yellow"` | |
 
 ## Edge
 

@@ -136,4 +136,26 @@ ok(
   'layout on grid',
 )
 
+// Notes round-trip beside nodes, copy and paste with fresh ids, and stay put in a layout.
+const withNote: Definition = {
+  ...def,
+  notes: [
+    {
+      id: 'n',
+      text: '**hi**',
+      position: { x: 0, y: -200 },
+      size: { width: 300, height: 100 },
+      color: 'blue',
+    },
+  ],
+}
+const h = toFlow(withNote)
+eq(toDefinition(withNote, h.nodes, h.edges), withNote, 'notes round trip')
+ok(!('notes' in toDefinition(def, toFlow(def).nodes, [])), 'no notes key when empty')
+h.nodes[2]!.selected = true
+const pn = pasteFlow(copyText(withNote, h.nodes, h.edges)!, [])!
+eq([pn.nodes.length, pn.notes.length], [0, 1], 'copy takes a lone note')
+ok(pn.notes[0]!.id !== 'n' && pn.notes[0]!.position.x === 40, 'pasted note re-ided and offset')
+eq(layout(h.nodes, h.edges)[2]!.position, { x: 0, y: -200 }, 'layout leaves notes')
+
 console.log('graph ok')

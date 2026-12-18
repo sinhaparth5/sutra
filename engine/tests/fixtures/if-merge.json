@@ -146,5 +146,20 @@
       "typeVersion": 1
     }
   ],
+  "notes": [
+    {
+      "color": "blue",
+      "id": "note-1",
+      "position": {
+        "x": -40,
+        "y": -200
+      },
+      "size": {
+        "height": 120,
+        "width": 320
+      },
+      "text": "**Routes** orders by priority.\n\n- high goes left\n- the rest go right"
+    }
+  ],
   "version": 1
 }
