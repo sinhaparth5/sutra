@@ -134,6 +134,11 @@ class Api {
   ApiResponse put_alert_settings(const Req& rq);
   ApiResponse test_alert(const Req& rq);
   Alerts& alerts() const;
+  // api_assistant.cpp (#104): the editor's chat assistant.
+  ApiResponse get_assistant_settings(const Req& rq);
+  ApiResponse put_assistant_settings(const Req& rq);
+  ApiResponse ask_assistant(const Req& rq);
+  nlohmann::json assistant_settings();  // {credentialId, model, baseUrl}; "" when unset
   // /data-tables (#86): core/data_tables over REST.
   ApiResponse list_data_tables(const Req& rq);
   ApiResponse create_data_table(const Req& rq);

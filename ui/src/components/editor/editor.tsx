@@ -37,6 +37,7 @@ import {
   SquareMousePointer,
   SquarePen,
   StickyNote,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react'
@@ -46,6 +47,7 @@ import { Inspector, RunPanel, WorkflowPicker } from '@/components/editor/inspect
 import { StatusBadge, type ExecutionStatus as BadgeStatus } from '@/components/status-badge'
 import { useRegisterCommands, type PageCommand } from '@/lib/commands'
 import { ancestors } from '@/lib/params'
+import { Assistant } from '@/components/editor/assistant'
 import { History } from '@/components/editor/history'
 import { NodePalette } from '@/components/editor/node-palette'
 import { Shortcuts } from '@/components/editor/shortcuts'
@@ -161,6 +163,7 @@ function Canvas({ workflow, types, replay }: Props) {
   const claimed = useRef(false)
   const [help, setHelp] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [assistantOpen, setAssistantOpen] = useState(false)
   const [inspecting, setInspecting] = useState<string>()
   const [tip, setTip] = useState<{ x: number; y: number; text: string }>()
   const wrapper = useRef<HTMLDivElement>(null)
@@ -247,6 +250,15 @@ function Canvas({ workflow, types, replay }: Props) {
     setAlerts(def.alerts !== false)
     setNodes(f.nodes)
     setEdges(f.edges)
+  }
+
+  /** An assistant proposal onto the canvas: one undo step, unsaved. Notes it left out stay. */
+  const applyProposal = (def: Workflow['definition']) => {
+    const f = toFlow({ ...def, notes: def.notes ?? current.notes })
+    setName(def.name)
+    setNodes(f.nodes)
+    setEdges(f.edges)
+    requestAnimationFrame(() => void fitView({ maxZoom: 1, duration: 200 }))
   }
 
   const saveNow = () => dirty && save.mutate({ version: workflow.version, definition: current })
@@ -393,6 +405,7 @@ function Canvas({ workflow, types, replay }: Props) {
               ['layout', 'Auto-layout', LayoutGrid, autoLayout],
               ['fit', 'Fit view', Maximize, fit],
               ['history', 'Version history', HistoryIcon, () => setHistoryOpen(true)],
+              ['assistant', 'Ask the assistant…', Sparkles, () => setAssistantOpen(true)],
             ] as const
           ).map(([id, label, icon, run]): PageCommand => ({ id, label, icon, run, group: 'Editor' })),
           ...flow.map((n): PageCommand => ({
@@ -587,6 +600,10 @@ function Canvas({ workflow, types, replay }: Props) {
                         <Save />
                         {save.isPending ? 'Saving…' : dirty ? 'Save' : 'Saved'}
                       </Button>
+                      <Button variant="outline" onClick={() => setAssistantOpen(true)}>
+                        <Sparkles />
+                        Assistant
+                      </Button>
                       <Button
                         variant="ghost"
                         size="icon"
@@ -771,16 +788,31 @@ function Canvas({ workflow, types, replay }: Props) {
               <div className="pointer-events-none absolute inset-0 grid place-items-center">
                 <div className="pointer-events-auto flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card/80 p-8 text-center">
                   <p className="text-sm text-muted-foreground">Every workflow starts with a trigger.</p>
-                  <Button onClick={() => setPalette(true)}>
-                    <Plus />
-                    Add first node
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button onClick={() => setPalette(true)}>
+                      <Plus />
+                      Add first node
+                    </Button>
+                    <Button variant="outline" onClick={() => setAssistantOpen(true)}>
+                      <Sparkles />
+                      Describe what to build
+                    </Button>
+                  </div>
                 </div>
               </div>
             )}
             <Shortcuts open={help} onOpenChange={setHelp} />
             {!ro && (
               <History workflow={workflow} dirty={dirty} open={historyOpen} onOpenChange={setHistoryOpen} />
+            )}
+            {!ro && (
+              <Assistant
+                workflowId={workflow.id}
+                definition={current}
+                open={assistantOpen}
+                onOpenChange={setAssistantOpen}
+                onApply={applyProposal}
+              />
             )}
             <Dialog open={leave.status === 'blocked'} onOpenChange={(o) => !o && leave.reset?.()}>
               <DialogContent showCloseButton={false}>

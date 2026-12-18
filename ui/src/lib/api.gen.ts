@@ -698,6 +698,44 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/settings/assistant': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** The editor assistant's model and key (#104) */
+    get: operations['getAssistantSettings']
+    /** Set the assistant's credential, model and base URL (every field required) */
+    put: operations['putAssistantSettings']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/assistant': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ask the assistant to build or change a workflow
+     * @description The engine calls the provider with the stored key, so no key reaches the browser. The model sees the node catalog, credential names and ids (never secrets) and the canvas, and answers in text or with a proposal. A proposal is checked by the workflow validator; an invalid one goes back to the model with the errors, at most 3 model calls in all. Nothing is saved. credentialId, model and baseUrl default to /settings/assistant.
+     */
+    post: operations['askAssistant']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/data-tables': {
     parameters: {
       query?: never
@@ -795,6 +833,14 @@ export interface components {
       /** @description only the first alert per workflow in this window; 0 = every one */
       throttleMinutes: number
       /** @description for the /executions/{id} link, e.g. https://sutra.example.com */
+      baseUrl: string
+    }
+    AssistantSettings: {
+      /** @description an anthropicApiKey or openaiApiKey credential; empty = an Ollama server */
+      credentialId: string
+      /** @description empty = the assistant is off */
+      model: string
+      /** @description empty = the provider's public default (Ollama: http://localhost:11434) */
       baseUrl: string
     }
     EmailSettings: {
@@ -2478,6 +2524,120 @@ export interface operations {
         }
       }
       400: components['responses']['BadRequest']
+    }
+  }
+  getAssistantSettings: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Empty strings when unset */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AssistantSettings']
+        }
+      }
+    }
+  }
+  putAssistantSettings: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AssistantSettings']
+      }
+    }
+    responses: {
+      /** @description Saved */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AssistantSettings']
+        }
+      }
+      400: components['responses']['BadRequest']
+    }
+  }
+  askAssistant: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          definition?: components['schemas']['Definition']
+          /** @description The chat so far, oldest first; the last is the user's. */
+          messages: {
+            /** @enum {unknown} */
+            role: 'user' | 'assistant'
+            content: string
+          }[]
+          /** @description anthropicApiKey or openaiApiKey; empty = Ollama */
+          credentialId?: string
+          model?: string
+          /** @description empty = the provider's public default */
+          baseUrl?: string
+        }
+      }
+    }
+    responses: {
+      /** @description The reply, and a valid proposal when the model made one */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            reply: string
+            proposal: null | {
+              summary: string
+              definition: components['schemas']['Definition']
+              warnings: components['schemas']['Diagnostic'][]
+            }
+            usage: {
+              inputTokens: number
+              outputTokens: number
+            }
+          }
+        }
+      }
+      400: components['responses']['BadRequest']
+      404: components['responses']['NotFound']
+      /** @description invalid_proposal, the model's workflow was still invalid after 3 tries; details holds the last diagnostics */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      /** @description provider_error, the provider failed or answered in an unexpected shape */
+      502: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      503: components['responses']['VaultUnavailable']
     }
   }
   listDataTables: {

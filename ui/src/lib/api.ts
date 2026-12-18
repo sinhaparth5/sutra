@@ -27,6 +27,10 @@ type Ok<Op extends keyof operations> = operations[Op]['responses'] extends
 type Query<Op extends keyof operations> = NonNullable<operations[Op]['parameters']['query']>
 
 export type WorkflowPage = Ok<'listWorkflows'>
+export type AssistantAsk = NonNullable<
+  operations['askAssistant']['requestBody']
+>['content']['application/json']
+export type AssistantReply = Ok<'askAssistant'>
 export type ExecutionPage = Ok<'listExecutions'>
 export type ExecutionDetail = Ok<'getExecution'>
 export type ExecutionFilter = Omit<Query<'listExecutions'>, 'cursor'>
@@ -107,6 +111,10 @@ export const api = {
   putAlertSettings: (body: Ok<'getAlertSettings'>) =>
     request<Ok<'putAlertSettings'>>('PUT', '/settings/alerts', { body }),
   testAlert: () => request<Ok<'testAlert'>>('POST', '/settings/alerts/test'),
+  assistantSettings: () => request<Ok<'getAssistantSettings'>>('GET', '/settings/assistant'),
+  putAssistantSettings: (body: Ok<'getAssistantSettings'>) =>
+    request<Ok<'putAssistantSettings'>>('PUT', '/settings/assistant', { body }),
+  askAssistant: (body: AssistantAsk) => request<AssistantReply>('POST', '/assistant', { body }),
   nodeTypes: () => request<Ok<'listNodeTypes'>>('GET', '/node-types'),
   workflows: (query: Query<'listWorkflows'> = {}) => request<WorkflowPage>('GET', '/workflows', { query }),
   workflow: (id: string) => request<Workflow>('GET', `/workflows/${enc(id)}`),

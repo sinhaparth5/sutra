@@ -16,7 +16,7 @@ import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { api, ApiError } from '@/lib/api'
 import { GOOGLE_SCOPES, MASK } from '@/lib/credentials'
-import { credentialsQuery, keys, meQuery, useCredentials, useMe } from '@/lib/queries'
+import { assistantSettingsQuery, credentialsQuery, keys, meQuery, useCredentials, useMe } from '@/lib/queries'
 
 export const Route = createFileRoute('/settings')({
   loader: ({ context }) =>
@@ -75,6 +75,12 @@ function SettingsPage() {
         description="Tells you when a scheduled, webhook or error workflow run fails, or a scheduled run is missed because the queue is full. Turn it off for one workflow in its settings."
       >
         <AlertsForm />
+      </Section>
+      <Section
+        title="Assistant"
+        description="The model the editor's Assistant uses to build workflows from a description. Your key stays on this server."
+      >
+        <AssistantForm />
       </Section>
       <Section title="Appearance" description="Light matches the default design.">
         <ToggleGroup type="single" variant="outline" value={theme} onValueChange={(v) => v && setTheme(v)}>
@@ -612,6 +618,92 @@ function AlertsForm() {
           </Button>
         )}
       </div>
+    </form>
+  )
+}
+
+type AssistantSettings = Awaited<ReturnType<typeof api.assistantSettings>>
+const MODEL_HINT: Record<string, string> = {
+  anthropicApiKey: 'e.g. claude-opus-5-5',
+  openaiApiKey: 'e.g. gpt-5',
+  '': 'e.g. llama3.2',
+}
+
+// Not in the loader: the page still opens when this one request fails.
+function AssistantForm() {
+  const { data: cfg, error } = useQuery(assistantSettingsQuery())
+  if (error) return <p className="text-sm text-destructive">{error.message}</p>
+  return cfg ? <AssistantFields cfg={cfg} /> : null
+}
+
+function AssistantFields({ cfg }: { cfg: AssistantSettings }) {
+  const qc = useQueryClient()
+  const { data: creds = [] } = useCredentials()
+  const keyed = creds.filter((c) => c.type === 'anthropicApiKey' || c.type === 'openaiApiKey')
+  const [f, setF] = useState(cfg)
+  const [busy, setBusy] = useState(false)
+  const type = creds.find((c) => c.id === f.credentialId)?.type ?? ''
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      setF(await api.putAssistantSettings(f))
+      await qc.invalidateQueries({ queryKey: assistantSettingsQuery().queryKey })
+      toast.success('Assistant settings saved')
+    } catch (err) {
+      toast.error('Could not save', { description: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={(e) => void save(e)} className="space-y-4">
+      <Field
+        id="assistant-credential"
+        label="Provider key"
+        hint={
+          keyed.length ? undefined : 'Add an Anthropic or OpenAI API key under Credentials, or use Ollama.'
+        }
+      >
+        <select
+          id="assistant-credential"
+          className={selectCls}
+          value={f.credentialId}
+          onChange={(e) => setF({ ...f, credentialId: e.target.value })}
+        >
+          <option value="">Ollama (no key)</option>
+          {keyed.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name} ({c.type === 'anthropicApiKey' ? 'Anthropic' : 'OpenAI'})
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field id="assistant-model" label="Model" hint="Empty turns the assistant off.">
+        <Input
+          id="assistant-model"
+          value={f.model}
+          onChange={(e) => setF({ ...f, model: e.target.value })}
+          placeholder={MODEL_HINT[type]}
+        />
+      </Field>
+      <Field
+        id="assistant-url"
+        label="Base URL"
+        hint="Empty uses the provider's default (Ollama: http://localhost:11434). Set it for an OpenAI-compatible server."
+      >
+        <Input
+          id="assistant-url"
+          type="url"
+          value={f.baseUrl}
+          onChange={(e) => setF({ ...f, baseUrl: e.target.value })}
+        />
+      </Field>
+      <Button type="submit" disabled={busy}>
+        Save assistant
+      </Button>
     </form>
   )
 }

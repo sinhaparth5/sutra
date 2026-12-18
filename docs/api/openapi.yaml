@@ -900,6 +900,102 @@ paths:
                   message: { type: string }
         "400": { $ref: "#/components/responses/BadRequest" }
 
+  /settings/assistant:
+    get:
+      summary: The editor assistant's model and key (#104)
+      operationId: getAssistantSettings
+      responses:
+        "200":
+          description: Empty strings when unset
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantSettings" }
+    put:
+      summary: Set the assistant's credential, model and base URL (every field required)
+      operationId: putAssistantSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssistantSettings" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantSettings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /assistant:
+    post:
+      summary: Ask the assistant to build or change a workflow
+      description: >-
+        The engine calls the provider with the stored key, so no key reaches the browser. The
+        model sees the node catalog, credential names and ids (never secrets) and the canvas, and
+        answers in text or with a proposal. A proposal is checked by the workflow validator; an
+        invalid one goes back to the model with the errors, at most 3 model calls in all. Nothing
+        is saved. credentialId, model and baseUrl default to /settings/assistant.
+      operationId: askAssistant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                definition: { $ref: "#/components/schemas/Definition" }
+                messages:
+                  type: array
+                  description: The chat so far, oldest first; the last is the user's.
+                  items:
+                    type: object
+                    required: [role, content]
+                    properties:
+                      role: { enum: [user, assistant] }
+                      content: { type: string }
+                credentialId: { type: string, description: "anthropicApiKey or openaiApiKey; empty = Ollama" }
+                model: { type: string }
+                baseUrl: { type: string, description: "empty = the provider's public default" }
+      responses:
+        "200":
+          description: The reply, and a valid proposal when the model made one
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reply, proposal, usage]
+                properties:
+                  reply: { type: string }
+                  proposal:
+                    oneOf:
+                      - type: "null"
+                      - type: object
+                        required: [summary, definition, warnings]
+                        properties:
+                          summary: { type: string }
+                          definition: { $ref: "#/components/schemas/Definition" }
+                          warnings: { type: array, items: { $ref: "#/components/schemas/Diagnostic" } }
+                  usage:
+                    type: object
+                    required: [inputTokens, outputTokens]
+                    properties:
+                      inputTokens: { type: integer }
+                      outputTokens: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422":
+          description: invalid_proposal, the model's workflow was still invalid after 3 tries; details holds the last diagnostics
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "502":
+          description: provider_error, the provider failed or answered in an unexpected shape
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/VaultUnavailable" }
+
   /data-tables:
     get:
       summary: Every data table, by name
@@ -1107,6 +1203,13 @@ components:
         webhookUrl: { type: string, description: "generic webhook, POSTed {event, workflow, execution, text}; empty = off" }
         throttleMinutes: { type: integer, minimum: 0, maximum: 1440, description: "only the first alert per workflow in this window; 0 = every one" }
         baseUrl: { type: string, description: "for the /executions/{id} link, e.g. https://sutra.example.com" }
+    AssistantSettings:
+      type: object
+      required: [credentialId, model, baseUrl]
+      properties:
+        credentialId: { type: string, description: "an anthropicApiKey or openaiApiKey credential; empty = an Ollama server" }
+        model: { type: string, description: "empty = the assistant is off" }
+        baseUrl: { type: string, description: "empty = the provider's public default (Ollama: http://localhost:11434)" }
     EmailSettings:
       type: object
       required: [credentialId, from, baseUrl]

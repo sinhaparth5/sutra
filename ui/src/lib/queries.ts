@@ -328,3 +328,6 @@ export function useRestoreVersion(id: string) {
     },
   })
 }
+
+export const assistantSettingsQuery = () =>
+  queryOptions({ queryKey: ['settings', 'assistant'], queryFn: api.assistantSettings })

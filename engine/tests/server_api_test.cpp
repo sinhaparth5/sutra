@@ -1332,3 +1332,50 @@ TEST_CASE("api: a workflow saved before version history keeps its old version", 
   REQUIRE(list["items"].size() == 2);
   CHECK(s.call("GET", url + "/versions/1").second["definition"]["name"] == "old");
 }
+
+TEST_CASE("api: the assistant uses its settings and answers or proposes", "[api][assistant]") {
+  Server s;
+  auto [st, cfg] = s.call("GET", "/api/v1/settings/assistant");
+  CHECK(cfg == json{{"credentialId", ""}, {"model", ""}, {"baseUrl", ""}});
+  const json ask = {{"definition", json::object()},
+                    {"messages", {{{"role", "user"}, {"content", "hi"}}}}};
+  CHECK(code(s.call("POST", "/api/v1/assistant", ask).second) == "assistant_not_configured");
+
+  std::atomic<int> calls{0};
+  std::atomic<bool> bad{false};
+  sutra::test::MockServer ollama{[&](const auto&, auto& res) {
+    ++calls;
+    const json def = {{"name", "x"},
+                      {"nodes", {{{"id", "t"}, {"name", "Start"}, {"type", "manualTrigger"}}}},
+                      {"edges", {{{"source", "t"}, {"target", "gone"}}}}};
+    res.body() =
+        (bad ? json{{"message",
+                     {{"role", "assistant"},
+                      {"content", ""},
+                      {"tool_calls",
+                       {{{"function",
+                          {{"name", "propose_workflow"},
+                           {"arguments", {{"summary", "s"}, {"definition", def}}}}}}}}}}}
+             : json{{"message", {{"role", "assistant"}, {"content", "What should it do?"}}}})
+            .dump();
+  }};
+  std::tie(st, cfg) = s.call("PUT", "/api/v1/settings/assistant",
+                             {{"credentialId", ""}, {"model", "llama"}, {"baseUrl", ollama.url()}});
+  REQUIRE(st == 200);
+  CHECK(cfg["model"] == "llama");
+
+  auto [st2, out] = s.call("POST", "/api/v1/assistant", ask);
+  CHECK(st2 == 200);
+  CHECK(out["reply"] == "What should it do?");
+  CHECK(out["proposal"].is_null());
+  CHECK(json::parse(ollama.seen().at(0).body())["model"] == "llama");
+
+  bad = true;
+  auto [st3, err] = s.call("POST", "/api/v1/assistant", ask);
+  CHECK(st3 == 422);
+  CHECK(code(err) == "invalid_proposal");
+  CHECK(calls == 4);
+  CHECK(code(s.call("POST", "/api/v1/assistant",
+                    {{"credentialId", "nope"}, {"messages", ask["messages"]}})
+                 .second) == "vault_unavailable");  // no vault in this fixture
+}

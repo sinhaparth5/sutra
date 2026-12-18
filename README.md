@@ -64,6 +64,16 @@ To run a workflow file once without a server or database:
 ./sutra run cron.json --no-persist
 ```
 
+### Build with the assistant
+
+The editor's **Assistant** turns a description ("every weekday at 9, fetch new GitHub issues and post a summary to Slack") into a workflow on the canvas, and keeps changing it as you chat.
+
+1. Pick a provider. For Anthropic or OpenAI, add an API key under **Credentials** (type Anthropic API key or OpenAI API key). For Ollama, run `ollama serve` and pull a model that supports tools, such as `llama3.2`; no key is needed.
+2. In **Settings → Assistant**, choose the key ("Ollama (no key)" for Ollama), type a model name, and save. Base URL can stay empty, unless you use a remote Ollama or another OpenAI-compatible server.
+3. In a workflow, click **Assistant**, press Ctrl+K and choose *Ask the assistant*, or on an empty canvas click *Describe what to build*.
+
+sutra calls the provider itself, so your key never reaches the browser. The model sees the node catalog, your credentials' names and ids (never their secrets) and the current canvas. Each answer is checked by the workflow validator, and an invalid one goes back to the model to fix, up to three tries. A proposal shows what it adds, removes and changes, and marks Code, Command and HTTP nodes for review. Nothing changes until you click **Apply**. Ctrl+Z undoes an applied proposal, and nothing is saved until you save. The chat is kept only in this browser tab.
+
 ## Deploy
 
 ### Docker
