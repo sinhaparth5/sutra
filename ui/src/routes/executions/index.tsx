@@ -180,7 +180,7 @@ function ExecutionsPage() {
         )}
       </div>
 
-      <section className="rounded-xl border bg-card" aria-busy={isFetching}>
+      <section className="rounded-3xl bg-card ring-1 ring-foreground/5" aria-busy={isFetching}>
         <Table>
           <TableHeader>
             <TableRow>

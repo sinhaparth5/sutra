@@ -15,6 +15,7 @@
   --color-info: var(--info);
   --color-brand: var(--brand);
   --color-brand-soft: var(--brand-soft);
+  --color-brand-foreground: var(--brand-foreground);
   --color-panel: var(--panel);
   --color-note-yellow: var(--note-yellow);
   --color-note-blue: var(--note-blue);
@@ -62,51 +63,52 @@
 }
 
 :root {
-  /* Warm neutral palette from designs/ — beige canvas, white panels, near-black CTAs. */
-  --background: oklch(0.962 0.006 85);
-  --foreground: oklch(0.18 0.004 85);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0.004 85);
+  /* designs/ reference: cool gray canvas, white cards, near-black pills, one lime accent. */
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.17 0 0);
+  --card: oklch(0.968 0.002 260);
+  --card-foreground: oklch(0.17 0 0);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0.004 85);
+  --popover-foreground: oklch(0.17 0 0);
   --primary: oklch(0.17 0 0);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.945 0.006 85);
-  --secondary-foreground: oklch(0.2 0.004 85);
-  --muted: oklch(0.945 0.006 85);
-  --muted-foreground: oklch(0.5 0.008 85);
-  --accent: oklch(0.935 0.007 85);
-  --accent-foreground: oklch(0.18 0.004 85);
+  --secondary: oklch(0.945 0.002 260);
+  --secondary-foreground: oklch(0.2 0 0);
+  --muted: oklch(0.945 0.002 260);
+  --muted-foreground: oklch(0.5 0.005 260);
+  --accent: oklch(0.935 0.003 260);
+  --accent-foreground: oklch(0.17 0 0);
   --destructive: oklch(0.56 0.2 27);
   --success: oklch(0.55 0.13 150);
   --warning: oklch(0.6 0.13 70);
   --info: oklch(0.56 0.17 262);
-  /* #70 redesign: one warm accent for illustrations, icons and highlights; panel = sidebar beige. */
-  --brand: oklch(0.65 0.155 42);
-  --brand-soft: oklch(0.925 0.03 50);
-  --panel: oklch(0.925 0.012 80);
-  --border: oklch(0.905 0.007 85);
-  --input: oklch(0.89 0.007 85);
-  --ring: oklch(0.55 0.01 85);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
+  /* Lime is a fill, never text on white (contrast): pair it with --brand-foreground. */
+  --brand: oklch(0.915 0.2 122);
+  --brand-foreground: oklch(0.17 0 0);
+  --brand-soft: oklch(0.965 0.07 122);
+  --panel: oklch(0.94 0.003 260);
+  --border: oklch(0.92 0.003 260);
+  --input: oklch(0.9 0.003 260);
+  --ring: oklch(0.55 0.01 260);
+  --chart-1: oklch(0.915 0.2 122);
+  --chart-2: oklch(0.17 0 0);
+  --chart-3: oklch(0.45 0 0);
+  --chart-4: oklch(0.7 0 0);
+  --chart-5: oklch(0.85 0 0);
+  --radius: 1rem;
   --note-yellow: oklch(0.95 0.05 95);
   --note-blue: oklch(0.95 0.05 250);
   --note-green: oklch(0.95 0.05 150);
   --note-pink: oklch(0.95 0.05 0);
   --note-purple: oklch(0.95 0.05 300);
   --sidebar: var(--panel);
-  --sidebar-foreground: oklch(0.25 0.004 85);
+  --sidebar-foreground: oklch(0.3 0 0);
   --sidebar-primary: oklch(0.17 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
   --sidebar-accent: oklch(1 0 0);
-  --sidebar-accent-foreground: oklch(0.18 0.004 85);
-  --sidebar-border: oklch(0.905 0.007 85);
-  --sidebar-ring: oklch(0.55 0.01 85);
+  --sidebar-accent-foreground: oklch(0.17 0 0);
+  --sidebar-border: oklch(0.92 0.003 260);
+  --sidebar-ring: oklch(0.55 0.01 260);
 }
 
 .dark {
@@ -128,17 +130,18 @@
   --success: oklch(0.72 0.14 150);
   --warning: oklch(0.78 0.13 75);
   --info: oklch(0.7 0.13 262);
-  --brand: oklch(0.72 0.14 45);
-  --brand-soft: oklch(0.3 0.045 45);
+  --brand: oklch(0.89 0.2 122);
+  --brand-foreground: oklch(0.17 0 0);
+  --brand-soft: oklch(0.3 0.07 122);
   --panel: oklch(0.13 0.004 85);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.6 0.01 85);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --chart-1: oklch(0.89 0.2 122);
+  --chart-2: oklch(0.96 0 0);
+  --chart-3: oklch(0.7 0 0);
+  --chart-4: oklch(0.45 0 0);
+  --chart-5: oklch(0.3 0 0);
   --note-yellow: oklch(0.3 0.05 95);
   --note-blue: oklch(0.3 0.05 250);
   --note-green: oklch(0.3 0.05 150);
@@ -172,4 +175,27 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted-foreground);
+}
+/* Two-tone page heading from designs/: a light gray line over a bold black one. */
+@utility title-split {
+  font-size: clamp(1.75rem, 2.4vw, 2.25rem);
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+/* Card heading with the lime square marker from designs/. */
+@utility section-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1rem 1.25rem 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  &::before {
+    content: '';
+    width: 0.875rem;
+    height: 0.875rem;
+    flex-shrink: 0;
+    border-radius: 0.25rem;
+    background: var(--brand);
+  }
 }

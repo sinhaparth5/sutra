@@ -45,9 +45,12 @@ export function TopBar() {
   const clock = `${part('weekday')}, ${part('month')} ${part('day')} · ${part('hour')}:${part('minute')} ${part('dayPeriod')}`
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-      <SidebarTrigger className="-ml-1" />
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-muted-foreground">
+    <header className="flex h-16 shrink-0 items-center gap-2 px-4 pt-2 lg:px-8">
+      <SidebarTrigger className="-ml-1 md:hidden" />
+      <nav
+        aria-label="Breadcrumb"
+        className="flex h-10 min-w-0 items-center gap-1.5 rounded-full border px-4 text-sm text-muted-foreground"
+      >
         {current && (
           <>
             <span>{current.group.label}</span>
@@ -78,16 +81,18 @@ export function TopBar() {
         <span
           role="status"
           title={conn.label}
-          className="hidden items-center gap-2 rounded-full border bg-muted px-2.5 py-1 font-mono text-[11px] uppercase tracking-wide sm:inline-flex"
+          className="hidden h-10 items-center gap-2.5 rounded-full border pr-4 pl-1 text-sm sm:inline-flex"
         >
-          <span className={cn('size-1.5 rounded-full', conn.dot)} />
+          <span className="relative grid size-8 place-items-center rounded-full bg-muted">
+            <Bell className="size-4" />
+            <span className={cn('absolute top-1.5 right-1.5 size-1.5 rounded-full', conn.dot)} />
+          </span>
           <span className="sr-only">{conn.label}</span>
-          {clock}
+          <span className="tabular-nums">{clock}</span>
         </span>
-        <Button variant="outline" size="icon" aria-label="Notifications">
-          <Bell />
-        </Button>
         <Button
+          size="lg"
+          className="pr-1.5"
           disabled={create.isPending}
           onClick={() =>
             create.mutate(
@@ -99,8 +104,10 @@ export function TopBar() {
             )
           }
         >
-          <Plus />
           New workflow
+          <span className="grid size-8 place-items-center rounded-full bg-background text-foreground">
+            <Plus />
+          </span>
         </Button>
       </div>
     </header>

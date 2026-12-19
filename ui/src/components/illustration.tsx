@@ -28,7 +28,7 @@ export function EmptyState(props: {
   return (
     <div
       className={cn(
-        'flex flex-col items-center gap-4 rounded-xl border border-dashed bg-card/60 px-6 py-12 text-center whitespace-normal',
+        'flex flex-col items-center gap-4 rounded-3xl border border-dashed bg-card/60 px-6 py-12 text-center whitespace-normal',
         props.className,
       )}
     >

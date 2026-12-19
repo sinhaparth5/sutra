@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { HeadContent, Outlet, createRootRouteWithContext, useRouterState } from '@tanstack/react-router'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useState, type CSSProperties } from 'react'
 
 import { AppSidebar } from '@/components/app-sidebar'
 import { CommandMenu } from '@/components/command-menu'
@@ -45,9 +45,13 @@ function RootLayout() {
   return (
     <TooltipProvider>
       <HeadContent />
-      <SidebarProvider>
+      {/* Icon rail by default, as in designs/; shadcn writes sidebar_state when toggled. */}
+      <SidebarProvider
+        defaultOpen={document.cookie.includes('sidebar_state=true')}
+        style={{ '--sidebar-width-icon': '3.5rem' } as CSSProperties}
+      >
         <AppSidebar onSearch={() => setSearchOpen(true)} />
-        <SidebarInset>
+        <SidebarInset className="md:peer-data-[variant=inset]:rounded-[1.75rem] md:peer-data-[variant=inset]:shadow-none">
           <TopBar />
           <Outlet />
         </SidebarInset>

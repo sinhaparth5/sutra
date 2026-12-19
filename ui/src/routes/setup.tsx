@@ -57,7 +57,7 @@ function SetupPage() {
     >
       <form onSubmit={submit} className="space-y-[18px]">
         <div className="space-y-2 pb-2">
-          <p className="text-[12.5px] font-medium tracking-wide text-brand">FIRST RUN</p>
+          <p className="text-[12.5px] font-medium tracking-wide text-muted-foreground">FIRST RUN</p>
           <h1 className="text-3xl font-semibold tracking-tight">Create your admin account</h1>
           <p className="text-[15px] text-muted-foreground">
             This is the first and only account on this sutra instance.

@@ -34,7 +34,7 @@ export function TemplateGallery({
                 key={t.slug}
                 type="button"
                 onClick={() => onPick(t)}
-                className="flex flex-col gap-2 rounded-xl border bg-card p-4 text-left transition-colors outline-none hover:border-primary/60 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="flex flex-col gap-2 rounded-3xl bg-card ring-1 ring-foreground/5 p-4 text-left transition-colors outline-none hover:border-primary/60 focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
                 <div className="flex items-center gap-1.5">
                   {kinds.map((k) => (

@@ -177,7 +177,7 @@ function SchedulesPage() {
       )}
       <div
         className={cn(
-          'overflow-hidden rounded-xl border bg-muted/40 [contain:inline-size]',
+          'overflow-hidden rounded-3xl border bg-card [contain:inline-size]',
           !all.length && 'hidden',
         )}
       >

@@ -81,7 +81,7 @@ function LoginPage() {
                   ? '/forgot'
                   : 'https://github.com/sinhaparth5/sutra/blob/master/docs/security.md#login'
               }
-              className="text-[13px] font-medium text-brand hover:underline"
+              className="text-[13px] font-medium text-foreground underline decoration-brand decoration-2 underline-offset-4 hover:decoration-foreground"
             >
               Forgot password?
             </a>

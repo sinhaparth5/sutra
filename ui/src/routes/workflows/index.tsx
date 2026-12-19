@@ -373,7 +373,7 @@ function LastRun({ w, now }: { w: WorkflowListItem; now: number }) {
 
 function WorkflowCard({ w, now, actions }: { w: WorkflowListItem; now: number; actions: Actions }) {
   return (
-    <div className="flex flex-col gap-4 rounded-xl border bg-card p-4">
+    <div className="flex flex-col gap-4 rounded-3xl bg-card ring-1 ring-foreground/5 p-4">
       <div className="flex items-start justify-between gap-2">
         <Link
           to="/workflows/$workflowId"
@@ -424,7 +424,7 @@ function WorkflowTable(props: {
     </TableHead>
   )
   return (
-    <section className="rounded-xl border bg-card">
+    <section className="rounded-3xl bg-card ring-1 ring-foreground/5">
       <Table>
         <TableHeader>
           <TableRow>

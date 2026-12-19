@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState } from 'react'
-import { Check, ChevronRight, CircleCheck, Play, Timer, Workflow, type LucideIcon } from 'lucide-react'
+import { ArrowUpRight, Check, CircleCheck, Play, Timer, Workflow, type LucideIcon } from 'lucide-react'
 
 import noData from '@/assets/illustrations/no-data.svg?raw'
 import scheduleArt from '@/assets/illustrations/schedule.svg?raw'
@@ -45,7 +45,7 @@ export const Route = createFileRoute('/')({
 })
 
 const tones = {
-  brand: 'bg-brand-soft text-brand',
+  brand: 'bg-brand text-brand-foreground',
   info: 'bg-info/12 text-info',
   success: 'bg-success/12 text-success',
   danger: 'bg-destructive/10 text-destructive',
@@ -61,38 +61,43 @@ function Kpi(props: {
   return (
     <Link
       to={props.to}
-      className="group flex flex-col gap-4 rounded-xl border bg-card p-4 shadow-xs transition-shadow hover:shadow-md"
+      className="group flex flex-col gap-6 rounded-3xl bg-card p-5 ring-1 ring-foreground/5 transition-colors hover:bg-muted"
     >
-      <div className="flex items-start justify-between">
-        <span className={cn('grid size-10 place-items-center rounded-xl', tones[props.tone])}>
-          <props.icon className="size-5" />
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2 text-sm font-medium">
+          <span className={cn('grid size-7 place-items-center rounded-lg', tones[props.tone])}>
+            <props.icon className="size-4" />
+          </span>
+          {props.caption}
         </span>
-        <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+        <span className="grid size-8 place-items-center rounded-full bg-background transition-transform group-hover:rotate-45">
+          <ArrowUpRight className="size-4" />
+        </span>
       </div>
-      <div>
-        <div className="text-3xl font-semibold tabular-nums tracking-tight">{props.value}</div>
-        <div className="text-sm text-muted-foreground">{props.caption}</div>
-      </div>
+      <div className="text-4xl font-medium tabular-nums tracking-tight">{props.value}</div>
     </Link>
   )
 }
 
 const bars = [
-  { key: 'succeeded', label: 'succeeded', className: 'bg-success' },
+  { key: 'succeeded', label: 'succeeded', className: 'bg-foreground' },
   { key: 'failed', label: 'failed', className: 'bg-destructive' },
   { key: 'canceled', label: 'canceled', className: 'bg-muted-foreground/40' },
 ] as const
 
 // Stacked runs per day. Plain divs, no chart library: bar heights are percentages of the
 // busiest day.
+const rangeItem =
+  'h-8 rounded-full! border bg-background px-3 text-xs data-[state=on]:border-brand data-[state=on]:bg-brand data-[state=on]:text-brand-foreground'
+
 function RunsChart(props: { days: Stats['days'] }) {
   const [range, setRange] = useState('7')
   const days = props.days.slice(-Number(range))
   const max = Math.max(1, ...days.map((d) => d.succeeded + d.failed + d.canceled))
   return (
-    <section className="rounded-xl border bg-card shadow-xs">
-      <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
-        <h2 className="text-sm font-medium">Runs per day</h2>
+    <section className="rounded-3xl bg-card ring-1 ring-foreground/5">
+      <div className="flex items-center justify-between gap-2 pr-4">
+        <h2 className="section-title">Runs per day</h2>
         <div className="flex items-center gap-4">
           <ul className="hidden gap-3 text-xs text-muted-foreground sm:flex">
             {bars.map((b) => (
@@ -105,34 +110,38 @@ function RunsChart(props: { days: Stats['days'] }) {
           <ToggleGroup
             type="single"
             size="sm"
-            variant="outline"
             aria-label="Chart range"
+            className="gap-1"
             value={range}
             onValueChange={(v) => v && setRange(v)}
           >
-            <ToggleGroupItem value="7" className="px-2 text-xs">
+            <ToggleGroupItem value="7" className={rangeItem}>
               7 days
             </ToggleGroupItem>
-            <ToggleGroupItem value="30" className="px-2 text-xs">
+            <ToggleGroupItem value="30" className={rangeItem}>
               30 days
             </ToggleGroupItem>
           </ToggleGroup>
         </div>
       </div>
-      <div className="flex h-44 items-end gap-1 px-4 pt-4">
-        {days.map((d) => {
+      <div className="flex h-48 items-end gap-1.5 px-5 pt-4">
+        {days.map((d, i) => {
           const total = d.succeeded + d.failed + d.canceled
           return (
             <div
               key={d.date}
               data-testid="day-bar"
               title={`${d.date}: ${total} runs, ${d.succeeded} succeeded, ${d.failed} failed, ${d.canceled} canceled`}
-              className="flex h-full min-w-0 flex-1 flex-col-reverse rounded-sm hover:bg-muted"
+              className="flex h-full min-w-0 flex-1 flex-col-reverse overflow-hidden rounded-full hover:bg-muted"
             >
               {bars.map((b) => (
                 <div
                   key={b.key}
-                  className={cn('w-full first:rounded-b-sm last:rounded-t-sm', b.className)}
+                  // Today's bar is the lime one, like the highlighted bar in designs/.
+                  className={cn(
+                    'w-full',
+                    b.key === 'succeeded' && i === days.length - 1 ? 'bg-brand' : b.className,
+                  )}
                   style={{ height: `${(100 * d[b.key]) / max}%` }}
                 />
               ))}
@@ -140,7 +149,7 @@ function RunsChart(props: { days: Stats['days'] }) {
           )
         })}
       </div>
-      <div className="flex justify-between px-4 pt-1 pb-3 font-mono text-[11px] text-muted-foreground">
+      <div className="flex justify-between px-5 pt-2 pb-4 font-mono text-[11px] text-muted-foreground">
         <span>{days[0]?.date.slice(5)}</span>
         <span>today</span>
       </div>
@@ -155,7 +164,7 @@ function GetStarted(props: { steps: { label: string; done: boolean; to: string }
   const left = props.steps.filter((s) => !s.done).length
   if (!left) return null
   return (
-    <section className="flex flex-col gap-6 overflow-hidden rounded-xl border bg-panel p-6 sm:flex-row sm:items-center">
+    <section className="flex flex-col gap-6 overflow-hidden rounded-3xl bg-brand-soft p-6 sm:flex-row sm:items-center">
       <div className="flex-1 space-y-4">
         <div>
           <h2 className="text-lg font-semibold">Get started with sutra</h2>
@@ -168,7 +177,7 @@ function GetStarted(props: { steps: { label: string; done: boolean; to: string }
             <li key={s.label}>
               <Link
                 to={s.to}
-                className="flex items-center gap-3 rounded-lg border bg-background px-3 py-2.5 text-sm hover:border-brand"
+                className="flex items-center gap-3 rounded-full bg-background px-3 py-2.5 text-sm ring-1 ring-foreground/5 hover:ring-foreground/20"
               >
                 <span
                   className={cn(
@@ -259,8 +268,8 @@ function Overview() {
         <div className="xl:col-span-2">
           <RunsChart days={stats?.days ?? []} />
         </div>
-        <section className="rounded-xl border bg-card shadow-xs">
-          <h2 className="border-b px-4 py-3 text-sm font-medium">Failing (7 days)</h2>
+        <section className="rounded-3xl bg-card ring-1 ring-foreground/5">
+          <h2 className="section-title">Failing (7 days)</h2>
           <ul className="divide-y">
             {(stats?.failing ?? []).map((f) => (
               <li key={f.workflowId}>
@@ -287,8 +296,8 @@ function Overview() {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-3">
-        <section className="rounded-xl border bg-card shadow-xs xl:col-span-2">
-          <h2 className="border-b px-4 py-3 text-sm font-medium">Recent executions</h2>
+        <section className="rounded-3xl bg-card ring-1 ring-foreground/5 xl:col-span-2">
+          <h2 className="section-title">Recent executions</h2>
           <Table>
             <TableHeader>
               <TableRow>
@@ -338,8 +347,8 @@ function Overview() {
           </Table>
         </section>
 
-        <section className="rounded-xl border bg-card shadow-xs">
-          <h2 className="border-b px-4 py-3 text-sm font-medium">Upcoming cron runs</h2>
+        <section className="rounded-3xl bg-card ring-1 ring-foreground/5">
+          <h2 className="section-title">Upcoming cron runs</h2>
           <ul className="divide-y">
             {upcoming.map((u) => (
               <li

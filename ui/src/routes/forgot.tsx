@@ -59,7 +59,7 @@ function ForgotPage() {
           </p>
           <a
             href="/login"
-            className="inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline"
+            className="inline-flex items-center gap-1 text-sm font-medium text-foreground underline decoration-brand decoration-2 underline-offset-4 hover:decoration-foreground"
           >
             <ArrowLeft className="size-4" /> Back to log in
           </a>
@@ -94,7 +94,7 @@ function ForgotPage() {
           <p className="text-center">
             <a
               href="/login"
-              className="inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline"
+              className="inline-flex items-center gap-1 text-sm font-medium text-foreground underline decoration-brand decoration-2 underline-offset-4 hover:decoration-foreground"
             >
               <ArrowLeft className="size-4" /> Back to log in
             </a>

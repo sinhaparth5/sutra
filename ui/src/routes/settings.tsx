@@ -36,7 +36,7 @@ const mcpQuery = { queryKey: ['settings', 'mcp'], queryFn: api.mcpSettings }
 
 function Section(props: { title: string; description: string; children: ReactNode }) {
   return (
-    <section className="grid gap-6 rounded-xl border bg-card p-6 shadow-xs lg:grid-cols-[260px_1fr]">
+    <section className="grid gap-6 rounded-3xl bg-card ring-1 ring-foreground/5 p-6 shadow-xs lg:grid-cols-[260px_1fr]">
       <div>
         <h2 className="font-semibold">{props.title}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{props.description}</p>
@@ -50,7 +50,7 @@ function SettingsPage() {
   const { theme, setTheme } = useTheme()
   return (
     <Page title="Settings" description="Your account and this instance's preferences.">
-      <div className="flex items-center gap-6 rounded-xl border bg-panel px-6 py-4">
+      <div className="flex items-center gap-6 rounded-3xl bg-brand-soft px-6 py-4">
         <Illustration svg={adjust} className="hidden w-32 shrink-0 sm:block" />
         <p className="text-sm text-muted-foreground">
           sutra has one account: the administrator. Changing the password logs out every other browser.
@@ -246,7 +246,7 @@ function GoogleForm() {
         {STEPS.map(([label, href]) => (
           <li key={href}>
             <a
-              className="inline-flex items-center gap-1 text-brand underline"
+              className="inline-flex items-center gap-1 underline decoration-brand decoration-2 underline-offset-4"
               href={href}
               target="_blank"
               rel="noreferrer"
@@ -384,7 +384,10 @@ function EmailForm() {
         <>
           <p className="text-xs text-muted-foreground">
             Gmail: host <code>smtp.gmail.com</code>, port 587, STARTTLS, your address as username and an{' '}
-            <a className="text-brand underline" href="https://myaccount.google.com/apppasswords">
+            <a
+              className="underline decoration-brand decoration-2 underline-offset-4"
+              href="https://myaccount.google.com/apppasswords"
+            >
               app password
             </a>{' '}
             (needs 2-Step Verification).
