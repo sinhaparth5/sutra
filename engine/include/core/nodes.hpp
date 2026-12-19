@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -161,6 +162,18 @@ Outputs data_table_node(NodeContext& ctx, std::stop_token stop);
 // last time, and the new cursor. An empty cursor yields none.
 std::pair<Items, std::string> rss_poll(const nlohmann::json& params, const std::string& cursor,
                                        std::stop_token stop);
+// core/files.cpp. Every path is relative to SUTRA_FILES_ROOT (or absolute inside it); unset, the
+// file nodes throw. files_path: `path` resolved (symlinks too), throwing when it leaves the root.
+std::filesystem::path files_path(const std::string& path);
+// fileTrigger poll: the files in params.path (recursive; glob on the file name) created,
+// modified or deleted (params.events, default all) since `cursor`, a JSON map of file ->
+// [mtime, size], as {event, path, name, size?, modifiedAt?}. A file changed within stableMs
+// (default 1000) waits for a later poll. An empty cursor yields none.
+std::pair<Items, std::string> file_poll(const nlohmann::json& params, const std::string& cursor);
+// readWriteFile, per item: operation read (encoding text | base64 into `data`) | write | append
+// (`data`, decoded from base64 with encoding base64; creates parent folders) | list (one item per
+// entry {path, name, type, size?, modifiedAt}). read/write/append output the file's entry.
+Outputs read_write_file(NodeContext& ctx);
 // Registers (on) or removes the service's webhook that posts to `url`, signed or tagged with
 // `secret`. github: a repo hook for params.events (default push) on owner/repo, found again by
 // its url, so registering twice updates it. telegram: setWebhook / deleteWebhook of the bot, with

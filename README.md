@@ -86,6 +86,13 @@ docker run -p 8080:8080 -v sutra:/data \
 
 `SUTRA_ADMIN_PASSWORD` creates an account named `admin` and skips the setup page. Leave it out to use `/setup` with the code printed by `docker logs`. The `executeCommand` node is disabled in the image; see the [security model](docs/security.md).
 
+To let workflows watch and write files, mount a folder and point `SUTRA_FILES_ROOT` at it; workflows see it at that path inside the container:
+
+```sh
+docker run -p 8080:8080 -v sutra:/data -v ~/inbox:/files -e SUTRA_FILES_ROOT=/files \
+  ghcr.io/sinhaparth5/sutra
+```
+
 ### Kubernetes
 
 ```sh
@@ -106,6 +113,7 @@ This creates a StatefulSet, a 1 GiB PersistentVolumeClaim mounted at `/data`, a 
 | `SUTRA_ADMIN_PASSWORD` | unset | Creates the `admin` account, or resets its password. Without it, the first start logs a setup code for `/setup`. |
 | `SUTRA_ENCRYPTION_KEY` | `<data>/encryption.key` | Master key for the credential vault. Back it up: without it, stored credentials cannot be decrypted. |
 | `SUTRA_DISABLE_EXECUTE_COMMAND` | unset (`1` in Docker) | Disables the `executeCommand` node. |
+| `SUTRA_FILES_ROOT` | unset | The only folder `fileTrigger` and `readWriteFile` may use; unset, both are off. |
 | `SUTRA_EXPR_ENV_ALLOWLIST` | empty | Environment variables that expressions may read through `$env`. |
 | `SUTRA_EXECUTIONS_MAX_AGE_DAYS` | `14` | Finished executions older than this are deleted hourly. |
 | `SUTRA_WORKFLOW_VERSIONS` | `50` | Saved versions kept per workflow for History; versions an execution ran are kept too. |

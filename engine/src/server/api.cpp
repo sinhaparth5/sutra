@@ -44,7 +44,9 @@ const Node* find_node(const Workflow& wf, const std::string& id) {
   return it == wf.nodes.end() ? nullptr : &*it;
 }
 
-bool is_polled(std::string_view type) { return type == "gmailTrigger" || type == "rssTrigger"; }
+bool is_polled(std::string_view type) {
+  return type == "gmailTrigger" || type == "rssTrigger" || type == "fileTrigger";
+}
 bool is_remote(std::string_view type) {
   return type == "githubTrigger" || type == "telegramTrigger";
 }
@@ -56,9 +58,12 @@ std::vector<std::pair<std::string, Schedule>> schedules_of(const Workflow& wf) {
     if ((n.type != "scheduleTrigger" && !is_polled(n.type)) || n.disabled) continue;
     try {
       out.emplace_back(
-          n.id, is_polled(n.type)
-                    ? parse_schedule({{"interval", 60 * n.parameters.value("pollMinutes", 1)}})
-                    : parse_schedule(n.parameters));
+          n.id,
+          is_polled(n.type)
+              ? parse_schedule({{"interval", n.type == "fileTrigger"
+                                                 ? n.parameters.value("pollSeconds", 5)
+                                                 : 60 * n.parameters.value("pollMinutes", 1)}})
+              : parse_schedule(n.parameters));
     } catch (const std::invalid_argument& e) {
       throw HttpError{400,
                       "invalid_workflow",
@@ -326,7 +331,8 @@ void Api::poll(const std::string& workflow_id, const std::string& trigger_id) {
     const auto* n = find_node(wf, trigger_id);
     if (!n) return;
     auto ctx = service_ctx(*n);
-    auto [items, next] = n->type == "rssTrigger"
+    auto [items, next] = n->type == "fileTrigger" ? file_poll(n->parameters, cursor)
+                         : n->type == "rssTrigger"
                              ? rss_poll(n->parameters, cursor, poller_.get_stop_token())
                              : gmail_poll(n->parameters, cursor, ctx, poller_.get_stop_token());
     if (!items.empty()) {

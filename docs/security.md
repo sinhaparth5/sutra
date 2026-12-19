@@ -42,6 +42,7 @@ Without the key, credentials cannot be recovered. Keep a copy of `SUTRA_ENCRYPTI
 - **Expressions and the `code` node** run in a QuickJS sandbox with no filesystem, network or process access. Each run gets 32 MiB of memory and a wall-clock limit (5 s for an expression, up to 60 s for `code`). Bindings are read-only.
 - `$env` exposes only the variables listed in `SUTRA_EXPR_ENV_ALLOWLIST`, which is empty by default.
 - **`executeCommand` runs any program as the sutra user.** Whoever can edit a workflow can run code on the host. Set `SUTRA_DISABLE_EXECUTE_COMMAND=1` to turn the node off. The Docker image sets it already; unset it there only if you need the node.
+- **`fileTrigger` and `readWriteFile`** are off unless `SUTRA_FILES_ROOT` names a folder, and then reach only inside it: a path is resolved, symlinks included, and refused if it leaves the root. Anything in that folder can be read, overwritten or watched by whoever edits workflows, so don't point it at the data directory or a folder holding secrets. The check happens before the file is opened, so someone who can create symlinks inside the root at the same moment could race it.
 - **`httpRequest`** allows `http` and `https` only, redirects included. It does not block private addresses, so a workflow editor can reach anything the server can (SSRF). Restrict egress at the network level if that matters.
 
 ## Stored data

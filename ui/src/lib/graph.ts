@@ -62,6 +62,11 @@ const meta: Record<string, { label: string; group: Group; params?: Record<string
     params: { credential: '', query: 'in:inbox', pollMinutes: 1 },
   },
   rssTrigger: { label: 'RSS: new entry', group: 'Triggers', params: { url: '', pollMinutes: 5 } },
+  fileTrigger: {
+    label: 'Files: changed in a folder',
+    group: 'Triggers',
+    params: { path: 'inbox', events: ['created'], glob: '*', stableMs: 1000, pollSeconds: 5 },
+  },
   githubTrigger: {
     label: 'GitHub: repository event',
     group: 'Triggers',
@@ -128,6 +133,7 @@ const meta: Record<string, { label: string; group: Group; params?: Record<string
       tools: [],
     },
   },
+  readWriteFile: { label: 'Read / write file', group: 'Actions', params: { operation: 'read', path: '' } },
   executeCommand: { label: 'Execute command', group: 'Actions', params: { command: '' } },
   respondToWebhook: { label: 'Respond to webhook', group: 'Actions' },
 }

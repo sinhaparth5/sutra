@@ -14,6 +14,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | [`executeCommand`](#executecommand) |  | 1 | `main` |
 | [`executeWorkflow`](#executeworkflow) |  | 1 | `main` |
 | [`executeWorkflowTrigger`](#executeworkflowtrigger) | yes | 0 | `main` |
+| [`fileTrigger`](#filetrigger) | yes | 0 | `main` |
 | [`filter`](#filter) |  | 1 | `main`, `discarded` |
 | [`formTrigger`](#formtrigger) | yes | 0 | `main` |
 | [`githubTrigger`](#githubtrigger) | yes | 0 | `main` |
@@ -31,6 +32,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | [`mysql`](#mysql) |  | 1 | `main` |
 | [`noOp`](#noop) |  | 1 | `main` |
 | [`postgres`](#postgres) |  | 1 | `main` |
+| [`readWriteFile`](#readwritefile) |  | 1 | `main` |
 | [`removeDuplicates`](#removeduplicates) |  | 1 | `main` |
 | [`respondToWebhook`](#respondtowebhook) |  | 1 | `main` |
 | [`rssTrigger`](#rsstrigger) | yes | 0 | `main` |
@@ -150,6 +152,17 @@ Behaviour: [workflow-format.md](workflow-format.md#executecommand-parameters).
 | Parameter | Type | Required |
 |---|---|---|
 | `inputSchema` | any |  |
+
+## fileTrigger
+
+| Parameter | Type | Required |
+|---|---|---|
+| `events` | array of `"created"` \| `"modified"` \| `"deleted"` |  |
+| `glob` | string |  |
+| `path` | string | yes |
+| `pollSeconds` | integer |  |
+| `recursive` | boolean |  |
+| `stableMs` | integer |  |
 
 ## filter
 
@@ -324,6 +337,15 @@ No parameters.
 | `schema` | string |  |
 | `table` | string |  |
 | `values` | object |  |
+
+## readWriteFile
+
+| Parameter | Type | Required |
+|---|---|---|
+| `data` | any |  |
+| `encoding` | `"text"` \| `"base64"` |  |
+| `operation` | `"read"` \| `"write"` \| `"append"` \| `"list"` |  |
+| `path` | string | yes |
 
 ## removeDuplicates
 

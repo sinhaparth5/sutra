@@ -242,6 +242,7 @@ Field names are dot paths (`a.b.0`). Unless noted, parameters are resolved on th
 | `sendEmail` | `credential` (`smtp`, `google` or Gmail `oauth2`), `from`, `to`, `cc`, `bcc` (comma-separated), `replyTo`, `subject`, `text`, `html`, `attachments`: list of `{fileName, mimeType, content}` with base64 `content` | One email per item; outputs `{messageId, accepted}`. Text and html together send multipart/alternative. A rejected recipient, failed login or message over 25 MB fails the item. |
 | `gmailTrigger` | `credential` (`google`), `query` (Gmail search, e.g. `in:inbox from:alice`), `pollMinutes` (default 1) | Trigger. While the workflow is active the server polls when it is activated, edited or the server starts, then every `pollMinutes`, and starts a run with one item per new matching message (Gmail `format=full`). Its cursor (the last Gmail history id) is kept in the `settings` table, so a restart neither replays nor skips mail; the first poll only sets it (at activation, so mail from then on counts). Run by hand it acts as a manual trigger. |
 | `rssTrigger` | `url` (RSS 2.0 or Atom feed), `pollMinutes` (default 1) | Trigger. Polled like `gmailTrigger`; one item `{id, title, link, published, summary}` per entry not seen last time, oldest first. Its cursor (the entry ids in the feed) is kept in `settings`; the first poll only sets it. |
+| `fileTrigger` | `path` (folder, relative to `SUTRA_FILES_ROOT`), `recursive` (default false), `events` (`created`, `modified`, `deleted`; default all), `glob` (on the file name, e.g. `*.pdf`), `stableMs` (default 1000), `pollSeconds` (default 5) | Trigger. Needs `SUTRA_FILES_ROOT`. Polled like `gmailTrigger` but every `pollSeconds`; one item `{event, path, name, size, modifiedAt}` per file that changed since the last poll (`deleted` has only `event`, `path`, `name`). A file modified within the last `stableMs` waits for a later poll, so a half-written upload or scan fires once, when it is done. Its cursor (each file's mtime and size) is kept in `settings`; the first poll only sets it. |
 | `githubTrigger` | `credential` (`githubToken`, needs `admin:repo_hook`), `owner`, `repo`, `events` (default `["push"]`), `baseUrl` (GitHub Enterprise) | Trigger. Activating the workflow creates (or updates) a repo webhook posting to `$SUTRA_PUBLIC_URL/webhook/<workflow id>/github/<node id>` with a secret derived from the encryption key; deactivating, deleting or removing the node deletes it. Requests without a valid `X-Hub-Signature-256` get 401; GitHub's `ping` is answered without a run. The item is `{headers, params, query, body}` like `webhookTrigger`'s; the event name is in `headers.x-github-event`. |
 | `telegramTrigger` | `credential` (`telegramBotToken`), `updates` (`allowed_updates`, default all but member and reaction updates), `baseUrl` | Trigger. Activation calls `setWebhook` with `$SUTRA_PUBLIC_URL/webhook/<workflow id>/telegram/<node id>` and a secret token, deactivation `deleteWebhook`. A bot has one webhook, so one active `telegramTrigger` per bot. Requests without the right `X-Telegram-Bot-Api-Secret-Token` get 401. The update is in `body`. |
 | `googleSheets.readRows` | `credential` (`google`), `spreadsheetId`, `range` (default `Sheet1`), `headerRow` (default true) | One item per row, keyed by the header row (or `"0"`, `"1"`, ... without one), plus `row_number`. |
@@ -270,6 +271,19 @@ Field names are dot paths (`a.b.0`). Unless noted, parameters are resolved on th
 | `retryNonIdempotent` | `false` | Allow retrying `POST` and `PATCH`. |
 
 A status of 400 or above fails the node, after retries.
+
+### `readWriteFile` parameters
+
+Needs `SUTRA_FILES_ROOT`: every `path` is relative to it (or absolute inside it), and a path that leaves it, through `..` or a symlink, fails the node. One operation per input item.
+
+| Parameter | Default | Notes |
+|---|---|---|
+| `operation` | `read` | `read`, `write`, `append` or `list`. |
+| `path` | required | The file, or the folder for `list`. |
+| `encoding` | `text` | `read`: `text` (fails on a file that is not UTF-8) or `base64`. `write` / `append`: whether `data` is text or base64. |
+| `data` | `""` | What `write` and `append` write; a non-string value is written as JSON. Missing folders are created. |
+
+`read` outputs `{path, name, type, size, modifiedAt, data}`; `write` and `append` the same without `data`; `list` one such item per entry of the folder, without `data`.
 
 ### `executeCommand` parameters
 

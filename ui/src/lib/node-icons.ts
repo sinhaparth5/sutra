@@ -4,6 +4,8 @@ import {
   CodeXml,
   FileCode,
   FileInput,
+  FolderOpen,
+  FolderSync,
   Mail,
   CalendarClock,
   CopyMinus,
@@ -41,6 +43,7 @@ const icons: Record<string, LucideIcon> = {
   formTrigger: FileInput,
   executeWorkflowTrigger: PhoneIncoming,
   errorTrigger: CircleAlert,
+  fileTrigger: FolderSync,
   if: Split,
   dataTable: Database,
   filter: Filter,
@@ -65,6 +68,7 @@ const icons: Record<string, LucideIcon> = {
   code: Code,
   httpRequest: Globe,
   executeCommand: Terminal,
+  readWriteFile: FolderOpen,
   respondToWebhook: Reply,
 }
 export const nodeIcon = (type: string) => icons[type] ?? Box
