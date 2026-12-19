@@ -12,8 +12,11 @@ export function relative(iso: string, now: number) {
 
 export function duration(e: Pick<Execution, 'startedAt' | 'finishedAt'>) {
   if (!e.finishedAt) return '—'
-  const ms = Date.parse(e.finishedAt) - Date.parse(e.startedAt)
-  if (ms < 1000) return `${ms} ms`
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`
-  return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`
+  return ms(Date.parse(e.finishedAt) - Date.parse(e.startedAt))
+}
+
+export function ms(n: number) {
+  if (n < 1000) return `${n} ms`
+  if (n < 60_000) return `${(n / 1000).toFixed(1)} s`
+  return `${Math.floor(n / 60_000)}m ${Math.round((n % 60_000) / 1000)}s`
 }

@@ -41,6 +41,7 @@ import {
   Trash2,
   X,
   LayoutTemplate,
+  ChartGantt,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
@@ -53,6 +54,7 @@ import { History } from '@/components/editor/history'
 import { NodePalette } from '@/components/editor/node-palette'
 import { Shortcuts } from '@/components/editor/shortcuts'
 import { TemplateGallery } from '@/components/template-gallery'
+import { Timeline } from '@/components/editor/timeline'
 import { NoteNode } from '@/components/editor/note-node'
 import { WorkflowEdge, WorkflowNode } from '@/components/editor/workflow-node'
 import { Badge } from '@/components/ui/badge'
@@ -168,6 +170,7 @@ function Canvas({ workflow, types, replay }: Props) {
   const [assistantOpen, setAssistantOpen] = useState(false)
   const [gallery, setGallery] = useState(false)
   const [inspecting, setInspecting] = useState<string>()
+  const [timelineOpen, setTimelineOpen] = useState(false)
   const [tip, setTip] = useState<{ x: number; y: number; text: string }>()
   const wrapper = useRef<HTMLDivElement>(null)
   const { screenToFlowPosition, fitView, deleteElements, setCenter } = useReactFlow()
@@ -567,6 +570,10 @@ function Canvas({ workflow, types, replay }: Props) {
                           v{replay.workflowVersion}
                         </Badge>
                       )}
+                      <Button variant="outline" onClick={() => setTimelineOpen(true)}>
+                        <ChartGantt />
+                        Timeline
+                      </Button>
                       <Button variant="outline" asChild>
                         <Link to="/workflows/$workflowId" params={{ workflowId: workflow.id }}>
                           Open in editor
@@ -859,6 +866,17 @@ function Canvas({ workflow, types, replay }: Props) {
                 </DialogFooter>
               </DialogContent>
             </Dialog>
+            {timelineOpen && replay && (
+              <Timeline
+                execution={replay}
+                nameOf={(id) => flow.find((n) => n.id === id)?.data.def.name ?? id}
+                onOpenChange={setTimelineOpen}
+                onPick={(id) => {
+                  setTimelineOpen(false)
+                  setInspecting(id)
+                }}
+              />
+            )}
             {inspected && replay && (
               <RunPanel
                 workflowId={workflow.id}

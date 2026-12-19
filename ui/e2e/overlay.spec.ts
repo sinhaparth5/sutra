@@ -193,3 +193,20 @@ test('a past execution replays read-only', async ({ page }) => {
   await page.getByRole('button', { name: 'Cancel' }).click()
   expect(calls).toEqual(['/executions/e9/retry', '/executions/e10/cancel'])
 })
+
+test('the timeline shows a bar per node run, the slowest first, and opens a node on click', async ({
+  page,
+}) => {
+  await open(page, '/executions/e9')
+  await page.getByRole('button', { name: 'Timeline' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Timeline' })
+  await expect(dialog.getByTestId('timeline-bar')).toHaveCount(3)
+  await expect(dialog).toContainText('up to 3 at once') // all three start together in the mock
+  await expect(dialog.getByLabel('Slowest nodes').getByRole('button').first()).toContainText('Code')
+  await expect(dialog.getByTestId('timeline-bar').filter({ hasText: 'Fetch' })).toHaveAttribute(
+    'title',
+    /failed · 3 ms[\s\S]*boom/,
+  )
+  await dialog.getByTestId('timeline-bar').filter({ hasText: 'Code' }).click()
+  await expect(page.getByRole('dialog', { name: 'Code' })).toContainText('doubled')
+})
