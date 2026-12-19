@@ -26,8 +26,15 @@ RUN git clone https://github.com/microsoft/vcpkg.git /vcpkg \
 COPY . .
 COPY --from=ui /ui/dist ui/dist
 ARG SUTRA_GIT_SHA=unknown
+# Configure runs vcpkg, which downloads every dependency's source; one DNS blip on a CI runner
+# fails the whole (45 min under QEMU) build. Retry it: ports already built come back from the
+# binary cache in seconds. A fresh build dir drops the half-configured CMake cache.
 RUN --mount=type=cache,target=/root/.cache/vcpkg \
-    cmake --preset release -DSUTRA_SKIP_UI=ON -DSUTRA_GIT_SHA=$SUTRA_GIT_SHA \
+    for i in 1 2 3; do \
+      cmake --preset release -DSUTRA_SKIP_UI=ON -DSUTRA_GIT_SHA=$SUTRA_GIT_SHA && break; \
+      [ "$i" = 3 ] && exit 1; \
+      echo "configure failed (attempt $i), retrying in 30s"; rm -rf build/release; sleep 30; \
+    done \
  && cmake --build --preset release --target sutra \
  && sh scripts/check-release.sh build/release/sutra \
  && mkdir /data
