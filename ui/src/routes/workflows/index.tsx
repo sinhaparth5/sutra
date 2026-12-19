@@ -55,8 +55,8 @@ import {
 import { useNow } from '@/lib/use-now'
 import { applyView, parseImport, triggerLabel, type Filters, type Sort, type SortKey } from '@/lib/workflows'
 
-import blocks from '@/assets/illustrations/building-blocks.svg?raw'
-import voidArt from '@/assets/illustrations/void.svg?raw'
+import blocks from '@/assets/illustrations/iso-workflow.svg?raw'
+import voidArt from '@/assets/illustrations/iso-empty.svg?raw'
 import { EmptyState } from '@/components/illustration'
 
 type View = 'cards' | 'table'

@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
 import { useState } from 'react'
 
-import art from '@/assets/illustrations/enter-password.svg?raw'
+import art from '@/assets/illustrations/iso-vault.svg?raw'
 import { AuthLayout, Field, PasswordInput } from '@/components/auth-layout'
 import { Button } from '@/components/ui/button'
 import { ApiError, api } from '@/lib/api'

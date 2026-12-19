@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { labelOf } from '@/lib/graph'
 import { nodeTypesQuery, useNodeTypes } from '@/lib/queries'
 
-import connected from '@/assets/illustrations/connected.svg?raw'
+import connected from '@/assets/illustrations/iso-connected.svg?raw'
 import { EmptyState } from '@/components/illustration'
 
 export const Route = createFileRoute('/integrations')({

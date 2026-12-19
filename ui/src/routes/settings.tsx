@@ -5,7 +5,7 @@ import { useTheme } from 'next-themes'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
-import adjust from '@/assets/illustrations/adjust-settings.svg?raw'
+import adjust from '@/assets/illustrations/iso-sliders.svg?raw'
 import { Field, PasswordInput } from '@/components/auth-layout'
 import { useConnect } from '@/components/credential-dialog'
 import { Illustration } from '@/components/illustration'

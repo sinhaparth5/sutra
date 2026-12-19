@@ -22,7 +22,7 @@ import { relative } from '@/lib/format'
 import { credentialsQuery, useCredentials, useDeleteCredential } from '@/lib/queries'
 import { useNow } from '@/lib/use-now'
 
-import secure from '@/assets/illustrations/secure-server.svg?raw'
+import secure from '@/assets/illustrations/iso-vault.svg?raw'
 import { EmptyState } from '@/components/illustration'
 
 export const Route = createFileRoute('/credentials')({

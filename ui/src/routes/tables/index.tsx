@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 
-import dataSvg from '@/assets/illustrations/data-processing.svg?raw'
+import dataSvg from '@/assets/illustrations/iso-table.svg?raw'
 import { EmptyState } from '@/components/illustration'
 import { Page } from '@/components/page'
 import { TableDialog } from '@/components/table-dialog'

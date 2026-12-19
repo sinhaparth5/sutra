@@ -3,9 +3,9 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { ArrowUpRight, Check, CircleCheck, Play, Timer, Workflow, type LucideIcon } from 'lucide-react'
 
-import noData from '@/assets/illustrations/no-data.svg?raw'
-import scheduleArt from '@/assets/illustrations/schedule.svg?raw'
-import welcome from '@/assets/illustrations/welcome-aboard.svg?raw'
+import noData from '@/assets/illustrations/iso-empty.svg?raw'
+import scheduleArt from '@/assets/illustrations/iso-calendar.svg?raw'
+import welcome from '@/assets/illustrations/iso-workflow.svg?raw'
 import { EmptyState, Illustration } from '@/components/illustration'
 
 import { Page } from '@/components/page'

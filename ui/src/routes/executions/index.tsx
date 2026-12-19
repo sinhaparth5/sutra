@@ -19,8 +19,8 @@ import {
 } from '@/lib/queries'
 import { useNow } from '@/lib/use-now'
 
-import progress from '@/assets/illustrations/in-progress.svg?raw'
-import voidArt from '@/assets/illustrations/void.svg?raw'
+import progress from '@/assets/illustrations/iso-runs.svg?raw'
+import voidArt from '@/assets/illustrations/iso-empty.svg?raw'
 import { EmptyState } from '@/components/illustration'
 
 const STATUSES = ['QUEUED', 'RUNNING', 'SUCCESS', 'FAILED', 'CANCELED', 'INTERRUPTED'] as const

@@ -23,7 +23,7 @@ import {
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 
-import scheduleArt from '@/assets/illustrations/schedule.svg?raw'
+import scheduleArt from '@/assets/illustrations/iso-calendar.svg?raw'
 import { EmptyState } from '@/components/illustration'
 
 type Search = { day?: string; view?: View; workflowId?: string }
