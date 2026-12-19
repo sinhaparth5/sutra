@@ -21,7 +21,7 @@ export function Page({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex items-start gap-4">
           <h1 className="title-split">
-            {group && <span className="block font-light text-muted-foreground/70">{group}</span>}
+            {group && <span className="block font-light text-muted-foreground/70">{group} </span>}
             <span className="block font-semibold">{title}</span>
           </h1>
           <span

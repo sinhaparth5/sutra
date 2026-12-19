@@ -128,7 +128,9 @@ export function CommandMenu({
                       <History />
                       <span className="font-mono text-xs">…{x.id.slice(-6)}</span>
                       <span className="truncate">{wf}</span>
-                      <span className="ml-auto text-xs text-muted-foreground">{x.status.toLowerCase()}</span>
+                      <span className="ml-auto rounded-full bg-background/70 px-2 py-0.5 font-mono text-[10px] text-foreground uppercase">
+                        {x.status.toLowerCase()}
+                      </span>
                     </CommandItem>
                   )
                 })}
@@ -171,8 +173,29 @@ export function CommandMenu({
               </CommandItem>
             </CommandGroup>
           </CommandList>
+          <div className="flex items-center gap-4 border-t px-5 py-2.5 text-xs text-muted-foreground">
+            <Hint keys={['↑', '↓']}>to move</Hint>
+            <Hint keys={['↵']}>to open</Hint>
+            <Hint keys={['esc']}>to close</Hint>
+          </div>
         </Command>
       </CommandDialog>
     </>
+  )
+}
+
+function Hint(props: { keys: string[]; children: string }) {
+  return (
+    <span className="flex items-center gap-1.5">
+      {props.keys.map((k) => (
+        <kbd
+          key={k}
+          className="grid h-5 min-w-5 place-items-center rounded-md border bg-muted px-1 font-mono text-[10px]"
+        >
+          {k}
+        </kbd>
+      ))}
+      {props.children}
+    </span>
   )
 }
