@@ -411,7 +411,7 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    /** Dashboard counters over executions started in the last 24 hours */
+    /** Dashboard counters, per-day runs, durations and failing workflows */
     get: operations['getStats']
     put?: never
     post?: never
@@ -1964,6 +1964,26 @@ export interface operations {
             executions: number
             succeeded: number
             failed: number
+            /** @description The last 30 UTC days, oldest first, today last */
+            days: {
+              /** Format: date */
+              date: string
+              succeeded: number
+              failed: number
+              canceled: number
+            }[]
+            /** @description median duration of runs finished in 24 h */
+            p50Ms: number | null
+            p95Ms: number | null
+            /** @description Up to 5 workflows with the most failed runs in 7 days */
+            failing: {
+              workflowId: string
+              name: string
+              failed: number
+              lastExecutionId: string
+              /** Format: date-time */
+              lastFailedAt: string
+            }[]
           }
         }
       }

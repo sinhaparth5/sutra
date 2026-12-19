@@ -480,7 +480,7 @@ paths:
 
   /stats:
     get:
-      summary: Dashboard counters over executions started in the last 24 hours
+      summary: Dashboard counters, per-day runs, durations and failing workflows
       operationId: getStats
       responses:
         "200":
@@ -489,13 +489,38 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [since, activeWorkflows, executions, succeeded, failed]
+                required: [since, activeWorkflows, executions, succeeded, failed, days, p50Ms, p95Ms, failing]
                 properties:
                   since: { type: string, format: date-time, description: now - 24h }
                   activeWorkflows: { type: integer }
                   executions: { type: integer, description: started since `since`, any status }
                   succeeded: { type: integer }
                   failed: { type: integer }
+                  days:
+                    description: The last 30 UTC days, oldest first, today last
+                    type: array
+                    items:
+                      type: object
+                      required: [date, succeeded, failed, canceled]
+                      properties:
+                        date: { type: string, format: date }
+                        succeeded: { type: integer }
+                        failed: { type: integer }
+                        canceled: { type: integer }
+                  p50Ms: { type: [integer, "null"], description: median duration of runs finished in 24 h }
+                  p95Ms: { type: [integer, "null"] }
+                  failing:
+                    description: Up to 5 workflows with the most failed runs in 7 days
+                    type: array
+                    items:
+                      type: object
+                      required: [workflowId, name, failed, lastExecutionId, lastFailedAt]
+                      properties:
+                        workflowId: { type: string }
+                        name: { type: string }
+                        failed: { type: integer }
+                        lastExecutionId: { type: string }
+                        lastFailedAt: { type: string, format: date-time }
 
   /executions:
     get:

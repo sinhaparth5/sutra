@@ -581,6 +581,73 @@ TEST_CASE("api: stats count the last 24 hours", "[api]") {
   CHECK(stats["executions"] == 4);  // e5 is older than 24 h
   CHECK(stats["succeeded"] == 2);
   CHECK(stats["failed"] == 1);
+  CHECK(stats["p50Ms"].is_null());  // nothing has finished_at
+  REQUIRE(stats["days"].size() == 30);
+  json total = {{"succeeded", 0}, {"failed", 0}};
+  for (const auto& d : stats["days"]) {
+    total["succeeded"] = total["succeeded"].get<int>() + d["succeeded"].get<int>();
+    total["failed"] = total["failed"].get<int>() + d["failed"].get<int>();
+  }
+  CHECK(total == json{{"succeeded", 2}, {"failed", 2}});  // e5 is within 30 days
+  const json last = stats["days"].back();
+  CHECK(last["date"] == ago(0).substr(0, 10));
+  REQUIRE(stats["failing"].size() == 1);
+  CHECK(stats["failing"][0]["name"] == "hourly");
+  CHECK(stats["failing"][0]["failed"] == 2);
+  CHECK(stats["failing"][0]["lastExecutionId"] == "e5");  // MAX(id): test ids aren't UUIDv7
+
+  s.writer
+      .submit([&](sutra::storage::Connection& c) {
+        // e1 took 100 ms, e2 300 ms, e3 2 s.
+        for (const auto& [eid, ms] : {std::pair{"e1", 100}, {"e2", 300}, {"e3", 2000}})
+          c.query(
+               "UPDATE executions SET finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', "
+               "julianday(started_at) + ? / 86400000.0) WHERE id = ?")
+              .bind(ms, eid)
+              .run();
+        return 0;
+      })
+      .get();
+  stats = s.call("GET", "/api/v1/stats").second;
+  CHECK(stats["p50Ms"] == 300);
+  CHECK(stats["p95Ms"] == 300);  // nearest-rank below: index floor(0.95 * 2) = 1
+}
+
+TEST_CASE("api: stats stay fast over 1M executions", "[api][.bench]") {
+  Server s;
+  // One run every 2.6 s for 30 days, all inside the chart's window: the worst case.
+  s.writer
+      .submit([](sutra::storage::Connection& c) {
+        c.exec(
+            "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 999999) "
+            "INSERT INTO executions(id, mode, status, started_at, finished_at) "
+            "SELECT printf('x%07d', i), 'cron', "
+            "CASE WHEN i % 50 = 0 THEN 'FAILED' WHEN i % 97 = 0 THEN 'CANCELED' ELSE 'SUCCESS' "
+            "END, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', printf('-%.1f seconds', i * 2.6)), "
+            "strftime('%Y-%m-%dT%H:%M:%fZ', 'now', printf('-%.1f seconds', i * 2.6 - 1.5)) "
+            "FROM n");
+        return 0;
+      })
+      .get();
+  long long ms = 1'000'000;  // best of three, as above
+  json stats;
+  for (int i = 0; i < 3; ++i) {
+    const auto t0 = std::chrono::steady_clock::now();
+    stats = s.call("GET", "/api/v1/stats").second;
+    ms = std::min<long long>(ms, std::chrono::duration_cast<std::chrono::milliseconds>(
+                                     std::chrono::steady_clock::now() - t0)
+                                     .count());
+  }
+  INFO("stats took " << ms << " ms");
+  CHECK(stats["p50Ms"] == 1500);
+  CHECK(stats["executions"].get<int>() > 30'000);
+  // About 300 ms optimized (the day counts scan every run in the window); ASan and -O0 make
+  // it ~10x. ponytail: trigger-kept daily counters if the 30-day window outgrows this.
+#ifdef NDEBUG
+  CHECK(ms < 1000);
+#else
+  CHECK(ms < 8000);
+#endif
 }
 
 namespace {

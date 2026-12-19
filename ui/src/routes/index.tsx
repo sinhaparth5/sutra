@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { Check, ChevronRight, CircleCheck, CircleX, Play, Workflow, type LucideIcon } from 'lucide-react'
+import { useState } from 'react'
+import { Check, ChevronRight, CircleCheck, Play, Timer, Workflow, type LucideIcon } from 'lucide-react'
 
 import noData from '@/assets/illustrations/no-data.svg?raw'
 import scheduleArt from '@/assets/illustrations/schedule.svg?raw'
@@ -10,7 +11,9 @@ import { EmptyState, Illustration } from '@/components/illustration'
 import { Page } from '@/components/page'
 import { StatusBadge, type ExecutionStatus as BadgeStatus } from '@/components/status-badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { duration, relative } from '@/lib/format'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import type { Stats } from '@/lib/api'
+import { duration, ms, relative } from '@/lib/format'
 import {
   credentialsQuery,
   executionsQuery,
@@ -71,6 +74,77 @@ function Kpi(props: {
         <div className="text-sm text-muted-foreground">{props.caption}</div>
       </div>
     </Link>
+  )
+}
+
+const bars = [
+  { key: 'succeeded', label: 'succeeded', className: 'bg-success' },
+  { key: 'failed', label: 'failed', className: 'bg-destructive' },
+  { key: 'canceled', label: 'canceled', className: 'bg-muted-foreground/40' },
+] as const
+
+// Stacked runs per day. Plain divs, no chart library: bar heights are percentages of the
+// busiest day.
+function RunsChart(props: { days: Stats['days'] }) {
+  const [range, setRange] = useState('7')
+  const days = props.days.slice(-Number(range))
+  const max = Math.max(1, ...days.map((d) => d.succeeded + d.failed + d.canceled))
+  return (
+    <section className="rounded-xl border bg-card shadow-xs">
+      <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
+        <h2 className="text-sm font-medium">Runs per day</h2>
+        <div className="flex items-center gap-4">
+          <ul className="hidden gap-3 text-xs text-muted-foreground sm:flex">
+            {bars.map((b) => (
+              <li key={b.key} className="flex items-center gap-1.5">
+                <span className={cn('size-2 rounded-full', b.className)} />
+                {b.label}
+              </li>
+            ))}
+          </ul>
+          <ToggleGroup
+            type="single"
+            size="sm"
+            variant="outline"
+            aria-label="Chart range"
+            value={range}
+            onValueChange={(v) => v && setRange(v)}
+          >
+            <ToggleGroupItem value="7" className="px-2 text-xs">
+              7 days
+            </ToggleGroupItem>
+            <ToggleGroupItem value="30" className="px-2 text-xs">
+              30 days
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </div>
+      </div>
+      <div className="flex h-44 items-end gap-1 px-4 pt-4">
+        {days.map((d) => {
+          const total = d.succeeded + d.failed + d.canceled
+          return (
+            <div
+              key={d.date}
+              data-testid="day-bar"
+              title={`${d.date}: ${total} runs, ${d.succeeded} succeeded, ${d.failed} failed, ${d.canceled} canceled`}
+              className="flex h-full min-w-0 flex-1 flex-col-reverse rounded-sm hover:bg-muted"
+            >
+              {bars.map((b) => (
+                <div
+                  key={b.key}
+                  className={cn('w-full first:rounded-b-sm last:rounded-t-sm', b.className)}
+                  style={{ height: `${(100 * d[b.key]) / max}%` }}
+                />
+              ))}
+            </div>
+          )
+        })}
+      </div>
+      <div className="flex justify-between px-4 pt-1 pb-3 font-mono text-[11px] text-muted-foreground">
+        <span>{days[0]?.date.slice(5)}</span>
+        <span>today</span>
+      </div>
+    </section>
   )
 }
 
@@ -173,12 +247,43 @@ function Overview() {
           to="/executions"
         />
         <Kpi
-          icon={CircleX}
-          tone="danger"
-          value={String(stats?.failed ?? '—')}
-          caption="Failed (24 h)"
+          icon={Timer}
+          tone="brand"
+          value={stats?.p95Ms == null ? '—' : ms(stats.p95Ms)}
+          caption={`p95 duration (24 h)${stats?.p50Ms == null ? '' : `, median ${ms(stats.p50Ms)}`}`}
           to="/executions"
         />
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-3">
+        <div className="xl:col-span-2">
+          <RunsChart days={stats?.days ?? []} />
+        </div>
+        <section className="rounded-xl border bg-card shadow-xs">
+          <h2 className="border-b px-4 py-3 text-sm font-medium">Failing (7 days)</h2>
+          <ul className="divide-y">
+            {(stats?.failing ?? []).map((f) => (
+              <li key={f.workflowId}>
+                <Link
+                  to="/executions/$executionId"
+                  params={{ executionId: f.lastExecutionId }}
+                  className="flex items-center justify-between gap-2 px-4 py-2.5 text-sm hover:bg-muted"
+                >
+                  <span className="truncate">{f.name}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground" title={f.lastFailedAt}>
+                    <span className="font-medium text-destructive tabular-nums">{f.failed} failed</span> ·{' '}
+                    last {relative(f.lastFailedAt, now)}
+                  </span>
+                </Link>
+              </li>
+            ))}
+            {!stats?.failing.length && (
+              <li className="flex items-center gap-2 px-4 py-6 text-sm text-muted-foreground">
+                <CircleCheck className="size-4 text-success" /> No failures in the last 7 days.
+              </li>
+            )}
+          </ul>
+        </section>
       </div>
 
       <div className="grid gap-4 xl:grid-cols-3">

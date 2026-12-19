@@ -72,7 +72,17 @@ qc.setQueryData<InfiniteData<ExecutionPage>>(other, {
   pages: [{ items: [], nextCursor: null }],
   pageParams: [undefined],
 })
-qc.setQueryData<Stats>(keys.stats, { since: at, activeWorkflows: 1, executions: 1, succeeded: 1, failed: 0 })
+qc.setQueryData<Stats>(keys.stats, {
+  since: at,
+  activeWorkflows: 1,
+  executions: 1,
+  succeeded: 1,
+  failed: 0,
+  days: [],
+  p50Ms: null,
+  p95Ms: null,
+  failing: [],
+})
 const started = { ...ids, executionId: 'e3', type: 'EXECUTION_STARTED', mode: 'cron' } as const
 applyFrame(qc, started)
 applyFrame(qc, started)
@@ -93,6 +103,10 @@ same(qc.getQueryData<Stats>(keys.stats), {
   executions: 3,
   succeeded: 1,
   failed: 1,
+  days: [],
+  p50Ms: null,
+  p95Ms: null,
+  failing: [],
 })
 
 const t0 = Date.parse(at)

@@ -1,7 +1,9 @@
-// Executions: list, 24 h stats, detail, node runs, cancel, delete.
+// Executions: list, dashboard stats, detail, node runs, cancel, delete.
 #include "server/api.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <format>
 #include <stdexcept>
 #include <string>
@@ -67,8 +69,11 @@ ApiResponse Api::list_executions(const Req& rq) {
 }
 
 ApiResponse Api::get_stats(const Req&) {
-  const auto since = iso(std::chrono::floor<std::chrono::milliseconds>(
-      std::chrono::system_clock::now() - std::chrono::hours{24}));
+  using namespace std::chrono;
+  const auto now = floor<milliseconds>(system_clock::now());
+  const auto since = iso(now - hours{24});
+  const auto today = floor<days>(now);
+  const auto month = std::format("{:%F}", today - days{29});  // 30 UTC days, today included
   auto r = db_.read();
   auto s = r->query(
       "SELECT (SELECT COUNT(*) FROM workflows WHERE active = 1), COUNT(*), "
@@ -76,11 +81,67 @@ ApiResponse Api::get_stats(const Req&) {
       "FROM executions WHERE started_at >= ?");
   s.bind(since);
   s.step();
-  return reply({{"since", since},
-                {"activeWorkflows", s.int64(0)},
-                {"executions", s.int64(1)},
-                {"succeeded", s.int64(2)},
-                {"failed", s.int64(3)}});
+  json out = {{"since", since},
+              {"activeWorkflows", s.int64(0)},
+              {"executions", s.int64(1)},
+              {"succeeded", s.int64(2)},
+              {"failed", s.int64(3)}};
+
+  // Runs per UTC day. Index-only over executions_started_status (v13).
+  // ponytail: UTC days, so a day boundary sits off local midnight; pass a tz offset if it matters.
+  json perDay = json::array();
+  for (int i = 29; i >= 0; --i)
+    perDay.push_back({{"date", std::format("{:%F}", today - days{i})},
+                      {"succeeded", 0},
+                      {"failed", 0},
+                      {"canceled", 0}});
+  auto d = r->query(
+      "SELECT substr(started_at, 1, 10) AS day, COUNT(*) FILTER (WHERE status = 'SUCCESS'), "
+      "COUNT(*) FILTER (WHERE status = 'FAILED'), COUNT(*) FILTER (WHERE status = 'CANCELED') "
+      "FROM executions WHERE started_at >= ? GROUP BY day");
+  d.bind(month);
+  while (d.step())
+    for (auto& day : perDay)
+      if (day["date"] == d.text(0)) {
+        day["succeeded"] = d.int64(1);
+        day["failed"] = d.int64(2);
+        day["canceled"] = d.int64(3);
+      }
+  out["days"] = perDay;
+
+  // Duration percentiles over the last 24 h of finished runs.
+  // ponytail: reads every duration into memory (~35k on a run every 2.5 s); a histogram table
+  // if 24 h ever holds millions.
+  std::vector<double> ms;
+  auto p = r->query(
+      "SELECT (julianday(finished_at) - julianday(started_at)) * 86400000.0 FROM executions "
+      "WHERE started_at >= ? AND status IN ('SUCCESS', 'FAILED') AND finished_at IS NOT NULL");
+  p.bind(since);
+  while (p.step()) ms.push_back(p.real(0));
+  const auto pct = [&](double q) -> json {
+    if (ms.empty()) return nullptr;
+    auto it = ms.begin() + static_cast<std::ptrdiff_t>(q * static_cast<double>(ms.size() - 1));
+    std::ranges::nth_element(ms, it);
+    return std::llround(*it);
+  };
+  out["p50Ms"] = pct(0.5);
+  out["p95Ms"] = pct(0.95);
+
+  // Workflows with the most failures in 7 days, and their newest failure to link to.
+  json failing = json::array();
+  auto f = r->query(
+      "SELECT e.workflow_id, w.name, COUNT(*), MAX(e.id), MAX(e.started_at) FROM executions e "
+      "JOIN workflows w ON w.id = e.workflow_id WHERE e.status = 'FAILED' AND e.started_at >= ? "
+      "GROUP BY e.workflow_id ORDER BY 3 DESC, 5 DESC LIMIT 5");
+  f.bind(iso(now - days{7}));
+  while (f.step())
+    failing.push_back({{"workflowId", f.text(0)},
+                       {"name", f.text(1)},
+                       {"failed", f.int64(2)},
+                       {"lastExecutionId", f.text(3)},
+                       {"lastFailedAt", f.text(4)}});
+  out["failing"] = failing;
+  return reply(out);
 }
 
 ApiResponse Api::read_execution(const Req& rq) {

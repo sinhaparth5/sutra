@@ -307,6 +307,13 @@ CREATE TABLE workflow_versions(
   PRIMARY KEY(workflow_id, version)
 ) WITHOUT ROWID;
 )sql",
+    // v13: dashboard stats (#93) count runs per day and read 24 h durations by started_at; with
+    // status and finished_at in the index that is an index-only scan. Retention's started_at
+    // range still uses it.
+    R"sql(
+DROP INDEX executions_started;
+CREATE INDEX executions_started_status ON executions(started_at, status, finished_at);
+)sql",
 };
 }  // namespace
 
