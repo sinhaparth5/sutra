@@ -1,0 +1,35 @@
+{
+  "credential": {
+    "token": "app1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "user": "u1",
+    "message": "Build failed",
+    "html": true
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "status": 1,
+      "request": "647d2300-702c-4b38-8b2f-d56326ae460b"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/messages.json",
+    "headers": {},
+    "body": {
+      "token": "app1",
+      "user": "u1",
+      "message": "Build failed",
+      "html": 1
+    }
+  },
+  "items": [
+    {
+      "status": 1,
+      "request": "647d2300-702c-4b38-8b2f-d56326ae460b"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "credential": {
+    "token": "llt1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "entityId": "sensor.outside"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "entity_id": "sensor.outside",
+      "state": "4.5",
+      "attributes": {
+        "unit_of_measurement": "°C"
+      }
+    }
+  },
+  "request": {
+    "method": "GET",
+    "target": "/api/states/sensor.outside",
+    "headers": {
+      "authorization": "Bearer llt1"
+    }
+  },
+  "items": [
+    {
+      "entity_id": "sensor.outside",
+      "state": "4.5",
+      "attributes": {
+        "unit_of_measurement": "°C"
+      }
+    }
+  ]
+}

@@ -188,6 +188,10 @@ std::pair<Items, std::string> imap_poll(const nlohmann::json& params, const std:
 // (`data`, decoded from base64 with encoding base64; creates parent folders) | list (one item per
 // entry {path, name, type, size?, modifiedAt}). read/write/append output the file's entry.
 Outputs read_write_file(NodeContext& ctx);
+// bluesky.createPost (#102): signs in with the blueskyAccount credential (identifier, appPassword)
+// once per run, then posts `text` (with `langs`) per item to `baseUrl` (default
+// https://bsky.social). Outputs {uri, cid}.
+Outputs bluesky_post(NodeContext& ctx, std::stop_token stop);
 // Registers (on) or removes the service's webhook that posts to `url`, signed or tagged with
 // `secret`. github: a repo hook for params.events (default push) on owner/repo, found again by
 // its url, so registering twice updates it. telegram: setWebhook / deleteWebhook of the bot, with

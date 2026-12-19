@@ -1,0 +1,43 @@
+{
+  "$schema": "./schema.json",
+  "type": "x.createPost",
+  "displayName": "X: create post",
+  "description": "Posts to X (formerly Twitter) as the connected account, optionally as a reply or quote.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"#000000\" d=\"M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z\"/></svg>",
+  "category": "Social",
+  "credentialType": "oauth2",
+  "parameters": [
+    {
+      "name": "text",
+      "type": "string",
+      "minLength": 1,
+      "required": true,
+      "description": "At most 280 characters on a free account"
+    },
+    {
+      "name": "replyTo",
+      "type": "string",
+      "description": "Id of the post to reply to"
+    },
+    {
+      "name": "quotePostId",
+      "type": "string",
+      "description": "Id of the post to quote"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://api.x.com/2"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/tweets",
+    "body": {
+      "text": "{{ $parameter.text }}",
+      "reply": "{{ $parameter.replyTo ? { in_reply_to_tweet_id: $parameter.replyTo } : null }}",
+      "quote_tweet_id": "{{ $parameter.quotePostId }}"
+    }
+  },
+  "output": "data"
+}

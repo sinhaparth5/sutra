@@ -1,0 +1,92 @@
+{
+  "$schema": "./schema.json",
+  "type": "pushover.sendMessage",
+  "displayName": "Pushover: send message",
+  "description": "Sends a push notification to a user or group (the credential is the application token).",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"12\" fill=\"#249DF1\"/><text x=\"12\" y=\"17\" fill=\"#fff\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"700\" text-anchor=\"middle\">P</text></svg>",
+  "category": "Communication",
+  "credentialType": "pushoverApi",
+  "parameters": [
+    {
+      "name": "user",
+      "type": "string",
+      "minLength": 1,
+      "required": true,
+      "description": "User or group key"
+    },
+    {
+      "name": "message",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "title",
+      "type": "string"
+    },
+    {
+      "name": "priority",
+      "type": "integer",
+      "minimum": -2,
+      "maximum": 2,
+      "description": "-2 lowest ... 2 emergency (needs retry and expire)"
+    },
+    {
+      "name": "retry",
+      "type": "integer",
+      "minimum": 30,
+      "description": "Seconds between emergency retries"
+    },
+    {
+      "name": "expire",
+      "type": "integer",
+      "description": "Seconds an emergency keeps retrying"
+    },
+    {
+      "name": "url",
+      "type": "string"
+    },
+    {
+      "name": "urlTitle",
+      "type": "string"
+    },
+    {
+      "name": "sound",
+      "type": "string"
+    },
+    {
+      "name": "device",
+      "type": "string"
+    },
+    {
+      "name": "html",
+      "type": "boolean"
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://api.pushover.net/1"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/messages.json",
+    "auth": {
+      "type": "none"
+    },
+    "body": {
+      "token": "{{ $credential.token }}",
+      "user": "{{ $parameter.user }}",
+      "message": "{{ $parameter.message }}",
+      "title": "{{ $parameter.title }}",
+      "priority": "{{ $parameter.priority }}",
+      "retry": "{{ $parameter.retry }}",
+      "expire": "{{ $parameter.expire }}",
+      "url": "{{ $parameter.url }}",
+      "url_title": "{{ $parameter.urlTitle }}",
+      "sound": "{{ $parameter.sound }}",
+      "device": "{{ $parameter.device }}",
+      "html": "{{ $parameter.html ? 1 : null }}"
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "credential": {
+    "token": "abc-us21"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "listId": "l1",
+    "email": "ada@example.com",
+    "mergeFields": {
+      "FNAME": "Ada"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "852aaa9532cb36adfb5e9fef7a4206a9",
+      "email_address": "ada@example.com",
+      "status": "subscribed",
+      "list_id": "l1"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/lists/l1/members",
+    "headers": {
+      "authorization": "Basic c3V0cmE6YWJjLXVzMjE="
+    },
+    "body": {
+      "email_address": "ada@example.com",
+      "status": "subscribed",
+      "merge_fields": {
+        "FNAME": "Ada"
+      }
+    }
+  },
+  "items": [
+    {
+      "id": "852aaa9532cb36adfb5e9fef7a4206a9",
+      "email_address": "ada@example.com",
+      "status": "subscribed",
+      "list_id": "l1"
+    }
+  ]
+}

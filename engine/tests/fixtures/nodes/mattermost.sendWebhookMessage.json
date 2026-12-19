@@ -1,0 +1,27 @@
+{
+  "credential": {
+    "url": "http://mock/hooks/xyz"
+  },
+  "parameters": {
+    "text": "Deploy finished",
+    "channel": "town-square"
+  },
+  "response": {
+    "status": 200,
+    "bodyText": "ok"
+  },
+  "request": {
+    "method": "POST",
+    "target": "/hooks/xyz",
+    "headers": {},
+    "body": {
+      "text": "Deploy finished",
+      "channel": "town-square"
+    }
+  },
+  "items": [
+    {
+      "data": "ok"
+    }
+  ]
+}

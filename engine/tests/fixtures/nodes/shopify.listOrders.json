@@ -1,0 +1,36 @@
+{
+  "credential": {
+    "token": "shpat_1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "orders": [
+        {
+          "id": 450789469,
+          "name": "#1001",
+          "email": "ada@example.com",
+          "total_price": "59.00"
+        }
+      ]
+    }
+  },
+  "request": {
+    "method": "GET",
+    "target": "/admin/api/2025-10/orders.json?limit=250&status=any",
+    "headers": {
+      "x-shopify-access-token": "shpat_1"
+    }
+  },
+  "items": [
+    {
+      "id": 450789469,
+      "name": "#1001",
+      "email": "ada@example.com",
+      "total_price": "59.00"
+    }
+  ]
+}

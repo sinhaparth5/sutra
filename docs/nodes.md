@@ -6,6 +6,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 |---|---|---|---|
 | [`aggregate`](#aggregate) |  | 1 | `main` |
 | [`aiAgent`](#aiagent) |  | 1 | `main` |
+| [`bluesky.createPost`](#bluesky.createpost) |  | 1 | `main` |
 | [`chatTrigger`](#chattrigger) | yes | 0 | `main` |
 | [`code`](#code) |  | 1 | `main` |
 | [`crypto`](#crypto) |  | 1 | `main` |
@@ -79,6 +80,15 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | `temperature` | number |  |
 | `toolTimeoutMs` | integer |  |
 | `tools` | array of object {`description`, `name`, `workflowId`} |  |
+
+## bluesky.createPost
+
+| Parameter | Type | Required |
+|---|---|---|
+| `baseUrl` | string |  |
+| `credential` | string | yes |
+| `langs` | array of string |  |
+| `text` | string | yes |
 
 ## chatTrigger
 

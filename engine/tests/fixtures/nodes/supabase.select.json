@@ -1,0 +1,45 @@
+{
+  "credential": {
+    "token": "sb1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "table": "people",
+    "select": "id,name",
+    "filters": {
+      "status": "eq.open"
+    },
+    "limit": 10
+  },
+  "response": {
+    "status": 200,
+    "body": [
+      {
+        "id": 1,
+        "name": "Ada"
+      },
+      {
+        "id": 2,
+        "name": "Grace"
+      }
+    ]
+  },
+  "request": {
+    "method": "GET",
+    "target": "/rest/v1/people?select=id%2Cname&status=eq.open&limit=10",
+    "headers": {
+      "apikey": "sb1",
+      "authorization": "Bearer sb1"
+    }
+  },
+  "items": [
+    {
+      "id": 1,
+      "name": "Ada"
+    },
+    {
+      "id": 2,
+      "name": "Grace"
+    }
+  ]
+}

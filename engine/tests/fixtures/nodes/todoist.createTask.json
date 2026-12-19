@@ -1,0 +1,48 @@
+{
+  "credential": {
+    "token": "td1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "content": "Renew domain",
+    "dueString": "tomorrow"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "6X7rM8997g3RQmvh",
+      "content": "Renew domain",
+      "project_id": "6Jf8VQXxpwv56VQ7",
+      "priority": 1,
+      "due": {
+        "date": "2026-12-20",
+        "string": "tomorrow",
+        "is_recurring": false
+      }
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/tasks",
+    "headers": {
+      "authorization": "Bearer td1"
+    },
+    "body": {
+      "content": "Renew domain",
+      "due_string": "tomorrow"
+    }
+  },
+  "items": [
+    {
+      "id": "6X7rM8997g3RQmvh",
+      "content": "Renew domain",
+      "project_id": "6Jf8VQXxpwv56VQ7",
+      "priority": 1,
+      "due": {
+        "date": "2026-12-20",
+        "string": "tomorrow",
+        "is_recurring": false
+      }
+    }
+  ]
+}

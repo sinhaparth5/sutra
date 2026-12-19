@@ -1,0 +1,42 @@
+{
+  "credential": {
+    "token": "AKr1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "message": "Backup done",
+    "title": "nas"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": 25,
+      "appid": 5,
+      "message": "Backup done",
+      "title": "nas",
+      "priority": 0,
+      "date": "2026-12-19T10:00:00Z"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/message",
+    "headers": {
+      "x-gotify-key": "AKr1"
+    },
+    "body": {
+      "message": "Backup done",
+      "title": "nas"
+    }
+  },
+  "items": [
+    {
+      "id": 25,
+      "appid": 5,
+      "message": "Backup done",
+      "title": "nas",
+      "priority": 0,
+      "date": "2026-12-19T10:00:00Z"
+    }
+  ]
+}

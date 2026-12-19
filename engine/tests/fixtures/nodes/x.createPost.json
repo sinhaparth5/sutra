@@ -1,0 +1,44 @@
+{
+  "credential": {
+    "accessToken": "xt1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "text": "Shipped 0.4.0",
+    "replyTo": "1460323737035677698"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "data": {
+        "id": "1445880548472328192",
+        "text": "Shipped 0.4.0",
+        "edit_history_tweet_ids": [
+          "1445880548472328192"
+        ]
+      }
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/tweets",
+    "headers": {
+      "authorization": "Bearer xt1"
+    },
+    "body": {
+      "text": "Shipped 0.4.0",
+      "reply": {
+        "in_reply_to_tweet_id": "1460323737035677698"
+      }
+    }
+  },
+  "items": [
+    {
+      "id": "1445880548472328192",
+      "text": "Shipped 0.4.0",
+      "edit_history_tweet_ids": [
+        "1445880548472328192"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "credential": {
+    "email": "ada@example.com",
+    "token": "zt1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "subject": "Printer on fire",
+    "comment": "Help",
+    "requesterEmail": "grace@example.com",
+    "priority": "urgent"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "ticket": {
+        "id": 35436,
+        "subject": "Printer on fire",
+        "status": "new",
+        "priority": "urgent"
+      }
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/api/v2/tickets.json",
+    "headers": {
+      "authorization": "Basic YWRhQGV4YW1wbGUuY29tL3Rva2VuOnp0MQ=="
+    },
+    "body": {
+      "ticket": {
+        "subject": "Printer on fire",
+        "comment": {
+          "body": "Help"
+        },
+        "requester": {
+          "email": "grace@example.com"
+        },
+        "priority": "urgent"
+      }
+    }
+  },
+  "items": [
+    {
+      "id": 35436,
+      "subject": "Printer on fire",
+      "status": "new",
+      "priority": "urgent"
+    }
+  ]
+}

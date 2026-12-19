@@ -1,0 +1,40 @@
+{
+  "credential": {
+    "token": "shpat_1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "email": "ada@example.com",
+    "firstName": "Ada"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "customer": {
+        "id": 1073339470,
+        "email": "ada@example.com",
+        "first_name": "Ada"
+      }
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/admin/api/2025-10/customers.json",
+    "headers": {
+      "x-shopify-access-token": "shpat_1"
+    },
+    "body": {
+      "customer": {
+        "email": "ada@example.com",
+        "first_name": "Ada"
+      }
+    }
+  },
+  "items": [
+    {
+      "id": 1073339470,
+      "email": "ada@example.com",
+      "first_name": "Ada"
+    }
+  ]
+}

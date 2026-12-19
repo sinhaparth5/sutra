@@ -1,0 +1,82 @@
+{
+  "$schema": "./schema.json",
+  "type": "clickup.createTask",
+  "displayName": "ClickUp: create task",
+  "description": "Creates a task in a list.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"#7B68EE\" d=\"M2 18.439l3.69-2.828c1.961 2.56 4.044 3.739 6.363 3.739 2.307 0 4.33-1.166 6.203-3.704L22 18.405C19.298 22.065 15.941 24 12.053 24 8.178 24 4.788 22.078 2 18.439zM12.04 6.15l-6.568 5.66-3.036-3.52L12.055 0l9.543 8.296-3.05 3.509z\"/></svg>",
+  "category": "Productivity",
+  "credentialType": "clickupToken",
+  "parameters": [
+    {
+      "name": "listId",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "name",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "description",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "priority",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4,
+      "description": "1 urgent, 2 high, 3 normal, 4 low"
+    },
+    {
+      "name": "dueDate",
+      "type": "integer",
+      "description": "Unix time in milliseconds"
+    },
+    {
+      "name": "assignees",
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "description": "User ids"
+    },
+    {
+      "name": "tags",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "default": "https://api.clickup.com/api/v2"
+    }
+  ],
+  "request": {
+    "method": "POST",
+    "url": "{{ $parameter.baseUrl }}/list/{{ encodeURIComponent($parameter.listId) }}/task",
+    "auth": {
+      "type": "none"
+    },
+    "headers": {
+      "Authorization": "{{ $credential.token }}"
+    },
+    "body": {
+      "name": "{{ $parameter.name }}",
+      "description": "{{ $parameter.description }}",
+      "status": "{{ $parameter.status }}",
+      "priority": "{{ $parameter.priority }}",
+      "due_date": "{{ $parameter.dueDate }}",
+      "assignees": "{{ $parameter.assignees }}",
+      "tags": "{{ $parameter.tags }}"
+    }
+  }
+}

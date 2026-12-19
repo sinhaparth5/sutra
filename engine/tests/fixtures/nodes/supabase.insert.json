@@ -1,0 +1,43 @@
+{
+  "credential": {
+    "token": "sb1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "table": "people",
+    "rows": [
+      {
+        "name": "Ada"
+      }
+    ]
+  },
+  "response": {
+    "status": 201,
+    "body": [
+      {
+        "id": 1,
+        "name": "Ada"
+      }
+    ]
+  },
+  "request": {
+    "method": "POST",
+    "target": "/rest/v1/people",
+    "headers": {
+      "apikey": "sb1",
+      "authorization": "Bearer sb1",
+      "prefer": "return=representation"
+    },
+    "body": [
+      {
+        "name": "Ada"
+      }
+    ]
+  },
+  "items": [
+    {
+      "id": 1,
+      "name": "Ada"
+    }
+  ]
+}

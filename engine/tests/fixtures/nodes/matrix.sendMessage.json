@@ -1,0 +1,33 @@
+{
+  "credential": {
+    "token": "syt_1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "roomId": "!r1:example.org",
+    "text": "Hello",
+    "txnId": "t1"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "event_id": "$ev1"
+    }
+  },
+  "request": {
+    "method": "PUT",
+    "target": "/_matrix/client/v3/rooms/!r1%3Aexample.org/send/m.room.message/t1",
+    "headers": {
+      "authorization": "Bearer syt_1"
+    },
+    "body": {
+      "msgtype": "m.text",
+      "body": "Hello"
+    }
+  },
+  "items": [
+    {
+      "event_id": "$ev1"
+    }
+  ]
+}

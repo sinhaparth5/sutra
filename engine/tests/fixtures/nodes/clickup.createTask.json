@@ -1,0 +1,43 @@
+{
+  "credential": {
+    "token": "pk_1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "listId": "901",
+    "name": "Fix login",
+    "priority": 2
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "86a1",
+      "name": "Fix login",
+      "status": {
+        "status": "to do"
+      },
+      "url": "https://app.clickup.com/t/86a1"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/list/901/task",
+    "headers": {
+      "authorization": "pk_1"
+    },
+    "body": {
+      "name": "Fix login",
+      "priority": 2
+    }
+  },
+  "items": [
+    {
+      "id": "86a1",
+      "name": "Fix login",
+      "status": {
+        "status": "to do"
+      },
+      "url": "https://app.clickup.com/t/86a1"
+    }
+  ]
+}

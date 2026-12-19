@@ -1,0 +1,41 @@
+{
+  "parameters": {
+    "baseUrl": "http://mock",
+    "topic": "alerts",
+    "message": "Disk full",
+    "priority": 4
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "sPs71M8A2T",
+      "time": 1766140000,
+      "expires": 1766183200,
+      "event": "message",
+      "topic": "alerts",
+      "message": "Disk full",
+      "priority": 4
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/",
+    "headers": {},
+    "body": {
+      "topic": "alerts",
+      "message": "Disk full",
+      "priority": 4
+    }
+  },
+  "items": [
+    {
+      "id": "sPs71M8A2T",
+      "time": 1766140000,
+      "expires": 1766183200,
+      "event": "message",
+      "topic": "alerts",
+      "message": "Disk full",
+      "priority": 4
+    }
+  ]
+}

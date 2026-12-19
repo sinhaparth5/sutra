@@ -1149,7 +1149,7 @@ export interface components {
       }
     }[]
     /**
-     * @description Fields (secret ones marked *): httpBasic user, password*; httpHeader name, value*; bearerToken token*; githubToken token*; oauth2 clientId, clientSecret*, authUrl, tokenUrl, scope, grantType (authorization_code or client_credentials), accessToken*, refreshToken*, expiresAt (unix seconds). An oauth2 token within 60 s of expiresAt, or answered with 401, is refreshed once (single-flight per credential) and stored; a failure is the node error OAUTH_REFRESH_FAILED. Service types for the built-in manifest nodes (docs/integrations.md): jiraApiToken email, token*; discordWebhook and teamsWebhook url*; twilioApi accountSid, authToken*; awsS3 accessKeyId, secretAccessKey*; the others token*. smtp host, port, security, user, password*. googleApp clientId, clientSecret* (the instance's Google OAuth client); google email, scope, accessToken*, refreshToken*, expiresAt: an oauth2 credential that uses the googleApp client; deleting one revokes its token at Google. mcpServer url, headerName (default Authorization), headerValue* (sent as-is), oauth2Credential (an oauth2 credential's id, sent as a bearer token).
+     * @description Fields (secret ones marked *): httpBasic user, password*; httpHeader name, value*; bearerToken token*; githubToken token*; oauth2 clientId, clientSecret*, authUrl, tokenUrl, scope, grantType (authorization_code or client_credentials), accessToken*, refreshToken*, expiresAt (unix seconds). An oauth2 token within 60 s of expiresAt, or answered with 401, is refreshed once (single-flight per credential) and stored; a failure is the node error OAUTH_REFRESH_FAILED. Service types for the built-in manifest nodes (docs/integrations.md): jiraApiToken and zendeskApiToken email, token*; discordWebhook, teamsWebhook and mattermostWebhook url*; twilioApi accountSid, authToken*; awsS3 accessKeyId, secretAccessKey*; trelloApi apiKey, token*; blueskyAccount identifier, appPassword*; the others token*. smtp host, port, security, user, password*. googleApp clientId, clientSecret* (the instance's Google OAuth client); google email, scope, accessToken*, refreshToken*, expiresAt: an oauth2 credential that uses the googleApp client; deleting one revokes its token at Google. mcpServer url, headerName (default Authorization), headerValue* (sent as-is), oauth2Credential (an oauth2 credential's id, sent as a bearer token).
      * @enum {string}
      */
     CredentialType:
@@ -1181,6 +1181,20 @@ export interface components {
       | 'googleApp'
       | 'google'
       | 'mcpServer'
+      | 'pushoverApi'
+      | 'gotifyAppToken'
+      | 'matrixToken'
+      | 'mattermostWebhook'
+      | 'homeAssistantToken'
+      | 'todoistToken'
+      | 'trelloApi'
+      | 'asanaToken'
+      | 'clickupToken'
+      | 'supabaseKey'
+      | 'shopifyToken'
+      | 'mailchimpApiKey'
+      | 'zendeskApiToken'
+      | 'blueskyAccount'
     Credential: {
       id: string
       name: string

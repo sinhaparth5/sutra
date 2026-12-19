@@ -256,7 +256,8 @@ TEST_CASE("manifest: every built-in node passes its recorded fixture") {
     const auto type = m["type"].get<std::string>();
     INFO(type);
     CHECK(m.value("icon", "").starts_with("<svg"));
-    CHECK((m.contains("credentialType") || type.starts_with("ollama.")));  // local server
+    CHECK((m.contains("credentialType") || type.starts_with("ollama.") ||  // local server
+           type.starts_with("ntfy.")));                                    // public topics
     std::ifstream in{fs::path{SUTRA_FIXTURES_DIR} / "nodes" / (type + ".json")};
     REQUIRE(in);
     std::string raw{std::istreambuf_iterator<char>{in}, {}};
@@ -295,6 +296,38 @@ TEST_CASE("manifest: every built-in node passes its recorded fixture") {
     REQUIRE_FALSE(r);
     CHECK_THAT(r.error().message, ContainsSubstring("slack.postMessage: channel_not_found"));
   }
+}
+
+TEST_CASE("bluesky: createPost signs in once, then posts each item", "[bluesky]") {
+  test::MockServer srv{[](const auto& req, auto& res) {
+    const bool session = req.target() == "/xrpc/com.atproto.server.createSession";
+    res.body() = session ? R"({"did":"did:plc:ada","accessJwt":"jwt1"})"
+                         : R"({"uri":"at://did:plc:ada/app.bsky.feed.post/3k","cid":"bafy"})";
+  }};
+  Item a, b;
+  a.json = {{"t", "first"}};
+  b.json = {{"t", "second"}};
+  const auto r = run(
+      *builtin_registry().find("bluesky.createPost"),
+      {{"credential", "c1"}, {"baseUrl", srv.url()}, {"text", "{{ $json.t }}"}, {"langs", {"en"}}},
+      {a, b},
+      vault({{"type", "blueskyAccount"},
+             {"data", {{"identifier", "ada.bsky.social"}, {"appPassword", "pw"}}}}));
+  REQUIRE(r);
+  REQUIRE(r->at("main").size() == 2);
+  CHECK(r->at("main")[1].json ==
+        json{{"uri", "at://did:plc:ada/app.bsky.feed.post/3k"}, {"cid", "bafy"}});
+  const auto seen = srv.seen();
+  REQUIRE(seen.size() == 3);
+  CHECK(body_of(seen[0]) == json{{"identifier", "ada.bsky.social"}, {"password", "pw"}});
+  CHECK(seen[2].target() == "/xrpc/com.atproto.repo.createRecord");
+  CHECK(seen[2]["authorization"] == "Bearer jwt1");
+  const auto post = body_of(seen[2]);
+  CHECK(post["repo"] == "did:plc:ada");
+  CHECK(post["collection"] == "app.bsky.feed.post");
+  CHECK(post["record"]["text"] == "second");
+  CHECK(post["record"]["langs"] == json{"en"});
+  CHECK(post["record"]["createdAt"].get<std::string>().ends_with("Z"));
 }
 
 TEST_CASE("google: sheets rows, drive upload and the gmail poll", "[google]") {

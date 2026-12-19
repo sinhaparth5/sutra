@@ -1,0 +1,48 @@
+{
+  "credential": {
+    "token": "as1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "name": "Write report",
+    "projects": [
+      "1201"
+    ],
+    "assignee": "me"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "data": {
+        "gid": "1209",
+        "resource_type": "task",
+        "name": "Write report",
+        "permalink_url": "https://app.asana.com/0/1201/1209"
+      }
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/tasks",
+    "headers": {
+      "authorization": "Bearer as1"
+    },
+    "body": {
+      "data": {
+        "name": "Write report",
+        "projects": [
+          "1201"
+        ],
+        "assignee": "me"
+      }
+    }
+  },
+  "items": [
+    {
+      "gid": "1209",
+      "resource_type": "task",
+      "name": "Write report",
+      "permalink_url": "https://app.asana.com/0/1201/1209"
+    }
+  ]
+}

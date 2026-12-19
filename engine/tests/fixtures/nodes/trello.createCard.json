@@ -1,0 +1,41 @@
+{
+  "credential": {
+    "apiKey": "k1",
+    "token": "t1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "idList": "5abbe4b7ddc1b351ef961414",
+    "name": "Call Ada",
+    "pos": "top"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "5abbe4b7ddc1b351ef961415",
+      "name": "Call Ada",
+      "idList": "5abbe4b7ddc1b351ef961414",
+      "shortUrl": "https://trello.com/c/abc123"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "target": "/cards",
+    "headers": {
+      "authorization": "OAuth oauth_consumer_key=\"k1\", oauth_token=\"t1\""
+    },
+    "body": {
+      "idList": "5abbe4b7ddc1b351ef961414",
+      "name": "Call Ada",
+      "pos": "top"
+    }
+  },
+  "items": [
+    {
+      "id": "5abbe4b7ddc1b351ef961415",
+      "name": "Call Ada",
+      "idList": "5abbe4b7ddc1b351ef961414",
+      "shortUrl": "https://trello.com/c/abc123"
+    }
+  ]
+}

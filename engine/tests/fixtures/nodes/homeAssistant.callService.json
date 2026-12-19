@@ -1,0 +1,46 @@
+{
+  "credential": {
+    "token": "llt1"
+  },
+  "parameters": {
+    "baseUrl": "http://mock",
+    "domain": "light",
+    "service": "turn_on",
+    "data": {
+      "entity_id": "light.kitchen"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": [
+      {
+        "entity_id": "light.kitchen",
+        "state": "on",
+        "attributes": {
+          "friendly_name": "Kitchen"
+        },
+        "last_changed": "2026-12-19T10:00:00+00:00"
+      }
+    ]
+  },
+  "request": {
+    "method": "POST",
+    "target": "/api/services/light/turn_on",
+    "headers": {
+      "authorization": "Bearer llt1"
+    },
+    "body": {
+      "entity_id": "light.kitchen"
+    }
+  },
+  "items": [
+    {
+      "entity_id": "light.kitchen",
+      "state": "on",
+      "attributes": {
+        "friendly_name": "Kitchen"
+      },
+      "last_changed": "2026-12-19T10:00:00+00:00"
+    }
+  ]
+}

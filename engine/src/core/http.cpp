@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <ctime>
+#include <format>
 #include <memory>
 #include <optional>
 #include <random>
@@ -412,6 +413,51 @@ Outputs http_request(NodeContext& ctx, std::stop_token stop) {
     run(in.empty() ? Item{} : in[0], 0);
   } else {
     for (std::size_t i = 0; i < in.size(); ++i) run(in[i], i);
+  }
+  return out;
+}
+
+Outputs bluesky_post(NodeContext& ctx, std::stop_token stop) {
+  static const Items kOne{Item{}};
+  const auto& in = ctx.inputs.empty() || ctx.inputs[0].empty() ? kOne : ctx.inputs[0];
+  if (!ctx.credential)
+    throw std::runtime_error("credentials need the vault: run under sutra serve");
+  expr::Resolver r{ctx, stop};
+  Outputs out{{"main", {}}};
+  json session;  // ponytail: one session per run, with the first item's credential and server
+  std::string xrpc;
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    const json p = r.resolve(ctx.parameters, in[i], i);
+    if (session.is_null()) {
+      xrpc = p.value("baseUrl", "https://bsky.social") + "/xrpc/";
+      const auto c = ctx.credential(p.value("credential", ""), "")["data"];
+      session = http_fetch(
+          {{"method", "POST"},
+           {"url", xrpc + "com.atproto.server.createSession"},
+           {"bodyType", "json"},
+           {"body",
+            {{"identifier", c.value("identifier", "")}, {"password", c.value("appPassword", "")}}}},
+          stop);
+    }
+    // ponytail: plain text, so links and mentions are not clickable (no facets).
+    json record = {
+        {"$type", "app.bsky.feed.post"},
+        {"text", p.value("text", "")},
+        {"createdAt", std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::milliseconds>(
+                                                   std::chrono::system_clock::now()))}};
+    if (p.contains("langs")) record["langs"] = p["langs"];
+    Item o;
+    o.json = http_fetch({{"method", "POST"},
+                         {"url", xrpc + "com.atproto.repo.createRecord"},
+                         {"auth", {{"type", "bearer"}, {"token", session.value("accessJwt", "")}}},
+                         {"bodyType", "json"},
+                         {"body",
+                          {{"repo", session.value("did", "")},
+                           {"collection", "app.bsky.feed.post"},
+                           {"record", std::move(record)}}}},
+                        stop);
+    o.paired = PairedItem{.item = static_cast<int>(i), .input = 0};
+    out["main"].push_back(std::move(o));
   }
   return out;
 }

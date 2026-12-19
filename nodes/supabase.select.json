@@ -1,0 +1,55 @@
+{
+  "$schema": "./schema.json",
+  "type": "supabase.select",
+  "displayName": "Supabase: select rows",
+  "description": "Selects rows from a table through PostgREST; one item per row.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"#3FCF8E\" d=\"M11.9 1.036c-.015-.986-1.26-1.41-1.874-.637L.764 12.05C-.33 13.427.65 15.455 2.409 15.455h9.579l.113 7.51c.014.985 1.259 1.408 1.873.636l9.262-11.653c1.093-1.375.113-3.403-1.645-3.403h-9.642z\"/></svg>",
+  "category": "Data",
+  "credentialType": "supabaseKey",
+  "parameters": [
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "minLength": 1,
+      "required": true,
+      "description": "https://<project>.supabase.co"
+    },
+    {
+      "name": "table",
+      "type": "string",
+      "minLength": 1,
+      "required": true
+    },
+    {
+      "name": "select",
+      "type": "string",
+      "description": "Columns, e.g. id,name",
+      "default": "*"
+    },
+    {
+      "name": "filters",
+      "type": "object",
+      "description": "PostgREST filters, e.g. {\"status\": \"eq.open\", \"age\": \"gt.18\"}"
+    },
+    {
+      "name": "order",
+      "type": "string",
+      "description": "e.g. created_at.desc"
+    },
+    {
+      "name": "limit",
+      "type": "integer",
+      "minimum": 1
+    }
+  ],
+  "request": {
+    "url": "{{ $parameter.baseUrl }}/rest/v1/{{ encodeURIComponent($parameter.table) }}?{{ Object.entries(Object.assign({select: $parameter.select}, $parameter.filters, {order: $parameter.order, limit: $parameter.limit})).filter(([, v]) => v != null).map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&') }}",
+    "auth": {
+      "type": "none"
+    },
+    "headers": {
+      "apikey": "{{ $credential.token }}",
+      "Authorization": "Bearer {{ $credential.token }}"
+    }
+  }
+}

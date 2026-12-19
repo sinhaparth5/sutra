@@ -88,6 +88,9 @@ constexpr const char* kSheetsIcon =
 constexpr const char* kDriveIcon =
     R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#0066DA" d="M1 17.5L4.5 23l4-7H1.5z"/><path fill="#00AC47" d="M8.5 2L1 15.5l2.6 4.5L11 7z"/><path fill="#EA4335" d="M8.5 16l-3.4 6H19l3.5-6z"/><path fill="#FFBA00" d="M15.5 2h-7L16 15.5h7z"/></svg>)svg";
 
+constexpr const char* kBlueskyIcon =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#0285FF" d="M5.202 2.857C7.954 4.922 10.913 9.11 12 11.358c1.087-2.247 4.046-6.436 6.798-8.501C20.783 1.366 24 .213 24 3.883c0 .732-.42 6.156-.667 7.037-.856 3.061-3.978 3.842-6.755 3.37 4.854.826 6.089 3.562 3.422 6.299-5.065 5.196-7.28-1.304-7.847-2.97-.104-.305-.152-.448-.153-.327 0-.121-.05.022-.153.327-.568 1.666-2.782 8.166-7.847 2.97-2.667-2.737-1.432-5.473 3.422-6.3-2.777.473-5.899-.308-6.755-3.369C.42 10.04 0 4.615 0 3.883c0-3.67 3.217-2.517 5.202-1.026"/></svg>)svg";
+
 json google_meta(const char* name, const char* icon) {
   return {
       {"displayName", name}, {"icon", icon}, {"category", "Google"}, {"credentialType", "google"}};
@@ -381,6 +384,17 @@ std::map<std::string_view, Native> natives() {
          {"retain", {{"type", "boolean"}}}},
         native<mqtt_publish>,
         {{"displayName", "MQTT: publish"}}}},
+      // Two calls (createSession, then createRecord), so native rather than a manifest.
+      {"bluesky.createPost",
+       {{{"credential", {{"type", "string"}, {"credentialType", "blueskyAccount"}}},
+         {"text", {{"type", "string"}, {"minLength", 1}}},  // 300 graphemes, checked by Bluesky
+         {"langs", {{"type", "array"}, {"items", {{"type", "string"}}}}},
+         {"baseUrl", {{"type", "string"}}}},
+        native<bluesky_post>,
+        {{"displayName", "Bluesky: create post"},
+         {"icon", kBlueskyIcon},
+         {"category", "Social"},
+         {"credentialType", "blueskyAccount"}}}},
       {"readWriteFile",
        {{{"operation", {{"enum", {"read", "write", "append", "list"}}}},
          {"path", path},
@@ -628,6 +642,7 @@ NodeRegistry& registry() {
          .required = {"credential", "topic"}},
         {.type = "mqtt", .outputs = {"main"}, .required = {"credential", "topic"}},
         {.type = "readWriteFile", .outputs = {"main"}, .required = {"path"}},
+        {.type = "bluesky.createPost", .outputs = {"main"}, .required = {"credential", "text"}},
         {.type = "githubTrigger",
          .trigger = true,
          .inputs = 0,
