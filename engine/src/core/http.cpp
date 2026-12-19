@@ -378,6 +378,7 @@ std::string unbase64(std::string s) {
 }
 
 void set_http_ca_file(std::string path) { g_ca_file = std::move(path); }
+const std::string& http_ca_file() { return g_ca_file; }
 
 json http_fetch(const json& params, std::stop_token stop) {
   return result(params, call(params, stop));

@@ -107,6 +107,8 @@ std::span<const CredentialType> credential_types() {
         {"user", false},
         {"password", true},
         {"oauth2Credential", false}}},
+      // mqttTrigger and mqtt (#100); url is mqtt://host[:1883] or mqtts://host[:8883].
+      {"mqtt", {{"url", false}, {"clientId", false}, {"user", false}, {"password", true}}},
       // Postgres node; sslMode is libpq's (disable | prefer (default) | require | verify-full).
       {"postgres",
        {{"host", false},

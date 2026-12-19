@@ -66,6 +66,11 @@ const meta: Record<string, { label: string; group: Group; params?: Record<string
     group: 'Triggers',
     params: { credential: '', mailbox: 'INBOX', search: 'UNSEEN', pollMinutes: 1 },
   },
+  mqttTrigger: {
+    label: 'MQTT: new message',
+    group: 'Triggers',
+    params: { credential: '', topic: 'sensors/#', qos: 0 },
+  },
   rssTrigger: { label: 'RSS: new entry', group: 'Triggers', params: { url: '', pollMinutes: 5 } },
   fileTrigger: {
     label: 'Files: changed in a folder',
@@ -137,6 +142,11 @@ const meta: Record<string, { label: string; group: Group; params?: Record<string
       prompt: '{{ $json.message }}',
       tools: [],
     },
+  },
+  mqtt: {
+    label: 'MQTT: publish',
+    group: 'Actions',
+    params: { credential: '', topic: '', payload: '{{ $json }}', qos: 0, retain: false },
   },
   readWriteFile: { label: 'Read / write file', group: 'Actions', params: { operation: 'read', path: '' } },
   executeCommand: { label: 'Execute command', group: 'Actions', params: { command: '' } },

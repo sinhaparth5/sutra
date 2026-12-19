@@ -1,0 +1,16 @@
+{
+  "edges": [
+    {"source": "01936f3a-0000-7000-8000-0000000000d1", "sourcePort": "main", "target": "01936f3a-0000-7000-8000-0000000000d2", "targetPort": 0},
+    {"source": "01936f3a-0000-7000-8000-0000000000d2", "sourcePort": "main", "target": "01936f3a-0000-7000-8000-0000000000d3", "targetPort": 0}
+  ],
+  "name": "Sensor too hot: Telegram alert",
+  "nodes": [
+    {"id": "01936f3a-0000-7000-8000-0000000000d1", "name": "Sensor reading", "type": "mqttTrigger",
+     "parameters": {"credential": "mqtt", "topic": "zigbee2mqtt/+", "qos": 0}},
+    {"id": "01936f3a-0000-7000-8000-0000000000d2", "name": "Over 30 °C", "type": "filter",
+     "parameters": {"conditions": [{"left": "{{ $json.payload.temperature }}", "operator": "gt", "right": 30, "type": "number"}]}},
+    {"id": "01936f3a-0000-7000-8000-0000000000d3", "name": "Alert", "type": "telegram.sendMessage",
+     "parameters": {"credential": "telegram", "chatId": "@home_alerts", "text": "{{ $json.topic }} is at {{ $json.payload.temperature }} °C"}}
+  ],
+  "version": 1
+}

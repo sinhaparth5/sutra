@@ -7,6 +7,7 @@
 
 #include "core/log.hpp"
 #include "core/manifest.hpp"
+#include "core/mqtt.hpp"
 #include "core/nodes.hpp"
 
 namespace sutra {
@@ -345,6 +346,22 @@ std::map<std::string_view, Native> natives() {
          {"pollSeconds", {{"type", "integer"}, {"minimum", 1}}}},
         native<manual_trigger>,
         {{"displayName", "Files: changed in a folder"}}}},
+      // Subscribed by the server's MqttHub while active (core/mqtt.cpp); run directly, a manual
+      // trigger.
+      {"mqttTrigger",
+       {{{"credential", {{"type", "string"}, {"credentialType", "mqtt"}}},
+         {"topic", path},
+         {"qos", {{"enum", {0, 1}}}}},
+        native<manual_trigger>,
+        {{"displayName", "MQTT: new message"}}}},
+      {"mqtt",
+       {{{"credential", {{"type", "string"}, {"credentialType", "mqtt"}}},
+         {"topic", path},
+         {"payload", json::object()},
+         {"qos", {{"enum", {0, 1}}}},
+         {"retain", {{"type", "boolean"}}}},
+        native<mqtt_publish>,
+        {{"displayName", "MQTT: publish"}}}},
       {"readWriteFile",
        {{{"operation", {{"enum", {"read", "write", "append", "list"}}}},
          {"path", path},
@@ -580,6 +597,12 @@ NodeRegistry& registry() {
          .inputs = 0,
          .outputs = {"main"},
          .required = {"path"}},
+        {.type = "mqttTrigger",
+         .trigger = true,
+         .inputs = 0,
+         .outputs = {"main"},
+         .required = {"credential", "topic"}},
+        {.type = "mqtt", .outputs = {"main"}, .required = {"credential", "topic"}},
         {.type = "readWriteFile", .outputs = {"main"}, .required = {"path"}},
         {.type = "githubTrigger",
          .trigger = true,

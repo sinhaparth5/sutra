@@ -201,6 +201,7 @@ json Api::save_workflow(const std::string& id, std::int64_t version, const Workf
     set_webhooks(id, wf, std::move(hooks));
     scheduler_.set(id, schedules);
     poll_now(id, wf);
+    mqtt_.set(id, std::make_shared<const Workflow>(wf));
     sync_remote(id, &before, &wf);  // after the save, so a 409 changes nothing remote
   }
   return get_workflow(id);
@@ -274,6 +275,7 @@ ApiResponse Api::delete_workflow(const Req& rq) {
     return 0u;
   });
   scheduler_.set(rq.seg[1], {});
+  mqtt_.set(rq.seg[1], nullptr);
   router_.set(false, rq.seg[1], nullptr);
   router_.set(true, rq.seg[1], nullptr);
   return no_content();
@@ -305,6 +307,7 @@ ApiResponse Api::toggle_workflow(const Req& rq) {
   set_webhooks(rq.seg[1], wf, std::move(hooks));
   scheduler_.set(rq.seg[1], std::move(schedules));
   if (on) poll_now(rq.seg[1], wf);
+  mqtt_.set(rq.seg[1], on ? std::make_shared<const Workflow>(wf) : nullptr);
   return reply(get_workflow(rq.seg[1]));
 }
 

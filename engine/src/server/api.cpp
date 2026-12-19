@@ -225,6 +225,26 @@ Api::Api(storage::Database& db, storage::Writer& writer, ExecutionQueue& queue, 
       oauth_(oauth),
       alerts_(alerts),
       tables_(db, writer),
+      mqtt_(
+          [this](const std::string& id) {
+            if (!oauth_) throw std::runtime_error("the credential vault is not available");
+            return oauth_->credential(id);
+          },
+          [this](const std::string& workflow_id, const std::shared_ptr<const Workflow>& wf,
+                 const std::string& node_id, Item item) {
+            ExecutionRequest req{.info = {.id = "",
+                                          .workflow_id = workflow_id,
+                                          .mode = "webhook",
+                                          .workflow_name = ""},
+                                 .start = node_id,
+                                 .trigger_items = Items{std::move(item)},
+                                 .pinned = {},
+                                 .respond = {}};
+            if (!queue_.submit(Workflow{*wf}, req)) {
+              log::warn("mqtt {} MISSED: execution queue is full", workflow_id);
+              if (alerts_) alerts_->missed(workflow_id, wf.get(), "the execution queue is full");
+            }
+          }),
       poller_([this](std::stop_token st) { poll_loop(st); }),
       scheduler_([this](const std::string& w, const std::string& t) { fire_cron(w, t); }) {}
 
@@ -241,6 +261,7 @@ void Api::load_triggers() {
       set_webhooks(id, wf, webhooks_of(wf, secrets(id)));
       scheduler_.set(id, schedules_of(wf), parse_iso(std::string{s.text(2)}));
       poll_now(id, wf);  // catch up on what arrived while the server was down
+      mqtt_.set(id, std::make_shared<const Workflow>(wf));
     } catch (const std::exception& e) {
       log::warn("workflow {} not scheduled: {}", id, e.what());
     }

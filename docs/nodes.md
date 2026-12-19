@@ -30,6 +30,8 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | [`manualTrigger`](#manualtrigger) | yes | 0 | `main` |
 | [`mcp`](#mcp) |  | 1 | `main` |
 | [`merge`](#merge) |  | any number | `main` |
+| [`mqtt`](#mqtt) |  | 1 | `main` |
+| [`mqttTrigger`](#mqtttrigger) | yes | 0 | `main` |
 | [`mysql`](#mysql) |  | 1 | `main` |
 | [`noOp`](#noop) |  | 1 | `main` |
 | [`postgres`](#postgres) |  | 1 | `main` |
@@ -320,6 +322,24 @@ No parameters.
 | `mode` | `"append"` \| `"joinByKey"` \| `"waitForAll"` |  |
 
 Behaviour: [workflow-format.md](workflow-format.md#output-ports).
+
+## mqtt
+
+| Parameter | Type | Required |
+|---|---|---|
+| `credential` | string | yes |
+| `payload` | any |  |
+| `qos` | `0` \| `1` |  |
+| `retain` | boolean |  |
+| `topic` | string | yes |
+
+## mqttTrigger
+
+| Parameter | Type | Required |
+|---|---|---|
+| `credential` | string | yes |
+| `qos` | `0` \| `1` |  |
+| `topic` | string | yes |
 
 ## mysql
 

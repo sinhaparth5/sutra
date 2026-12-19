@@ -68,6 +68,7 @@ nlohmann::json http_fetch(const nlohmann::json& params, std::stop_token stop = {
 // is applied, and an oauth2 token answered with 401 is refreshed once and retried.
 nlohmann::json http_send(nlohmann::json params, NodeContext& ctx, std::stop_token stop);
 void set_http_ca_file(std::string path);  // overrides the system CA bundle; call before any run
+const std::string& http_ca_file();        // "" unless set
 // Base64 (or base64url, padding optional) -> bytes; throws when it is not base64.
 std::string unbase64(std::string s);
 std::string base64(std::string_view s);

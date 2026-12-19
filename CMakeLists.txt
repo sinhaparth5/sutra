@@ -93,7 +93,7 @@ target_include_directories(sutra_core PUBLIC engine/include)
 target_compile_definitions(sutra_core PUBLIC
   SUTRA_VERSION="${PROJECT_VERSION}" SUTRA_GIT_SHA="${SUTRA_GIT_SHA}")
 target_link_libraries(sutra_core PUBLIC Boost::beast Boost::asio ZLIB::ZLIB unofficial::sqlite3::sqlite3
-  nlohmann_json::nlohmann_json PRIVATE zstd::libzstd CURL::libcurl OpenSSL::Crypto qjs croncpp::croncpp
+  nlohmann_json::nlohmann_json PRIVATE zstd::libzstd CURL::libcurl OpenSSL::SSL OpenSSL::Crypto qjs croncpp::croncpp
   lexbor::lexbor_static pugixml::pugixml PostgreSQL::PostgreSQL unofficial::libmariadb
   sutra_warnings)
 

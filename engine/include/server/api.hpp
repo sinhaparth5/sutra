@@ -17,6 +17,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/data_tables.hpp"
+#include "core/mqtt.hpp"
 #include "core/queue.hpp"
 #include "scheduler/scheduler.hpp"
 #include "scheduler/webhooks.hpp"
@@ -247,7 +248,8 @@ class Api {
   std::mutex poll_mu_;
   std::condition_variable_any poll_cv_;
   std::deque<std::pair<std::string, std::string>> polls_;  // (workflow, trigger)
-  std::jthread poller_;                                    // before scheduler_, which feeds it
+  MqttHub mqtt_;         // mqttTrigger connections; its thread submits runs
+  std::jthread poller_;  // before scheduler_, which feeds it
   Scheduler scheduler_;  // last: its thread calls fire_cron, so it stops first
 };
 
