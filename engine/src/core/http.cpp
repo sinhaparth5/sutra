@@ -295,13 +295,6 @@ Response call(const json& p, std::stop_token stop) {
   }
 }
 
-std::string base64(std::string_view s) {
-  std::string out(4 * ((s.size() + 2) / 3), '\0');
-  EVP_EncodeBlock(reinterpret_cast<unsigned char*>(out.data()),
-                  reinterpret_cast<const unsigned char*>(s.data()), static_cast<int>(s.size()));
-  return out;
-}
-
 json result(const json& p, const Response& r) {
   if (r.too_big || r.code == CURLE_FILESIZE_EXCEEDED)
     throw std::runtime_error("response exceeds maxResponseBytes (" + std::to_string(r.cap) + ")");
@@ -362,6 +355,13 @@ std::string apply_credential(json& p, NodeContext& ctx, std::string_view rejecte
 }
 
 }  // namespace
+
+std::string base64(std::string_view s) {
+  std::string out(4 * ((s.size() + 2) / 3), '\0');
+  EVP_EncodeBlock(reinterpret_cast<unsigned char*>(out.data()),
+                  reinterpret_cast<const unsigned char*>(s.data()), static_cast<int>(s.size()));
+  return out;
+}
 
 std::string unbase64(std::string s) {
   std::erase_if(s, [](char c) { return std::isspace(static_cast<unsigned char>(c)); });

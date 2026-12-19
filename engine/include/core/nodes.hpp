@@ -70,6 +70,7 @@ nlohmann::json http_send(nlohmann::json params, NodeContext& ctx, std::stop_toke
 void set_http_ca_file(std::string path);  // overrides the system CA bundle; call before any run
 // Base64 (or base64url, padding optional) -> bytes; throws when it is not base64.
 std::string unbase64(std::string s);
+std::string base64(std::string_view s);
 // XML text -> {root: ...}, as the xml node's toJson mode; throws on invalid XML.
 nlohmann::json xml_to_json(std::string_view xml);
 // One process per input item (argv, no shell unless parameters.shell) in its own process group,
@@ -170,6 +171,15 @@ std::filesystem::path files_path(const std::string& path);
 // [mtime, size], as {event, path, name, size?, modifiedAt?}. A file changed within stableMs
 // (default 1000) waits for a later poll. An empty cursor yields none.
 std::pair<Items, std::string> file_poll(const nlohmann::json& params, const std::string& cursor);
+// core/imap.cpp. parse_email: a raw RFC 822 message as {messageId, date, from, to, cc, replyTo,
+// subject, text, html, attachments: [{fileName, mimeType, size, contentId?, content? (base64,
+// with_content only)}]}. imapTrigger poll: the messages of params.mailbox (default INBOX) with a
+// UID above `cursor`'s that match params.search (IMAP SEARCH keys), oldest first and at most 50,
+// as parse_email plus {uid, mailbox}; markAsRead sets \Seen, downloadAttachments fills content.
+// The cursor is {uidValidity, uid}; empty, or with another UIDVALIDITY, it yields none.
+nlohmann::json parse_email(std::string_view raw, bool with_content);
+std::pair<Items, std::string> imap_poll(const nlohmann::json& params, const std::string& cursor,
+                                        NodeContext& ctx, std::stop_token stop);
 // readWriteFile, per item: operation read (encoding text | base64 into `data`) | write | append
 // (`data`, decoded from base64 with encoding base64; creates parent folders) | list (one item per
 // entry {path, name, type, size?, modifiedAt}). read/write/append output the file's entry.

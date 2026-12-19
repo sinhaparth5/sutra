@@ -25,6 +25,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | [`html`](#html) |  | 1 | `main` |
 | [`httpRequest`](#httprequest) |  | 1 | `main` |
 | [`if`](#if) |  | 1 | `true`, `false` |
+| [`imapTrigger`](#imaptrigger) | yes | 0 | `main` |
 | [`limit`](#limit) |  | 1 | `main` |
 | [`manualTrigger`](#manualtrigger) | yes | 0 | `main` |
 | [`mcp`](#mcp) |  | 1 | `main` |
@@ -277,6 +278,17 @@ Behaviour: [workflow-format.md](workflow-format.md#httprequest-parameters).
 | `conditions` | array of object {`left`, `operator`, `right`, `type`} | yes |
 
 Behaviour: [workflow-format.md](workflow-format.md#output-ports).
+
+## imapTrigger
+
+| Parameter | Type | Required |
+|---|---|---|
+| `credential` | string | yes |
+| `downloadAttachments` | boolean |  |
+| `mailbox` | string |  |
+| `markAsRead` | boolean |  |
+| `pollMinutes` | integer |  |
+| `search` | string |  |
 
 ## limit
 

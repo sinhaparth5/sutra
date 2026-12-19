@@ -98,6 +98,15 @@ std::span<const CredentialType> credential_types() {
         {"security", false},
         {"user", false},
         {"password", true}}},
+      // imapTrigger (#99); security: tls (default) | starttls | none. oauth2Credential, an
+      // oauth2 credential's id, signs in with XOAUTH2 (Outlook, Gmail) instead of the password.
+      {"imap",
+       {{"host", false},
+        {"port", false},
+        {"security", false},
+        {"user", false},
+        {"password", true},
+        {"oauth2Credential", false}}},
       // Postgres node; sslMode is libpq's (disable | prefer (default) | require | verify-full).
       {"postgres",
        {{"host", false},

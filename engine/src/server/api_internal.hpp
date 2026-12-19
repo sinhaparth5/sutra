@@ -67,8 +67,8 @@ std::string now_iso();
 std::string iso(SysMs t);
 std::optional<SysMs> parse_iso(const std::string& s);
 const Node* find_node(const Workflow& wf, const std::string& id);
-// Triggers the server polls every pollMinutes (Api::poll): gmailTrigger, rssTrigger; and
-// fileTrigger, every pollSeconds.
+// Triggers the server polls every pollMinutes (Api::poll): gmailTrigger, imapTrigger,
+// rssTrigger; and fileTrigger, every pollSeconds.
 bool is_polled(std::string_view type);
 // Triggers whose webhook activation registers with the service: githubTrigger, telegramTrigger.
 bool is_remote(std::string_view type);

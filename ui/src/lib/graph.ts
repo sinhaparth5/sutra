@@ -61,6 +61,11 @@ const meta: Record<string, { label: string; group: Group; params?: Record<string
     group: 'Triggers',
     params: { credential: '', query: 'in:inbox', pollMinutes: 1 },
   },
+  imapTrigger: {
+    label: 'Email (IMAP): new email',
+    group: 'Triggers',
+    params: { credential: '', mailbox: 'INBOX', search: 'UNSEEN', pollMinutes: 1 },
+  },
   rssTrigger: { label: 'RSS: new entry', group: 'Triggers', params: { url: '', pollMinutes: 5 } },
   fileTrigger: {
     label: 'Files: changed in a folder',

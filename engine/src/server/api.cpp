@@ -45,7 +45,8 @@ const Node* find_node(const Workflow& wf, const std::string& id) {
 }
 
 bool is_polled(std::string_view type) {
-  return type == "gmailTrigger" || type == "rssTrigger" || type == "fileTrigger";
+  return type == "gmailTrigger" || type == "rssTrigger" || type == "fileTrigger" ||
+         type == "imapTrigger";
 }
 bool is_remote(std::string_view type) {
   return type == "githubTrigger" || type == "telegramTrigger";
@@ -332,6 +333,8 @@ void Api::poll(const std::string& workflow_id, const std::string& trigger_id) {
     if (!n) return;
     auto ctx = service_ctx(*n);
     auto [items, next] = n->type == "fileTrigger" ? file_poll(n->parameters, cursor)
+                         : n->type == "imapTrigger"
+                             ? imap_poll(n->parameters, cursor, ctx, poller_.get_stop_token())
                          : n->type == "rssTrigger"
                              ? rss_poll(n->parameters, cursor, poller_.get_stop_token())
                              : gmail_poll(n->parameters, cursor, ctx, poller_.get_stop_token());

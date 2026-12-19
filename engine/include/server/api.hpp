@@ -196,9 +196,9 @@ class Api {
                        const std::string& mode, const std::string& start,
                        const std::string& trigger, Workflow wf);
   void fire_cron(const std::string& workflow_id, const std::string& trigger_id);
-  // Polling triggers (gmailTrigger, rssTrigger, fileTrigger): fire_cron queues them here, off the
-  // scheduler thread. Each poll reads and stores its cursor in settings ("poll:<workflow>:<node>")
-  // and starts a run only when it found new items.
+  // Polling triggers (gmailTrigger, imapTrigger, rssTrigger, fileTrigger): fire_cron queues them
+  // here, off the scheduler thread. Each poll reads and stores its cursor in settings
+  // ("poll:<workflow>:<node>") and starts a run only when it found new items.
   void poll_loop(std::stop_token stop);
   void poll(const std::string& workflow_id, const std::string& trigger_id);
   void queue_poll(const std::string& workflow_id, const std::string& trigger_id);

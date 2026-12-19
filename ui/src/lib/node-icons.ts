@@ -64,6 +64,7 @@ const icons: Record<string, LucideIcon> = {
   html: CodeXml,
   xml: FileCode,
   sendEmail: Mail,
+  imapTrigger: Mail,
   aiAgent: Bot,
   code: Code,
   httpRequest: Globe,
