@@ -55,6 +55,8 @@ jobs:
         run: |
           v=$(sed -n 's/^project(sutra VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but CMakeLists.txt says $v"; exit 1; }
+          u=$(jq -r .version ui/package.json)
+          [ "$u" = "$v" ] || { echo "ui/package.json says $u but CMakeLists.txt says $v"; exit 1; }
       - name: Set up vcpkg
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"

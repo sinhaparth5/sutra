@@ -18,6 +18,8 @@ const trimMonaco: Plugin = {
 }
 
 export default defineConfig({
+  // pnpm sets npm_package_version from ui/package.json; release.yml checks it matches the tag.
+  define: { __SUTRA_VERSION__: JSON.stringify(process.env.npm_package_version ?? 'dev') },
   plugins: [
     trimMonaco,
     tanstackRouter({ target: 'react', autoCodeSplitting: true }),

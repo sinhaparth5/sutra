@@ -45,7 +45,7 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
         <div className="flex items-center justify-between px-1">
           <Logo className="[&_img]:size-7 [&_span]:text-lg" />
           <span className="rounded-full bg-brand-soft px-2 py-0.5 font-mono text-[10px] font-medium text-brand">
-            v0.1
+            v{__SUTRA_VERSION__}
           </span>
         </div>
         <button
