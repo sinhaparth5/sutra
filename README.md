@@ -21,7 +21,7 @@ Build workflows in a visual editor and trigger them on a schedule or by webhook.
 
 ## Why sutra
 
-- **One process, one file.** sutra ships as a ~20 MiB Linux binary whose only dependency is glibc, or as a distroless container image under 25 MiB. All state lives in one SQLite database in WAL mode.
+- **One process, one file.** sutra ships as a ~21 MiB Linux binary whose only dependency is glibc, or as a distroless container image under 25 MiB. All state lives in one SQLite database in WAL mode.
 - **The editor is built in.** The React editor is compiled into the binary and streams execution progress live over WebSocket.
 - **Triggers:** manual runs, cron (5 or 6 fields, with time zones and DST), and webhooks (header or HMAC auth; any node can send the response).
 - **Nodes:** If, Switch, Merge, Set fields, HTTP request with retries, JavaScript in a QuickJS sandbox, and shell commands. There are also [20 integration actions](docs/integrations.md) for Anthropic, Cloudflare, Discord, GitHub, GitLab, Jira, Linear, Notion, OpenAI, Resend, Slack, Stripe and Telegram. Each one is a JSON manifest, so you can add your own.

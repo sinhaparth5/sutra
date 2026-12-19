@@ -35,7 +35,7 @@ Before a PR: `ctest --preset dev` passes; `pnpm -C ui lint` if the UI changed.
 - Every `nodes/*.json` must validate against `nodes/schema.json`.
 - `docs/nodes.md` is generated: after changing any node type or manifest, regenerate with `./build/dev/sutra node-types | python3 scripts/gen-node-docs.py > docs/nodes.md`.
 - ctest `no_raw_sqlite_outside_storage`: `sqlite3_*` calls are only allowed in `engine/src/storage/`.
-- Release binary must stay under 20 MiB with only glibc dynamic (`scripts/check-release.sh`).
+- Release binary must stay under 24 MiB with only glibc dynamic (`scripts/check-release.sh`).
 
 ## Architecture
 

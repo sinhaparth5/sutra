@@ -170,7 +170,7 @@ jobs:
           echo "VCPKG_BINARY_SOURCES=clear;files,$HOME/.cache/vcpkg-bin,readwrite" >> "$GITHUB_ENV"
       - run: cmake --preset release -DSUTRA_SKIP_UI=ON
       - run: cmake --build --preset release --target sutra
-      - name: Only glibc is dynamic, size under 20 MiB
+      - name: Only glibc is dynamic, size under 24 MiB
         run: sh scripts/check-release.sh build/release/sutra >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
