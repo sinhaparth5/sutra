@@ -52,10 +52,5 @@
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
   },
-  "packageManager": "pnpm@12.6.0",
-  "pnpm": {
-    "overrides": {
-      "dompurify": "^3.5.0"
-    }
-  }
+  "packageManager": "pnpm@12.6.0"
 }
