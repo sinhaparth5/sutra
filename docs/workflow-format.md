@@ -108,6 +108,23 @@ A form page at `/form/<workflow id>/<path>` while the workflow is active, and at
 
 A submission is checked on the server too: required fields, email shape, numbers, dates (`YYYY-MM-DD`), select options and file size. A failing one comes back with the messages and the typed values. Each client IP may submit 10 times a minute across all forms (429 after). The trigger emits one item, field key to value: strings, a number (or `null` when empty), `true`/`false` for checkboxes, and for files `{fileName, mimeType, size, data}` with `data` base64 (`null` when none was chosen).
 
+### `chatTrigger` parameters
+
+A chat page at `/chat/<workflow id>/<path>` while the workflow is active, and at `/chat-test/<workflow id>/<path>` while the editor listens (the editor's **Chat** panel uses it). Each message runs the workflow with one item `{sessionId, message}`; `sessionId` is random per browser (kept in `localStorage` with the conversation, until **New chat**), so pass it to an `aiAgent`'s `sessionId` to give each visitor their own memory. The reply is what the first `respondToChat` says as soon as it runs; if none runs, the first item of the node that finished last: its `text` (an `aiAgent`'s answer), `output` or `message`, else the item as JSON. Replies wait up to 120 s; the reply is sent whole, not streamed.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `path` | string | required | Slug after the workflow id, like `webhookTrigger`'s. |
+| `title`, `welcomeMessage` | string | `"Chat"`, none | The page heading and the first bubble. |
+| `basicAuth` | `{user, password}` | none | The page and messages need HTTP basic auth. |
+| `allowedOrigins` | string | none | Space-separated origins (`https://shop.example`) allowed to embed the page in a frame, or `*`; without it only sutra's own pages can. |
+
+To embed it, add `<script src="https://<sutra>/chat/<workflow id>/<path>?widget"></script>` to a page on an allowed origin: a corner button opens the chat in a frame. Messages are `POST` `{"sessionId": "…", "message": "…"}` (JSON, up to 64 KiB) answered with `{"reply": "…"}` or `{"error": {code, message}}`; each client IP may send 30 a minute across all chats (429 after). See [`examples/chat-agent.json`](../examples/chat-agent.json).
+
+### `respondToChat` parameters
+
+`message` (string, usually `{{ $json.text }}`), resolved against the first input item, is the chat's reply `{reply}`. The node passes its input through; only the first `respondToChat` (or `respondToWebhook`) in an execution answers.
+
 ### `respondToWebhook` parameters
 
 | Parameter | Type | Default | Notes |

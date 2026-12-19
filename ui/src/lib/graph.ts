@@ -54,6 +54,11 @@ const meta: Record<string, { label: string; group: Group; params?: Record<string
       ],
     },
   },
+  chatTrigger: {
+    label: 'Chat message',
+    group: 'Triggers',
+    params: { path: 'chat', title: 'Chat', welcomeMessage: 'Hi! How can I help?' },
+  },
   executeWorkflowTrigger: { label: 'When called by a workflow', group: 'Triggers' },
   errorTrigger: { label: 'Error trigger', group: 'Triggers' },
   gmailTrigger: {
@@ -151,6 +156,7 @@ const meta: Record<string, { label: string; group: Group; params?: Record<string
   readWriteFile: { label: 'Read / write file', group: 'Actions', params: { operation: 'read', path: '' } },
   executeCommand: { label: 'Execute command', group: 'Actions', params: { command: '' } },
   respondToWebhook: { label: 'Respond to webhook', group: 'Actions' },
+  respondToChat: { label: 'Respond to chat', group: 'Actions', params: { message: '{{ $json.text }}' } },
 }
 export const labelOf = (type: string) => meta[type]?.label ?? type
 export const groupOf = (type: string) => meta[type]?.group ?? 'Actions'

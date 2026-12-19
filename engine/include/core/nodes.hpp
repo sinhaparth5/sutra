@@ -22,6 +22,9 @@ Outputs manual_trigger(NodeContext& ctx);  // one empty item
 // contentType}, resolved against the first input item, also goes on the "response" port, which no
 // edge can use, so the run log shows it. respondWith: firstItem | allItems | text | json (`body`).
 Outputs respond_to_webhook(NodeContext& ctx);
+// A chatTrigger's answer: {reply: message} through ctx.respond, like respond_to_webhook (same
+// ports, first one wins).
+Outputs respond_to_chat(NodeContext& ctx);
 Outputs if_node(NodeContext& ctx);  // items -> "true" / "false"
 // rules mode: first matching rule i -> "case_i"; expression mode: parameters.output -> "case_N".
 // No match goes to "fallback" when parameters.fallback is true, otherwise the item is dropped.

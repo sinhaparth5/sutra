@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cctype>
 #include <mutex>
+#include <ranges>
 #include <stdexcept>
+#include <string_view>
 
 namespace sutra {
 
@@ -116,12 +118,36 @@ Webhook parse_form(const json& p) {
   if (string_param(p, "respondWith", "message") == "redirect" &&
       !string_param(p, "redirectUrl", "").starts_with("http"))
     throw std::invalid_argument("redirectUrl must be an http(s) URL");
+  w.page = "form";
+  w.form = p;
+  return w;
+}
+
+Webhook parse_chat(const json& p) {
+  Webhook w;
+  w.methods = {"GET", "POST"};
+  w.path = segments(string_param(p, "path", ""));
+  w.response_mode = "responseNode";
+  if (p.contains("basicAuth")) {
+    const auto& a = p["basicAuth"];
+    if (!a.is_object() || string_param(a, "user", "").empty() ||
+        string_param(a, "password", "").empty())
+      throw std::invalid_argument("basicAuth needs user and password");
+  }
+  // Goes into the page's Content-Security-Policy: whole origins only, nothing that could end it.
+  for (const auto o : string_param(p, "allowedOrigins", "") | std::views::split(' '))
+    if (const std::string_view v{o}; !v.empty() && v != "*" &&
+                                     (!(v.starts_with("https://") || v.starts_with("http://")) ||
+                                      v.find_first_of(";,'\"\\\r\n\t") != v.npos))
+      throw std::invalid_argument("allowedOrigins: \"" + std::string{v} +
+                                  "\" is not an origin like https://example.com");
+  w.page = "chat";
   w.form = p;
   return w;
 }
 
 bool webhooks_clash(const Webhook& a, const Webhook& b) {
-  if (a.form.is_null() != b.form.is_null()) return false;
+  if (a.page != b.page) return false;
   const auto shape = [](const Webhook& w) {
     auto s = w.path;
     for (auto& seg : s)
@@ -149,7 +175,7 @@ void WebhookRouter::set(bool test, const std::string& workflow_id,
 std::optional<WebhookRouter::Match> WebhookRouter::find(bool test, std::string_view workflow_id,
                                                         std::string_view method,
                                                         const std::vector<std::string>& path,
-                                                        bool form) const {
+                                                        std::string_view page) const {
   std::shared_ptr<const Flow> flow;
   {
     std::lock_guard lock{mu_};
@@ -164,7 +190,7 @@ std::optional<WebhookRouter::Match> WebhookRouter::find(bool test, std::string_v
   std::size_t best_static = 0;
   for (std::size_t i = 0; i < flow->hooks.size(); ++i) {
     const auto& w = flow->hooks[i].second;
-    if (w.form.is_null() == form || w.path.size() != path.size() ||
+    if (w.page != page || w.path.size() != path.size() ||
         std::ranges::find(w.methods, method) == w.methods.end())
       continue;
     json params = json::object();

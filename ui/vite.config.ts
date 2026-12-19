@@ -60,6 +60,8 @@ export default defineConfig({
       '/api': { target: engine, ws: true },
       '/webhook': engine,
       '/webhook-test': engine,
+      '/chat': engine,
+      '/chat-test': engine,
       '/oauth2': engine,
     },
   },

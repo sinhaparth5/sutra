@@ -75,7 +75,9 @@ class Api {
   // {headers, params, query, body}. `done` gets exactly one reply: maybe before this returns,
   // maybe later from a runner thread (responseMode lastNode / responseNode). headers: lower-case
   // names to values. /form/... and /form-test/...: a formTrigger's page (GET) and submissions
-  // (POST, rate limited per `ip`), answered as HTML (api_forms.cpp).
+  // (POST, rate limited per `ip`), answered as HTML (api_forms.cpp). /chat/... and /chat-test/...:
+  // a chatTrigger's page (GET), embed script (GET ?widget) and messages (POST {sessionId,
+  // message} -> {reply}, rate limited per `ip`).
   void webhook(std::string_view method, std::string_view target, const nlohmann::json& headers,
                std::string_view body, WebhookDone done, std::string_view ip = {});
   std::string client_ip(const Caller& c) const {
@@ -229,6 +231,12 @@ class Api {
   void form(const std::string& workflow_id, const WebhookRouter::Match& m, bool test,
             std::string_view method, const nlohmann::json& headers, std::string_view body,
             std::string_view ip, const WebhookDone& done);
+  void chat(const std::string& workflow_id, const WebhookRouter::Match& m, bool test,
+            std::string_view method, std::string_view query, const nlohmann::json& headers,
+            std::string_view body, std::string_view ip, const WebhookDone& done);
+  // Counts one post from `key` (a client IP, prefixed per page kind) in its current minute; true
+  // once it is over `per_minute`.
+  bool over_limit(const std::string& key, int per_minute);
 
   // Registers (or with an empty list removes) the workflow's live webhook routes.
   void set_webhooks(const std::string& workflow_id, const Workflow& wf,
@@ -243,7 +251,7 @@ class Api {
   Alerts* alerts_;
   DataTables tables_;
   WebhookRouter router_;
-  std::mutex form_mu_;  // form submissions per client IP: {window start, count}
+  std::mutex form_mu_;  // form and chat posts per client IP: {window start, count}
   std::map<std::string, std::pair<std::chrono::steady_clock::time_point, int>> form_posts_;
   std::mutex poll_mu_;
   std::condition_variable_any poll_cv_;

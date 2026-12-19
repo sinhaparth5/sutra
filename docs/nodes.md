@@ -6,6 +6,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 |---|---|---|---|
 | [`aggregate`](#aggregate) |  | 1 | `main` |
 | [`aiAgent`](#aiagent) |  | 1 | `main` |
+| [`chatTrigger`](#chattrigger) | yes | 0 | `main` |
 | [`code`](#code) |  | 1 | `main` |
 | [`crypto`](#crypto) |  | 1 | `main` |
 | [`dataTable`](#datatable) |  | 1 | `main`, `true`, `false` |
@@ -37,6 +38,7 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | [`postgres`](#postgres) |  | 1 | `main` |
 | [`readWriteFile`](#readwritefile) |  | 1 | `main` |
 | [`removeDuplicates`](#removeduplicates) |  | 1 | `main` |
+| [`respondToChat`](#respondtochat) |  | 1 | `main` |
 | [`respondToWebhook`](#respondtowebhook) |  | 1 | `main` |
 | [`rssTrigger`](#rsstrigger) | yes | 0 | `main` |
 | [`scheduleTrigger`](#scheduletrigger) | yes | 0 | `main` |
@@ -77,6 +79,16 @@ Generated from the node registry by `sutra node-types | python3 scripts/gen-node
 | `temperature` | number |  |
 | `toolTimeoutMs` | integer |  |
 | `tools` | array of object {`description`, `name`, `workflowId`} |  |
+
+## chatTrigger
+
+| Parameter | Type | Required |
+|---|---|---|
+| `allowedOrigins` | string |  |
+| `basicAuth` | object {`password`, `user`} |  |
+| `path` | string | yes |
+| `title` | string |  |
+| `welcomeMessage` | string |  |
 
 ## code
 
@@ -385,6 +397,12 @@ No parameters.
 |---|---|---|
 | `compare` | `"allFields"` \| `"selectedFields"` |  |
 | `fields` | array of string |  |
+
+## respondToChat
+
+| Parameter | Type | Required |
+|---|---|---|
+| `message` | string | yes |
 
 ## respondToWebhook
 

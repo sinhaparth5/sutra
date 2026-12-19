@@ -39,10 +39,12 @@ constexpr std::string_view kStaticPrefix = "/_sutra/";
 // the execution itself runs on.
 // ponytail: fixed; make it a webhookTrigger parameter if workflows legitimately run longer.
 constexpr auto kWebhookWait = std::chrono::seconds{30};
+constexpr auto kChatWait = std::chrono::seconds{120};  // an agent's tool calls take a while
 
 bool is_webhook(std::string_view path) {
   return path.starts_with("/webhook/") || path.starts_with("/webhook-test/") ||
-         path.starts_with("/form/") || path.starts_with("/form-test/");
+         path.starts_with("/form/") || path.starts_with("/form-test/") ||
+         path.starts_with("/chat/") || path.starts_with("/chat-test/");
 }
 
 Response text(const Request& req, http::status status, std::string_view type, std::string body) {
@@ -337,7 +339,7 @@ class Session : public std::enable_shared_from_this<Session> {
       headers[name] = std::string{f.value()};
     }
     replied_ = false;
-    wait_.expires_after(kWebhookWait);
+    wait_.expires_after(req_.target().starts_with("/chat") ? kChatWait : kWebhookWait);
     wait_.async_wait([self = shared_from_this()](beast::error_code ec) {
       if (!ec)
         self->reply_webhook(

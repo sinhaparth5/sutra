@@ -42,6 +42,7 @@ import {
   X,
   LayoutTemplate,
   ChartGantt,
+  MessageCircle,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
@@ -55,6 +56,7 @@ import { NodePalette } from '@/components/editor/node-palette'
 import { Shortcuts } from '@/components/editor/shortcuts'
 import { TemplateGallery } from '@/components/template-gallery'
 import { Timeline } from '@/components/editor/timeline'
+import { ChatPanel } from '@/components/editor/chat-panel'
 import { NoteNode } from '@/components/editor/note-node'
 import { WorkflowEdge, WorkflowNode } from '@/components/editor/workflow-node'
 import { Badge } from '@/components/ui/badge'
@@ -171,6 +173,7 @@ function Canvas({ workflow, types, replay }: Props) {
   const [gallery, setGallery] = useState(false)
   const [inspecting, setInspecting] = useState<string>()
   const [timelineOpen, setTimelineOpen] = useState(false)
+  const [chatOpen, setChatOpen] = useState(false)
   const [tip, setTip] = useState<{ x: number; y: number; text: string }>()
   const wrapper = useRef<HTMLDivElement>(null)
   const { screenToFlowPosition, fitView, deleteElements, setCenter } = useReactFlow()
@@ -282,6 +285,15 @@ function Canvas({ workflow, types, replay }: Props) {
       .then(setListening, (e: Error) =>
         toast.error('Could not listen for test events', { description: e.message }),
       )
+  // The chat panel's test URL: the first chatTrigger's /chat-test path from a fresh listener.
+  const listenChat = () =>
+    (dirty ? save.mutateAsync({ version: workflow.version, definition: current }) : Promise.resolve())
+      .then(() => api.listenWebhookTest(workflow.id))
+      .then((l) => {
+        const hook = l.webhooks.find((w) => w.path.startsWith('/chat-test/'))
+        if (!hook) throw new Error('The workflow has no enabled chat trigger.')
+        return { path: hook.path, expiresAt: l.expiresAt }
+      })
   const autoLayout = () => {
     setNodes((ns) => layout(ns, edges, GRID))
     requestAnimationFrame(() => void fitView({ maxZoom: 1, duration: 200 }))
@@ -426,8 +438,9 @@ function Canvas({ workflow, types, replay }: Props) {
 
   useEffect(() => setCrumb({ title: name, dirty, onRename: ro ? undefined : setName }), [name, dirty, ro])
   const hasWebhook = flow.some(
-    (n) => ['webhookTrigger', 'formTrigger'].includes(n.data.def.type) && !n.data.def.disabled,
+    (n) => ['webhookTrigger', 'formTrigger', 'chatTrigger'].includes(n.data.def.type) && !n.data.def.disabled,
   )
+  const hasChat = flow.some((n) => n.data.def.type === 'chatTrigger' && !n.data.def.disabled)
   useEffect(() => () => setCrumb(null), [])
   // ponytail: reload/close-tab still shows the browser's own prompt; pages can't restyle beforeunload.
   const leave = useBlocker({
@@ -665,6 +678,12 @@ function Canvas({ workflow, types, replay }: Props) {
                         <Play />
                         Test workflow
                       </Button>
+                      {hasChat && (
+                        <Button variant="outline" onClick={() => setChatOpen(true)}>
+                          <MessageCircle />
+                          Chat
+                        </Button>
+                      )}
                       {hasWebhook && (
                         <Button variant="outline" onClick={() => void listen()}>
                           <Radio />
@@ -831,6 +850,7 @@ function Canvas({ workflow, types, replay }: Props) {
             {!ro && (
               <History workflow={workflow} dirty={dirty} open={historyOpen} onOpenChange={setHistoryOpen} />
             )}
+            {!ro && hasChat && <ChatPanel open={chatOpen} onOpenChange={setChatOpen} listen={listenChat} />}
             {!ro && (
               <Assistant
                 workflowId={workflow.id}
@@ -946,7 +966,7 @@ function TestListener({ listening, onClose }: { listening: Listening; onClose: (
         return (
           <div key={w.triggerId} className="flex items-center gap-2 font-mono text-xs">
             <span className="text-muted-foreground">{w.methods.join(', ')}</span>
-            {w.path.startsWith('/form-test/') ? (
+            {/^\/(form|chat)-test\//.test(w.path) ? (
               <a href={url} target="_blank" rel="noreferrer" className="underline">
                 {url}
               </a>

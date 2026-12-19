@@ -91,11 +91,12 @@ ApiResponse Api::listen_webhook_test(const Req& rq) {
   require_valid(wf);
   auto hooks = webhooks_of(wf);
   if (hooks.empty())
-    throw HttpError{400, "no_webhook", "workflow has no enabled webhookTrigger or formTrigger"};
+    throw HttpError{400, "no_webhook",
+                    "workflow has no enabled webhookTrigger, formTrigger or chatTrigger"};
   constexpr auto kListen = std::chrono::seconds{120};
   json urls = json::array();
   for (const auto& [tid, h] : hooks) {
-    std::string path = (h.form.is_null() ? "/webhook-test/" : "/form-test/") + rq.seg[1];
+    std::string path = "/" + (h.page.empty() ? "webhook" : h.page) + "-test/" + rq.seg[1];
     for (const auto& p : h.path) path += "/" + p;
     urls.push_back({{"triggerId", tid}, {"methods", h.methods}, {"path", path}});
   }
@@ -153,16 +154,22 @@ void Api::webhook(std::string_view method, std::string_view target, const json& 
       if (j > i) seg.push_back(url_decode(path.substr(i, j - i)));
       i = j + 1;
     }
-    if (!seg.empty() && (seg[0] == "form" || seg[0] == "form-test")) {
-      const bool test = seg[0] == "form-test";
+    if (!seg.empty() &&
+        (seg[0] == "form" || seg[0] == "form-test" || seg[0] == "chat" || seg[0] == "chat-test")) {
+      const bool test = seg[0].ends_with("-test");
+      const std::string page = test ? seg[0].substr(0, seg[0].size() - 5) : seg[0];
       const auto m = seg.size() < 3 ? std::nullopt
                                     : router_.find(test, seg[1], method == "HEAD" ? "GET" : method,
-                                                   {seg.begin() + 2, seg.end()}, true);
+                                                   {seg.begin() + 2, seg.end()}, page);
       if (!m)
-        return done({.status = 404,
-                     .content_type = "text/html; charset=utf-8",
-                     .headers = {},
-                     .body = "<!doctype html><title>Not found</title><p>No form here.</p>"});
+        return done(
+            {.status = 404,
+             .content_type = "text/html; charset=utf-8",
+             .headers = {},
+             .body = "<!doctype html><title>Not found</title><p>No " + page + " here.</p>"});
+      if (page == "chat")
+        return chat(seg[1], *m, test, method, q == target.npos ? "" : target.substr(q + 1), headers,
+                    body, ip, done);
       return form(seg[1], *m, test, method, headers, body, ip, done);
     }
     const auto m =

@@ -26,7 +26,8 @@ struct Webhook {
   bool raw_body = false;                 // body as a string, never parsed
   std::string auth_header, auth_value;   // headerAuth: the header must equal the value
   std::string hmac_header, hmac_secret;  // hmac: hex HMAC-SHA256 of the body, "sha256=" allowed
-  nlohmann::json form;  // a formTrigger's parameters (served at /form); null for webhooks
+  std::string page;     // "" for webhooks; "form" or "chat": a page served at /form or /chat
+  nlohmann::json form;  // a formTrigger's or chatTrigger's parameters; null for webhooks
 };
 
 // Throws std::invalid_argument.
@@ -37,7 +38,12 @@ Webhook parse_webhook(const nlohmann::json& params);
 // the webhook's immediately|lastNode|responseNode. Throws std::invalid_argument.
 Webhook parse_form(const nlohmann::json& params);
 
-// Same kind (webhook or form), same methods overlap and the same path shape ("users/:id" ==
+// A chatTrigger: GET shows the chat page (?widget: the embed script) and POST sends one message,
+// at /chat/<workflow>/<path>. Always responseNode: a respondToChat answers, else the last node.
+// Checks basicAuth and allowedOrigins. Throws std::invalid_argument.
+Webhook parse_chat(const nlohmann::json& params);
+
+// Same kind (webhook, form or chat), same methods overlap and the same path shape ("users/:id" ==
 // "users/:x"): ambiguous.
 bool webhooks_clash(const Webhook& a, const Webhook& b);
 
@@ -69,10 +75,10 @@ class WebhookRouter {
   // ponytail: expired test listeners stay until replaced; they are a few bytes each.
   void set(bool test, const std::string& workflow_id, std::shared_ptr<const Flow> flow);
 
-  // The route for `method` and the slug segments; static segments beat ":params". `form`
-  // picks formTriggers (/form) instead of webhooks (/webhook).
+  // The route for `method` and the slug segments; static segments beat ":params". `page` picks
+  // formTriggers ("form") or chatTriggers ("chat") instead of webhooks ("").
   std::optional<Match> find(bool test, std::string_view workflow_id, std::string_view method,
-                            const std::vector<std::string>& path, bool form = false) const;
+                            const std::vector<std::string>& path, std::string_view page = {}) const;
 
   Time now() const { return now_(); }
 

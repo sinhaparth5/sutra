@@ -1606,3 +1606,112 @@ TEST_CASE("api: formTrigger page, validation, files, honeypot, auth and rate lim
   CHECK(send("/form-test/" + aid + "/a", "", auth, "", "GET").body.find("Test form") !=
         std::string::npos);
 }
+
+TEST_CASE("api: chatTrigger page, widget, replies, auth and rate limit", "[api][chat]") {
+  Server s;
+  // chatTrigger -> `then` (a respondToChat, or a noOp so the last node answers).
+  const auto chat_flow = [](json params, json then) {
+    then["id"] = "r";
+    then["name"] = "Reply";
+    return json{{"version", 1},
+                {"name", "chat"},
+                {"nodes",
+                 {{{"id", "c"},
+                   {"name", "Chat"},
+                   {"type", "chatTrigger"},
+                   {"parameters", std::move(params)}},
+                  std::move(then)}},
+                {"edges", {{{"source", "c"}, {"target", "r"}}}}};
+  };
+  const json respond = {{"type", "respondToChat"},
+                        {"parameters",
+                         {{"message",
+                           "you said {{ $json.message }} "
+                           "({{ $json.sessionId }})"}}}};
+  const auto activate = [&](const json& def) {
+    const auto [cst, created] = s.call("POST", "/api/v1/workflows", {{"definition", def}});
+    if (cst != 201) return std::pair{std::string{}, cst};
+    const std::string id = created["id"];
+    return std::pair{id, s.call("POST", "/api/v1/workflows/" + id + "/activate").first};
+  };
+  const auto send = [&](const std::string& target, std::string_view body, json headers = {},
+                        std::string_view ip = "10.0.0.1", std::string_view method = "POST") {
+    auto p = std::make_shared<std::promise<sutra::server::WebhookReply>>();
+    auto f = p->get_future();
+    s.api.webhook(
+        method, target, headers.is_null() ? json::object() : headers, body,
+        [p](sutra::server::WebhookReply r) { p->set_value(std::move(r)); }, ip);
+    REQUIRE(f.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+    return f.get();
+  };
+  const auto msg = [](std::string_view text) {
+    return json{{"sessionId", "s1"}, {"message", text}}.dump();
+  };
+
+  CHECK(activate(chat_flow({{"path", "x"}, {"allowedOrigins", "https://a.example;evil"}}, respond))
+            .second == 400);
+  CHECK(activate(chat_flow({{"path", "x"}, {"allowedOrigins", "a.example"}}, respond)).second ==
+        400);
+
+  const auto [id, st] = activate(chat_flow({{"path", "help"},
+                                            {"title", "Help"},
+                                            {"welcomeMessage", "Hi <there>"},
+                                            {"allowedOrigins", "https://shop.example"}},
+                                           respond));
+  REQUIRE(st == 200);
+  const auto url = "/chat/" + id + "/help";
+  CHECK(send("/form/" + id + "/help", "", {}, "", "GET").status == 404);
+  CHECK(send("/webhook/" + id + "/help", msg("hi")).status == 404);
+
+  auto r = send(url, "", {}, "", "GET");
+  CHECK(r.status == 200);
+  CHECK(r.content_type.starts_with("text/html"));
+  CHECK(r.body.find("<h1>Help</h1>") != std::string::npos);
+  CHECK(r.body.find("data-welcome=\"Hi &lt;there&gt;\"") != std::string::npos);
+  CHECK(r.body.find("<script>") != std::string::npos);
+  CHECK(r.headers["content-security-policy"].ends_with(
+      "frame-ancestors 'self' https://shop.example"));
+  r = send(url + "?widget", "", {}, "", "GET");
+  CHECK(r.status == 200);
+  CHECK(r.content_type.starts_with("text/javascript"));
+  CHECK(r.body.find("iframe") != std::string::npos);
+
+  r = send(url, msg("hi"));
+  CHECK(r.status == 200);
+  CHECK(json::parse(r.body) == json{{"reply", "you said hi (s1)"}});
+  CHECK(send(url, "not json").status == 400);
+  CHECK(send(url, json{{"message", "hi"}}.dump()).status == 400);
+  CHECK(send(url, msg("  ")).status == 400);
+
+  // No respondToChat: the last node's message answers.
+  const auto [nid, nst] = activate(chat_flow({{"path", "echo"}}, {{"type", "noOp"}}));
+  REQUIRE(nst == 200);
+  r = send("/chat/" + nid + "/echo", msg("ping"));
+  CHECK(r.status == 200);
+  CHECK(json::parse(r.body) == json{{"reply", "ping"}});
+
+  // Thirty messages a minute per IP (5 sent so far from 10.0.0.1); another address gets through.
+  for (int i = 0; i < 25; ++i) send(url, "x");
+  r = send(url, msg("hi"));
+  CHECK(r.status == 429);
+  CHECK(r.headers["retry-after"] == "60");
+  CHECK(send(url, msg("hi"), {}, "10.0.0.2").status == 200);
+
+  // Basic auth guards the page and messages, not the public widget script; the test listener
+  // serves /chat-test.
+  const auto [aid, ast] = activate(
+      chat_flow({{"path", "a"}, {"basicAuth", {{"user", "u"}, {"password", "p"}}}}, respond));
+  REQUIRE(ast == 200);
+  CHECK(send("/chat/" + aid + "/a", "", {}, "", "GET").status == 401);
+  CHECK(send("/chat/" + aid + "/a", msg("hi"), {}, "10.0.0.3").status == 401);
+  CHECK(send("/chat/" + aid + "/a?widget", "", {}, "", "GET").status == 200);
+  const json auth = {{"authorization", "Basic dTpw"}};  // u:p
+  CHECK(send("/chat/" + aid + "/a", "", auth, "", "GET").status == 200);
+  auto [lst, listen] = s.call("POST", "/api/v1/workflows/" + aid + "/webhook-test");
+  REQUIRE(lst == 200);
+  CHECK(listen["webhooks"][0]["path"] == "/chat-test/" + aid + "/a");
+  r = send("/chat-test/" + aid + "/a", "", auth, "", "GET");
+  CHECK(r.body.find("Test chat") != std::string::npos);
+  r = send("/chat-test/" + aid + "/a", msg("t"), auth, "10.0.0.3");
+  CHECK(json::parse(r.body) == json{{"reply", "you said t (s1)"}});
+}

@@ -1,0 +1,81 @@
+{
+  "description": "A hosted chat page where an AI agent answers, with memory per visitor.",
+  "tags": ["chat", "ai"],
+  "workflow": {
+    "version": 1,
+    "name": "Chat agent",
+    "nodes": [
+      {
+        "id": "01936f3a-0000-7000-8000-0000000000e1",
+        "name": "Chat",
+        "type": "chatTrigger",
+        "parameters": {
+          "path": "help",
+          "title": "Ask the shop",
+          "welcomeMessage": "Hi! Ask me about your order."
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "01936f3a-0000-7000-8000-0000000000e2",
+        "name": "Agent",
+        "type": "aiAgent",
+        "parameters": {
+          "provider": "ollama",
+          "model": "llama3.2",
+          "systemPrompt": "You are a friendly support agent for an online shop. Keep answers short.",
+          "prompt": "{{ $json.message }}",
+          "sessionId": "{{ $json.sessionId }}"
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        }
+      },
+      {
+        "id": "01936f3a-0000-7000-8000-0000000000e3",
+        "name": "Reply",
+        "type": "respondToChat",
+        "parameters": {
+          "message": "{{ $json.text }}"
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "01936f3a-0000-7000-8000-0000000000e1",
+        "sourcePort": "main",
+        "target": "01936f3a-0000-7000-8000-0000000000e2",
+        "targetPort": 0
+      },
+      {
+        "source": "01936f3a-0000-7000-8000-0000000000e2",
+        "sourcePort": "main",
+        "target": "01936f3a-0000-7000-8000-0000000000e3",
+        "targetPort": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "note1",
+        "text": "**Setup**\n\n- Pick a model on *Agent* (Ollama needs no key)\n- Test it with the *Chat* button, or activate and open `/chat/<workflow id>/help`\n- `sessionId` gives each visitor their own memory",
+        "position": {
+          "x": 0,
+          "y": -220
+        },
+        "size": {
+          "width": 340,
+          "height": 170
+        },
+        "color": "yellow"
+      }
+    ]
+  }
+}

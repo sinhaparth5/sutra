@@ -331,10 +331,11 @@ paths:
     post:
       summary: Listen for test events for 120 s
       description: >-
-        Registers the saved definition's webhookTriggers under `/webhook-test/{id}/{path}` and its
-        formTriggers under `/form-test/{id}/{path}`, active or not, for 120 s (calling again
-        restarts the window). Events run with mode `test`. 400 `no_webhook` when the workflow has
-        no enabled webhookTrigger or formTrigger.
+        Registers the saved definition's webhookTriggers under `/webhook-test/{id}/{path}`, its
+        formTriggers under `/form-test/{id}/{path}` and its chatTriggers under
+        `/chat-test/{id}/{path}`, active or not, for 120 s (calling again restarts the window).
+        Events run with mode `test`. 400 `no_webhook` when the workflow has no enabled
+        webhookTrigger, formTrigger or chatTrigger.
       operationId: listenWebhookTest
       responses:
         "200":

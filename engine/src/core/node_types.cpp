@@ -121,6 +121,20 @@ std::map<std::string_view, Native> natives() {
            {"required", json::array({"header", "secret"})},
            {"properties", {{"header", {{"type", "string"}}}, {"secret", {{"type", "string"}}}}}}}},
         native<manual_trigger>}},
+      // A hosted chat at /chat/<workflow>/<path> (and an embed script at ?widget); each message is
+      // one item {sessionId, message} (parse_chat, api_forms.cpp). Run directly, a manual trigger.
+      {"chatTrigger",
+       {{{"path", path},
+         {"title", {{"type", "string"}}},
+         {"welcomeMessage", {{"type", "string"}}},
+         {"basicAuth",
+          {{"type", "object"},
+           {"required", json::array({"user", "password"})},
+           {"properties", {{"user", {{"type", "string"}}}, {"password", {{"type", "string"}}}}}}},
+         {"allowedOrigins", {{"type", "string"}}}},
+        native<manual_trigger>,
+        {{"displayName", "Chat message"}}}},
+      {"respondToChat", {{{"message", {{"type", "string"}}}}, native<respond_to_chat>}},
       // A hosted form at /form/<workflow>/<path>; a submission is its one item (checked by
       // parse_form and api_forms.cpp). Run directly, a manual trigger.
       {"formTrigger",
@@ -555,6 +569,11 @@ NodeRegistry& registry() {
          .inputs = 0,
          .outputs = {"main"},
          .required = {"path", "fields"}},
+        {.type = "chatTrigger",
+         .trigger = true,
+         .inputs = 0,
+         .outputs = {"main"},
+         .required = {"path"}},
         {.type = "executeWorkflowTrigger", .trigger = true, .inputs = 0, .outputs = {"main"}},
         {.type = "errorTrigger", .trigger = true, .inputs = 0, .outputs = {"main"}},
         {.type = "if", .outputs = {"true", "false"}, .required = {"conditions"}},
@@ -631,6 +650,7 @@ NodeRegistry& registry() {
         {.type = "code", .outputs = {"main"}, .required = {"code"}},
         {.type = "executeCommand", .outputs = {"main"}, .required = {"command"}},
         {.type = "respondToWebhook", .outputs = {"main"}},
+        {.type = "respondToChat", .outputs = {"main"}, .required = {"message"}},
     };
     const auto impl = natives();
     NodeRegistry r;

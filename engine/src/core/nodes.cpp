@@ -258,6 +258,21 @@ Outputs respond_to_webhook(NodeContext& ctx) {
   return {{"main", in}, {"response", {std::move(res)}}};
 }
 
+Outputs respond_to_chat(NodeContext& ctx) {
+  const auto& in = main_input(ctx);
+  const Item first = in.empty() ? Item{} : in[0];
+  expr::Resolver r{ctx};
+  const auto msg = r.resolve(ctx.parameters, first, 0).value("message", json(""));
+  Item res;
+  res.json = {{"status", 200},
+              {"headers", json::object()},
+              {"body", {{"reply", msg.is_string() ? msg : json(msg.dump())}}},
+              {"contentType", "application/json"}};
+  if (ctx.respond && !ctx.respond(res.json) && ctx.log)
+    ctx.log("warning: the chat was already answered; this reply is ignored");
+  return {{"main", in}, {"response", {std::move(res)}}};
+}
+
 Outputs if_node(NodeContext& ctx) {
   Outputs out{{"true", {}}, {"false", {}}};
   const auto& in = main_input(ctx);

@@ -7,6 +7,7 @@ import {
   FolderOpen,
   FolderSync,
   Mail,
+  MessageCircle,
   CalendarClock,
   CopyMinus,
   Database,
@@ -42,6 +43,7 @@ const icons: Record<string, LucideIcon> = {
   scheduleTrigger: Clock,
   webhookTrigger: Webhook,
   formTrigger: FileInput,
+  chatTrigger: MessageCircle,
   executeWorkflowTrigger: PhoneIncoming,
   errorTrigger: CircleAlert,
   fileTrigger: FolderSync,
@@ -74,5 +76,6 @@ const icons: Record<string, LucideIcon> = {
   executeCommand: Terminal,
   readWriteFile: FolderOpen,
   respondToWebhook: Reply,
+  respondToChat: Reply,
 }
 export const nodeIcon = (type: string) => icons[type] ?? Box

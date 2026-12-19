@@ -1,5 +1,7 @@
 // formTrigger pages (/form, /form-test): server-rendered HTML with no script, so a form works
 // without the SPA and stays a few KB. GET shows the form; POST checks it and starts the workflow.
+// chatTrigger pages (/chat, /chat-test): the same styling plus a small inline script that posts
+// each message and shows the reply.
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -9,6 +11,7 @@
 #include <format>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -25,6 +28,7 @@ namespace {
 using json = nlohmann::json;
 
 constexpr int kPostsPerMinute = 10;                // per client IP, all forms together
+constexpr int kChatsPerMinute = 30;                // per client IP, all chats together
 constexpr std::string_view kHoneypot = "website";  // hidden from people; bots fill it in
 
 std::string esc(std::string_view s) {
@@ -57,6 +61,9 @@ std::string b64(std::string_view s) {
                   reinterpret_cast<const unsigned char*>(s.data()), static_cast<int>(s.size()));
   return out;
 }
+
+// 401 unless the trigger has no basicAuth or the request carries it.
+std::optional<WebhookReply> unauthorized(const json& p, const json& headers, std::string_view what);
 
 // The editor's theme tokens (ui/src/index.css); dark follows the system setting.
 constexpr std::string_view kStyle = R"(
@@ -162,6 +169,132 @@ WebhookReply submitted(const json& p) {
                   esc(p.value("responseMessage", "Thanks, your response was recorded.")) + "</p>");
 }
 
+std::optional<WebhookReply> unauthorized(const json& p, const json& headers,
+                                         std::string_view what) {
+  const auto& a = p.value("basicAuth", json::object());
+  if (!a.contains("user")) return std::nullopt;
+  const auto want =
+      "Basic " + b64(a["user"].get<std::string>() + ":" + a["password"].get<std::string>());
+  if (headers.contains("authorization") && same(headers["authorization"].get<std::string>(), want))
+    return std::nullopt;
+  auto r = page(401, "Sign in required",
+                std::format("<p>This {} needs a user name and password.</p>", what));
+  r.headers["www-authenticate"] = std::format("Basic realm=\"{}\", charset=\"UTF-8\"", what);
+  return r;
+}
+
+WebhookReply chat_error(unsigned status, std::string_view code, std::string_view message) {
+  return {
+      .status = status,
+      .content_type = "application/json",
+      .headers = {},
+      .body = json{{"error", {{"code", code}, {"message", message}, {"details", nullptr}}}}.dump()};
+}
+
+// The chat page: the welcome message, then the conversation, kept in localStorage per page with
+// a random sessionId the workflow receives (an aiAgent's memory key).
+constexpr std::string_view kChatStyle = R"(
+html,body{height:100%}main.chat{display:flex;flex-direction:column;height:100%;max-width:44rem;
+margin:0 auto;padding:0;border:0;border-radius:0;background:var(--bg)}
+header{display:flex;align-items:center;gap:.75rem;padding:.9rem 1rem;border-bottom:1px solid
+var(--border)}header h1{font-size:1.05rem;margin:0;flex:1}
+#log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:.6rem;padding:1rem}
+.msg{max-width:85%;padding:.55rem .8rem;border-radius:.9rem;white-space:pre-wrap;
+overflow-wrap:anywhere}.bot{align-self:flex-start;background:var(--card);border:1px solid
+var(--border)}.me{align-self:flex-end;background:var(--primary);color:var(--on-primary)}
+.err{align-self:flex-start;color:var(--danger)}.wait{color:var(--muted)}
+form{display:flex;gap:.5rem;padding:.75rem 1rem 1rem}textarea{flex:1;resize:none}
+button.ghost{background:transparent;color:var(--muted);border:1px solid var(--border);
+padding:.3rem .7rem;font-size:.85rem}.test{margin:.75rem 1rem 0}
+)";
+
+constexpr std::string_view kChatScript = R"((()=>{
+const k='sutra-chat:'+location.pathname,main=document.querySelector('main'),log=document.getElementById('log'),
+f=document.querySelector('form'),m=document.getElementById('m');
+const id=()=>[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('');
+let s;try{s=JSON.parse(localStorage.getItem(k))}catch{}
+const save=()=>{try{localStorage.setItem(k,JSON.stringify(s))}catch{}};
+const add=(who,text)=>{const d=document.createElement('div');d.className='msg '+who;d.textContent=text;
+log.append(d);log.scrollTop=log.scrollHeight;return d};
+const draw=()=>{log.replaceChildren();if(main.dataset.welcome)add('bot',main.dataset.welcome);for(const [w,t] of s.msgs)add(w,t)};
+const fresh=()=>{s={id:id(),msgs:[]};save();draw()};
+if(!s||typeof s.id!=='string'||!Array.isArray(s.msgs))fresh();else draw();
+document.getElementById('new').onclick=()=>{fresh();m.focus()};
+m.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();f.requestSubmit()}};
+f.onsubmit=async e=>{e.preventDefault();const t=m.value.trim();if(!t||f.inert)return;
+m.value='';add('me',t);s.msgs.push(['me',t]);save();f.inert=true;const w=add('bot wait','…');let r;
+try{const res=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},
+body:JSON.stringify({sessionId:s.id,message:t})});const j=await res.json().catch(()=>({}));
+r=res.ok?['bot',String(j.reply??'')]:['err',j.error?.message||'Something went wrong ('+res.status+').']}
+catch{r=['err','Could not reach the server.']}
+w.remove();add(...r);if(r[0]==='bot'){s.msgs.push(r);s.msgs=s.msgs.slice(-200);save()}f.inert=false;m.focus()}})())";
+
+// <script src=".../chat/<workflow>/<path>?widget">: a corner button that opens the chat page in
+// an iframe (which the page's allowedOrigins must permit).
+constexpr std::string_view kWidget = R"((()=>{
+const u=document.currentScript.src.split('?')[0],b=document.createElement('button'),f=document.createElement('iframe');
+const z='z-index:2147483647;position:fixed;right:20px;';
+b.type='button';b.textContent='\u{1F4AC}';b.setAttribute('aria-label','Open chat');b.setAttribute('aria-expanded','false');
+b.style.cssText=z+'bottom:20px;width:56px;height:56px;border-radius:50%;border:0;background:#222;color:#fff;font-size:24px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25)';
+f.title='Chat';f.hidden=true;
+f.style.cssText=z+'bottom:88px;width:min(380px,calc(100vw - 40px));height:min(560px,calc(100vh - 120px));border:1px solid rgba(0,0,0,.15);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.2);background:#fff';
+b.onclick=()=>{if(!f.src)f.src=u;f.hidden=!f.hidden;b.setAttribute('aria-expanded',String(!f.hidden));b.setAttribute('aria-label',f.hidden?'Open chat':'Close chat')};
+const go=()=>document.body.append(f,b);document.body?go():addEventListener('DOMContentLoaded',go)})())";
+
+WebhookReply chat_page(const json& p, bool test) {
+  auto title = p.value("title", "");
+  if (title.empty()) title = "Chat";
+  std::string origins = "'self'";
+  for (const auto o : p.value("allowedOrigins", "") | std::views::split(' '))
+    if (const std::string_view v{o}; !v.empty())
+      origins = v == "*" ? "*" : origins + " " + std::string{v};
+  return {
+      .status = 200,
+      .content_type = "text/html; charset=utf-8",
+      .headers = {{"cache-control", "no-store"},
+                  {"content-security-policy",
+                   "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+                   "connect-src 'self'; frame-ancestors " +
+                       origins}},
+      .body = std::format(
+          "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport "
+          "content=\"width=device-width,initial-scale=1\"><title>{0}</title><style>{1}{2}</style>"
+          "<main class=chat data-welcome=\"{3}\"><header><h1>{0}</h1><button id=new type=button "
+          "class=ghost>New chat</button></header>{4}<div id=log role=log aria-live=polite></div>"
+          "<form><textarea id=m rows=2 aria-label=Message placeholder=\"Type a message\" "
+          "maxlength=16000></textarea><button type=submit>Send</button></form></main><script>{5}"
+          "</script></html>",
+          esc(title), kStyle, kChatStyle, esc(p.value("welcomeMessage", "")),
+          test ? "<p class=test>Test chat: each message runs the workflow in the editor.</p>" : "",
+          kChatScript)};
+}
+
+// The reply when no respondToChat answered: the first item of the node that finished last, its
+// text (an aiAgent's answer), output or message, else the item as JSON.
+WebhookReply chat_reply(const ExecutionResult& r) {
+  if (r.status != "SUCCESS") return chat_error(500, "execution_failed", "The workflow failed.");
+  const NodeRun* pick = nullptr;
+  for (const auto& [_, n] : r.nodes)
+    if (n.status == "SUCCESS" && (!pick || n.finished > pick->finished)) pick = &n;
+  json item = json::object();
+  if (pick)
+    for (const auto& [_, items] : pick->outputs)
+      if (!items.empty()) {
+        item = items.front().json;
+        break;
+      }
+  json reply = item.dump();
+  for (const char* key : {"text", "output", "message"})
+    if (item.contains(key) && item[key].is_string()) {
+      reply = item[key];
+      break;
+    }
+  return {.status = 200,
+          .content_type = "application/json",
+          .headers = {},
+          .body = json{{"reply", reply}}.dump()};
+}
+
 struct Part {
   std::string value, file_name, mime;
   bool file = false;
@@ -249,6 +382,57 @@ bool is_date(std::string_view s) {  // YYYY-MM-DD, what <input type=date> sends
 
 }  // namespace
 
+bool Api::over_limit(const std::string& key, int per_minute) {
+  const auto now = std::chrono::steady_clock::now();
+  std::lock_guard lock{form_mu_};
+  // ponytail: in-memory, per process, fixed one-minute windows; capped by dropping idle IPs.
+  if (form_posts_.size() > 10000)
+    std::erase_if(form_posts_,
+                  [&](const auto& kv) { return now - kv.second.first > std::chrono::minutes{1}; });
+  auto& [start, n] = form_posts_[key];
+  if (now - start > std::chrono::minutes{1}) start = now, n = 0;
+  return ++n > per_minute;
+}
+
+void Api::chat(const std::string& workflow_id, const WebhookRouter::Match& m, bool test,
+               std::string_view method, std::string_view query, const json& headers,
+               std::string_view body, std::string_view ip, const WebhookDone& done) {
+  const auto& p = m.flow->hooks[m.hook].second.form;
+  if (method != "POST" && query == "widget")  // public code, loaded cross-origin without auth
+    return done({.status = 200,
+                 .content_type = "text/javascript; charset=utf-8",
+                 .headers = {{"cache-control", "no-cache"}},
+                 .body = std::string{kWidget}});
+  if (auto r = unauthorized(p, headers, "chat")) return done(std::move(*r));
+  if (method != "POST") return done(chat_page(p, test));
+
+  if (over_limit("chat:" + std::string{ip}, kChatsPerMinute)) {
+    auto r = chat_error(429, "rate_limited", "Too many messages. Try again in a minute.");
+    r.headers["retry-after"] = "60";
+    return done(std::move(r));
+  }
+  const auto in = json::parse(body, nullptr, false);
+  if (!in.is_object() || !in.contains("message") || !in["message"].is_string() ||
+      !in.contains("sessionId") || !in["sessionId"].is_string() ||
+      in["message"].get_ref<const std::string&>().find_first_not_of(" \t\r\n") ==
+          std::string::npos ||
+      in["message"].get_ref<const std::string&>().size() > 64 * 1024 ||
+      in["sessionId"].get_ref<const std::string&>().size() > 200)
+    return done(chat_error(400, "bad_request", "send {\"sessionId\": string, \"message\": text}"));
+  try {
+    if (!fire(
+            workflow_id, m, test,
+            Item{.json = {{"sessionId", in["sessionId"]}, {"message", in["message"]}},
+                 .binary = {},
+                 .paired = {}},
+            done, [](const std::string&) { return WebhookReply{}; }, chat_reply))
+      return done(chat_error(503, "busy", "The server is busy. Try again in a moment."));
+  } catch (const std::exception& e) {
+    log::error("chat {}: {}", workflow_id, e.what());
+    done(chat_error(500, "internal", "Something went wrong."));
+  }
+}
+
 void Api::form(const std::string& workflow_id, const WebhookRouter::Match& m, bool test,
                std::string_view method, const json& headers, std::string_view body,
                std::string_view ip, const WebhookDone& done) {
@@ -256,33 +440,14 @@ void Api::form(const std::string& workflow_id, const WebhookRouter::Match& m, bo
   const auto header = [&](const char* name) {
     return headers.contains(name) ? headers[name].get<std::string>() : std::string{};
   };
-  if (const auto& a = p.value("basicAuth", json::object()); a.contains("user")) {
-    const auto want =
-        "Basic " + b64(a["user"].get<std::string>() + ":" + a["password"].get<std::string>());
-    if (!same(header("authorization"), want)) {
-      auto r = page(401, "Sign in required", "<p>This form needs a user name and password.</p>");
-      r.headers["www-authenticate"] = "Basic realm=\"form\", charset=\"UTF-8\"";
-      return done(std::move(r));
-    }
-  }
+  if (auto r = unauthorized(p, headers, "form")) return done(std::move(*r));
   if (method != "POST") return done(render(200, p, test));
 
-  {
-    const auto now = std::chrono::steady_clock::now();
-    std::lock_guard lock{form_mu_};
-    // ponytail: in-memory, per process, fixed one-minute windows; capped by dropping idle IPs.
-    if (form_posts_.size() > 10000)
-      std::erase_if(form_posts_, [&](const auto& kv) {
-        return now - kv.second.first > std::chrono::minutes{1};
-      });
-    auto& [start, n] = form_posts_[std::string{ip}];
-    if (now - start > std::chrono::minutes{1}) start = now, n = 0;
-    if (++n > kPostsPerMinute) {
-      auto r = page(429, "Too many submissions",
-                    "<p>Too many submissions from your address. Try again in a minute.</p>");
-      r.headers["retry-after"] = "60";
-      return done(std::move(r));
-    }
+  if (over_limit(std::string{ip}, kPostsPerMinute)) {
+    auto r = page(429, "Too many submissions",
+                  "<p>Too many submissions from your address. Try again in a minute.</p>");
+    r.headers["retry-after"] = "60";
+    return done(std::move(r));
   }
 
   std::map<std::string, Part> parts;
