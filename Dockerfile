@@ -5,7 +5,7 @@
 FROM --platform=$BUILDPLATFORM node:lts-slim AS ui
 RUN npm install -g corepack && corepack enable
 WORKDIR /ui
-COPY ui/package.json ui/pnpm-lock.yaml ./
+COPY ui/package.json ui/pnpm-lock.yaml ui/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY ui/ ./
 RUN pnpm build
