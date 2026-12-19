@@ -1,6 +1,7 @@
 #include "core/mcp.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
@@ -146,6 +147,13 @@ std::string text_of(const json& result) {
   }
   if (out.empty() && result.contains("structuredContent")) out = result["structuredContent"].dump();
   return out;
+}
+
+std::string tool_name(std::string s) {
+  for (auto& c : s)
+    if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') c = '_';
+  if (s.size() > 64) s.resize(64);
+  return s;
 }
 
 }  // namespace sutra::mcp

@@ -987,6 +987,80 @@ paths:
               schema: { $ref: "#/components/schemas/AssistantSettings" }
         "400": { $ref: "#/components/responses/BadRequest" }
 
+  /settings/mcp:
+    get:
+      summary: The MCP server's tokens and read-only tools switch (#96)
+      description: >-
+        POST /mcp (outside /api/v1) is an MCP server on the Streamable HTTP transport: JSON-RPC
+        initialize, ping, tools/list and tools/call, answered as JSON. It takes only the tokens
+        made here, as a bearer token; they do not work on /api/v1, and API tokens and cookies do
+        not work on /mcp. Each executeWorkflowTrigger with exposeViaMcp is a tool (its description
+        and inputSchema); a call runs the workflow with the arguments as its item and returns the
+        last node's items as JSON text. readTools adds list_workflows and get_execution.
+      operationId: getMcpSettings
+      responses:
+        "200":
+          description: Tokens never include the secret
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpSettings" }
+    put:
+      summary: Turn the read-only tools on or off
+      operationId: putMcpSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [readTools]
+              properties:
+                readTools: { type: boolean }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpSettings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /settings/mcp/tokens:
+    post:
+      summary: Create an MCP token; the secret is in this response only
+      operationId: createMcpToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name, token]
+                properties:
+                  id: { type: string }
+                  name: { type: string }
+                  token: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /settings/mcp/tokens/{id}:
+    delete:
+      summary: Revoke an MCP token
+      operationId: deleteMcpToken
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Revoked }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /assistant:
     post:
       summary: Ask the assistant to build or change a workflow
@@ -1264,6 +1338,20 @@ components:
         webhookUrl: { type: string, description: "generic webhook, POSTed {event, workflow, execution, text}; empty = off" }
         throttleMinutes: { type: integer, minimum: 0, maximum: 1440, description: "only the first alert per workflow in this window; 0 = every one" }
         baseUrl: { type: string, description: "for the /executions/{id} link, e.g. https://sutra.example.com" }
+    McpSettings:
+      type: object
+      required: [readTools, tokens]
+      properties:
+        readTools: { type: boolean, description: "also list_workflows and get_execution as tools" }
+        tokens:
+          type: array
+          items:
+            type: object
+            required: [id, name, createdAt]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              createdAt: { type: [string, "null"] }
     AssistantSettings:
       type: object
       required: [credentialId, model, baseUrl]

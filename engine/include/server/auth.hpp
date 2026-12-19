@@ -89,8 +89,11 @@ class Auth {
   Result logout(const Caller& c);
 
   // `sutra token`: directly on the database, so revoking takes effect on the server's next request.
+  // scope "api" works for /api/v1, "mcp" only for /mcp. Returns {id, token}.
   static std::pair<std::string, std::string> create_token(storage::Connection& c,
-                                                          std::string_view name);  // {id, token}
+                                                          std::string_view name,
+                                                          std::string_view scope = "api");
+  static bool token_ok(storage::Connection& c, std::string_view token, std::string_view scope);
   static bool revoke_token(storage::Connection& c, std::string_view id);
   static std::vector<std::string> list_tokens(storage::Connection& c);  // "id\tname\tcreated_at"
 

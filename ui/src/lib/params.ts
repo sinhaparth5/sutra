@@ -59,7 +59,10 @@ export function setKey<T extends Record<string, unknown>>(obj: T, key: string, v
 
 /** "responseMode" → "Response mode". */
 export const labelize = (key: string) => {
-  const s = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
+  const s = key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .replace(/\bmcp\b/, 'MCP')
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 

@@ -2,7 +2,6 @@
 // it answers. Tools are stored workflows run synchronously through ctx.run_workflow; the loop
 // lives inside one node run, so the graph needs no back edges.
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -41,14 +40,6 @@ std::string str_param(const json& p, const char* key) {
   return v.get<std::string>();
 }
 
-// Letters, digits, _ and - (what Anthropic and OpenAI accept), at most 64.
-std::string tool_name(std::string s) {
-  for (auto& c : s)
-    if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') c = '_';
-  if (s.size() > 64) s.resize(64);
-  return s;
-}
-
 struct Tool {
   std::string workflow_id;        // a workflow tool, or
   mcp::Client* server = nullptr;  // an MCP server's tool named `remote`
@@ -78,7 +69,7 @@ std::vector<Tool> tools_of(const json& p, NodeContext& ctx,
       if (n.type == "executeWorkflowTrigger" && n.parameters.contains("inputSchema") &&
           n.parameters["inputSchema"].is_object())
         schema = n.parameters["inputSchema"];
-    auto name = tool_name(str_param(t, "name").empty() ? wf.name : str_param(t, "name"));
+    auto name = mcp::tool_name(str_param(t, "name").empty() ? wf.name : str_param(t, "name"));
     if (name.empty()) name = "tool_" + std::to_string(out.size() + 1);
     if (!names.insert(name).second) throw std::runtime_error("two tools are named " + name);
     auto description = str_param(t, "description");
@@ -100,7 +91,7 @@ std::vector<Tool> tools_of(const json& p, NodeContext& ctx,
       auto schema = t.value("inputSchema", json::object());
       if (!schema.is_object()) schema = json::object();
       schema["type"] = "object";
-      const auto name = tool_name(remote);
+      const auto name = mcp::tool_name(remote);
       if (!names.insert(name).second) throw std::runtime_error("two tools are named " + name);
       out.push_back({.workflow_id = {},
                      .server = servers.back().get(),

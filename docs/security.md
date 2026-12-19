@@ -8,6 +8,7 @@ sutra is a single-user, self-hosted engine. Anyone who can edit a workflow can m
 |---|---|---|
 | `/api/v1/*`, `/api/v1/ws` | login (before setup: nothing but `/auth/status` and `/auth/setup`) | A session cookie from the login page, or `Authorization: Bearer <token>` from `sutra token create`. See [Login](#login). |
 | `/webhook/*`, `/webhook-test/*` | open | Public by design. Per trigger: `headerAuth` (shared header) or `hmac` (HMAC-SHA256 of the body); see [workflow-format.md](workflow-format.md#webhooktrigger-parameters). |
+| `/mcp` | token | Only an MCP token from Settings → MCP server (never a cookie or an API token, and MCP tokens do not work on `/api/v1`). Runs only workflows with **Expose via MCP**. See [sutra as an MCP server](integrations.md#sutra-as-an-mcp-server). |
 | `/healthz`, `/readyz`, `/metrics` | open | No secrets; block `/metrics` at the proxy if you mind. |
 | Editor UI (`/`, `/login`) | open | Static files; the data it shows comes from the API above. |
 | `/oauth2/callback` | open | The single-use random `state` is the proof. |

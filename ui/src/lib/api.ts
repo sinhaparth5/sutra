@@ -114,6 +114,12 @@ export const api = {
   assistantSettings: () => request<Ok<'getAssistantSettings'>>('GET', '/settings/assistant'),
   putAssistantSettings: (body: Ok<'getAssistantSettings'>) =>
     request<Ok<'putAssistantSettings'>>('PUT', '/settings/assistant', { body }),
+  mcpSettings: () => request<Ok<'getMcpSettings'>>('GET', '/settings/mcp'),
+  putMcpSettings: (readTools: boolean) =>
+    request<Ok<'putMcpSettings'>>('PUT', '/settings/mcp', { body: { readTools } }),
+  createMcpToken: (name: string) =>
+    request<{ id: string; name: string; token: string }>('POST', '/settings/mcp/tokens', { body: { name } }),
+  deleteMcpToken: (id: string) => request<void>('DELETE', `/settings/mcp/tokens/${enc(id)}`),
   askAssistant: (body: AssistantAsk) => request<AssistantReply>('POST', '/assistant', { body }),
   nodeTypes: () => request<Ok<'listNodeTypes'>>('GET', '/node-types'),
   workflows: (query: Query<'listWorkflows'> = {}) => request<WorkflowPage>('GET', '/workflows', { query }),

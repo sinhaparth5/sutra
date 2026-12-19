@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { BellRing, Copy, ExternalLink, Link2, Mail, Monitor, Moon, Send, Sun } from 'lucide-react'
+import { BellRing, Copy, ExternalLink, Link2, Mail, Monitor, Moon, Send, Sun, Trash2 } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -32,6 +32,7 @@ export const Route = createFileRoute('/settings')({
 
 const emailQuery = { queryKey: ['settings', 'email'], queryFn: api.emailSettings }
 const alertsQuery = { queryKey: ['settings', 'alerts'], queryFn: api.alertSettings }
+const mcpQuery = { queryKey: ['settings', 'mcp'], queryFn: api.mcpSettings }
 
 function Section(props: { title: string; description: string; children: ReactNode }) {
   return (
@@ -81,6 +82,12 @@ function SettingsPage() {
         description="The model the editor's Assistant uses to build workflows from a description. Your key stays on this server."
       >
         <AssistantForm />
+      </Section>
+      <Section
+        title="MCP server"
+        description="Lets Claude Code, Cursor and other MCP clients run workflows whose “When called by a workflow” trigger has Expose via MCP on. Each client gets its own token."
+      >
+        <McpForm />
       </Section>
       <Section title="Appearance" description="Light matches the default design.">
         <ToggleGroup type="single" variant="outline" value={theme} onValueChange={(v) => v && setTheme(v)}>
@@ -705,5 +712,125 @@ function AssistantFields({ cfg }: { cfg: AssistantSettings }) {
         Save assistant
       </Button>
     </form>
+  )
+}
+
+function CopyButton({ label, text }: { label: string; text: string }) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      aria-label={label}
+      onClick={() => void navigator.clipboard.writeText(text).then(() => toast.success('Copied'))}
+    >
+      <Copy />
+    </Button>
+  )
+}
+
+function McpForm() {
+  const qc = useQueryClient()
+  const { data: cfg } = useQuery(mcpQuery)
+  const [name, setName] = useState('')
+  const [made, setMade] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const url = `${location.origin}/mcp`
+  const add = `claude mcp add --transport http sutra ${url} --header "Authorization: Bearer ${made ?? '<token>'}"`
+
+  const run = async (what: string, f: () => Promise<unknown>) => {
+    setBusy(true)
+    try {
+      await f()
+      await qc.invalidateQueries({ queryKey: mcpQuery.queryKey })
+    } catch (err) {
+      toast.error(`Could not ${what}`, { description: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const create = (e: FormEvent) => {
+    e.preventDefault()
+    void run('create the token', async () => {
+      setMade((await api.createMcpToken(name.trim())).token)
+      setName('')
+    })
+  }
+
+  return (
+    <div className="space-y-5">
+      <Field id="mcp-url" label="Endpoint">
+        <div className="flex gap-2">
+          <Input id="mcp-url" value={url} readOnly />
+          <CopyButton label="Copy endpoint" text={url} />
+        </div>
+      </Field>
+      <label className="flex items-center justify-between gap-4 text-sm">
+        <span>
+          Read-only tools
+          <span className="block text-muted-foreground">Also list workflows and read executions.</span>
+        </span>
+        <Switch
+          aria-label="Read-only tools"
+          checked={cfg?.readTools ?? false}
+          disabled={busy || !cfg}
+          onCheckedChange={(on) => void run('save', () => api.putMcpSettings(on))}
+        />
+      </label>
+      <form onSubmit={create} className="flex items-end gap-2">
+        <div className="flex-1">
+          <Field id="mcp-token-name" label="New token">
+            <Input
+              id="mcp-token-name"
+              value={name}
+              maxLength={100}
+              placeholder="Claude Code on my laptop"
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
+        </div>
+        <Button type="submit" disabled={busy || !name.trim()}>
+          Create token
+        </Button>
+      </form>
+      {made && (
+        <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
+          <p>Copy it now: it is not shown again.</p>
+          <div className="flex gap-2">
+            <Input aria-label="New MCP token" value={made} readOnly className="font-mono" />
+            <CopyButton label="Copy token" text={made} />
+          </div>
+          <p className="text-muted-foreground">Add it to Claude Code:</p>
+          <div className="flex gap-2">
+            <Input aria-label="Claude Code command" value={add} readOnly className="font-mono text-xs" />
+            <CopyButton label="Copy command" text={add} />
+          </div>
+        </div>
+      )}
+      {cfg && cfg.tokens.length > 0 && (
+        <ul aria-label="MCP tokens" className="divide-y rounded-lg border text-sm">
+          {cfg.tokens.map((t) => (
+            <li key={t.id} className="flex items-center justify-between gap-2 px-3 py-2">
+              <span>
+                {t.name}
+                {t.createdAt && (
+                  <span className="ml-2 text-muted-foreground">
+                    {new Date(t.createdAt).toLocaleDateString()}
+                  </span>
+                )}
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Revoke ${t.name}`}
+                disabled={busy}
+                onClick={() => void run('revoke the token', () => api.deleteMcpToken(t.id))}
+              >
+                <Trash2 /> Revoke
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }

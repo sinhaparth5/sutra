@@ -272,9 +272,9 @@ std::string Auth::cookie(const std::string& value, bool secure,
 Auth::Result Auth::check(const Caller& c, bool unsafe) {
   if (c.authorization.starts_with("Bearer ")) {  // no CSRF check: browsers never add this header
     auto r = db_.read();
-    auto s = r->query("SELECT 1 FROM tokens WHERE hash = ?");
-    s.bind(sha256_hex(c.authorization.substr(7)));
-    return s.step() ? Result{} : fail(401, "unknown or revoked API token");
+    return token_ok(*r, c.authorization.substr(7), "api")
+               ? Result{}
+               : fail(401, "unknown or revoked API token");
   }
   Result ok;
   if (!opts_.proxy_header.empty() && !c.proxy_user.empty() && trusted(c.peer)) {
@@ -502,13 +502,22 @@ Auth::Result Auth::logout(const Caller& c) {
 }
 
 std::pair<std::string, std::string> Auth::create_token(storage::Connection& c,
-                                                       std::string_view name) {
+                                                       std::string_view name,
+                                                       std::string_view scope) {
   auto id = uuid_v7();
   auto token = "sutra_" + random_hex(32);
-  c.query(std::format("INSERT INTO tokens(id, name, hash, created_at) VALUES (?, ?, ?, {})", kNow))
-      .bind(id, name, sha256_hex(token))
+  c
+      .query(std::format(
+          "INSERT INTO tokens(id, name, hash, created_at, scope) VALUES (?, ?, ?, {}, ?)", kNow))
+      .bind(id, name, sha256_hex(token), scope)
       .run();
   return {std::move(id), std::move(token)};
+}
+
+bool Auth::token_ok(storage::Connection& c, std::string_view token, std::string_view scope) {
+  return c.query("SELECT 1 FROM tokens WHERE hash = ? AND scope = ?")
+      .bind(sha256_hex(token), scope)
+      .step();
 }
 
 bool Auth::revoke_token(storage::Connection& c, std::string_view id) {

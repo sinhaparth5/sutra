@@ -636,3 +636,20 @@ The `mcp` node (MCP Client) calls tools on any [Model Context Protocol](https://
 As tools for the **AI Agent** node: add the credential under `mcpServers` (`[{credential, tools?}]`). Every tool of the server is offered to the model, or only the names in `tools`. A tool call goes to the server and its text comes back to the model; errors go back as error results, like workflow tools. `toolTimeoutMs` bounds each call.
 
 Not supported yet: the stdio transport (it needs a local process), server-to-client requests (sampling, elicitation) and resources or prompts. A server that keeps its event stream open after answering holds the call until the node's timeout.
+
+## sutra as an MCP server
+
+`POST /mcp` lets Claude Code, Cursor and other MCP clients run your workflows as tools (Streamable HTTP; answers are plain JSON, no stream).
+
+1. In a workflow that starts with **When called by a workflow** (`executeWorkflowTrigger`), turn on **Expose via MCP**, write a **Description** and, ideally, an **Input schema**. The tool's name is the workflow's name (letters, digits, `_` and `-`). A call runs the workflow with the arguments as its one item and returns the last node's items as JSON text; a failed run comes back as an error result with the execution id. Runs are listed as `webhook` executions.
+2. In **Settings → MCP server**, create a token for each client. It is shown once, works only on `/mcp` (not on `/api/v1`), and can be revoked there. **Read-only tools** adds `list_workflows` and `get_execution`.
+3. Connect the client. For Claude Code:
+
+   ```sh
+   claude mcp add --transport http sutra https://sutra.example.com/mcp \
+     --header "Authorization: Bearer <token>"
+   ```
+
+   Other clients take the same URL and header in their MCP config, for example `{"mcpServers": {"sutra": {"type": "http", "url": "https://sutra.example.com/mcp", "headers": {"Authorization": "Bearer <token>"}}}}`.
+
+A call waits up to 120 seconds for the run. Requests carrying an `Origin` other than the server's own are refused.

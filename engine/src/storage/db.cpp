@@ -314,6 +314,9 @@ CREATE TABLE workflow_versions(
 DROP INDEX executions_started;
 CREATE INDEX executions_started_status ON executions(started_at, status, finished_at);
 )sql",
+    // v14: MCP server (#96). A token works for /api/v1 (scope 'api', `sutra token`) or for /mcp
+    // ('mcp', made in Settings), never both, so an AI client's token cannot edit workflows.
+    "ALTER TABLE tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'api';",
 };
 }  // namespace
 

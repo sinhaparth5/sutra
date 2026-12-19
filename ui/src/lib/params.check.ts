@@ -38,6 +38,7 @@ eq(setKey({ a: 1, b: 2 }, 'a', undefined), { b: 2 })
 eq(setKey({ a: 1 }, 'b', false), { a: 1, b: false })
 eq(labelize('responseMode'), 'Response mode')
 eq(labelize('url'), 'Url')
+eq(labelize('exposeViaMcp'), 'Expose via MCP')
 
 eq(exprFor(['user', 'id']), '{{ $json.user.id }}')
 eq(exprFor(['a b', 0, 'x']), '{{ $json["a b"][0].x }}')

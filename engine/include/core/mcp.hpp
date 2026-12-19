@@ -49,4 +49,8 @@ class Client {
 // JSON, one per line; structuredContent when there is no content.
 std::string text_of(const nlohmann::json& result);
 
+// A tool name from any text: letters, digits, _ and - (what Anthropic and OpenAI accept), at most
+// 64; anything else becomes _.
+std::string tool_name(std::string s);
+
 }  // namespace sutra::mcp

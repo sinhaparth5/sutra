@@ -77,7 +77,9 @@ class Api {
   // names to values. /form/... and /form-test/...: a formTrigger's page (GET) and submissions
   // (POST, rate limited per `ip`), answered as HTML (api_forms.cpp). /chat/... and /chat-test/...:
   // a chatTrigger's page (GET), embed script (GET ?widget) and messages (POST {sessionId,
-  // message} -> {reply}, rate limited per `ip`).
+  // message} -> {reply}, rate limited per `ip`). /mcp: the MCP server (Streamable HTTP, JSON-RPC
+  // answered as JSON) for an MCP token: each executeWorkflowTrigger with exposeViaMcp is a tool,
+  // and list_workflows / get_execution when Settings switches them on.
   void webhook(std::string_view method, std::string_view target, const nlohmann::json& headers,
                std::string_view body, WebhookDone done, std::string_view ip = {});
   std::string client_ip(const Caller& c) const {
@@ -142,6 +144,12 @@ class Api {
   ApiResponse put_alert_settings(const Req& rq);
   ApiResponse test_alert(const Req& rq);
   Alerts& alerts() const;
+  // api_mcp.cpp (#96): /settings/mcp, its tokens (scope "mcp") and the read-only tools switch.
+  ApiResponse get_mcp_settings(const Req& rq);
+  ApiResponse put_mcp_settings(const Req& rq);
+  ApiResponse create_mcp_token(const Req& rq);
+  ApiResponse delete_mcp_token(const Req& rq);
+  bool mcp_read_tools();
   // api_assistant.cpp (#104): the editor's chat assistant.
   ApiResponse get_assistant_settings(const Req& rq);
   ApiResponse put_assistant_settings(const Req& rq);
@@ -234,6 +242,8 @@ class Api {
   void chat(const std::string& workflow_id, const WebhookRouter::Match& m, bool test,
             std::string_view method, std::string_view query, const nlohmann::json& headers,
             std::string_view body, std::string_view ip, const WebhookDone& done);
+  void mcp(std::string_view method, const nlohmann::json& headers, std::string_view body,
+           const WebhookDone& done);
   // Counts one post from `key` (a client IP, prefixed per page kind) in its current minute; true
   // once it is over `per_minute`.
   bool over_limit(const std::string& key, int per_minute);

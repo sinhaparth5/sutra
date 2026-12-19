@@ -472,6 +472,10 @@ Items Executor::run_workflow(const std::string& id, Items items, std::stop_token
     throw std::runtime_error("sub-workflow \"" + wf.name + "\" " +
                              (res.status == "CANCELED" ? "was canceled" : "failed: " + res.error) +
                              " (execution " + res.id + ")");
+  return final_items(res);
+}
+
+Items final_items(const ExecutionResult& res) {
   const NodeRun* last = nullptr;
   for (const auto& [_, n] : res.nodes)
     if (n.status == "SUCCESS" && item_count(n.outputs) > 0 &&

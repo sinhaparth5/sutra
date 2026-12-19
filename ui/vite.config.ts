@@ -62,6 +62,7 @@ export default defineConfig({
       '/webhook-test': engine,
       '/chat': engine,
       '/chat-test': engine,
+      '/mcp': engine,
       '/oauth2': engine,
     },
   },

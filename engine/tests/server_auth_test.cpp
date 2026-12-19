@@ -105,6 +105,15 @@ TEST_CASE("auth: every route needs a session or token, even before the account e
       .get();
   CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.authorization = "Bearer " + tok}).status ==
         401);
+  // An MCP token (#96) is only for /mcp.
+  const auto mcp = f.writer
+                       .submit([](sutra::storage::Connection& c) {
+                         return Auth::create_token(c, "claude", "mcp");
+                       })
+                       .get()
+                       .second;
+  CHECK(f.api.handle("GET", "/api/v1/workflows", "", {.authorization = "Bearer " + mcp}).status ==
+        401);
 
   // Session: login sets an HttpOnly SameSite=Strict cookie; logout invalidates it.
   CHECK(f.login("wrong").status == 401);

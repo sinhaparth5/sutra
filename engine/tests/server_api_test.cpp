@@ -1715,3 +1715,127 @@ TEST_CASE("api: chatTrigger page, widget, replies, auth and rate limit", "[api][
   r = send("/chat-test/" + aid + "/a", msg("t"), auth, "10.0.0.3");
   CHECK(json::parse(r.body) == json{{"reply", "you said t (s1)"}});
 }
+
+TEST_CASE("api: MCP server lists exposed workflows as tools and runs them", "[api][mcp]") {
+  Server s;
+  const auto rpc = [&](json body, std::string token, json headers = json::object(),
+                       std::string_view method = "POST") {
+    if (!token.empty()) headers["authorization"] = "Bearer " + token;
+    auto p = std::make_shared<std::promise<sutra::server::WebhookReply>>();
+    auto f = p->get_future();
+    s.api.webhook(method, "/mcp", headers, body.is_string() ? body.get<std::string>() : body.dump(),
+                  [p](sutra::server::WebhookReply r) { p->set_value(std::move(r)); });
+    REQUIRE(f.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+    return f.get();
+  };
+  const auto call = [](int id, std::string method, json params = json::object()) {
+    return json{{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}};
+  };
+  // An executeWorkflowTrigger -> `code`, exposed or not.
+  const auto flow = [](std::string name, json trigger, std::string code) {
+    return json{
+        {"version", 1},
+        {"name", std::move(name)},
+        {"nodes",
+         {{{"id", "t"},
+           {"name", "Start"},
+           {"type", "executeWorkflowTrigger"},
+           {"parameters", std::move(trigger)}},
+          {{"id", "c"}, {"name", "Code"}, {"type", "code"}, {"parameters", {{"code", code}}}}}},
+        {"edges", {{{"source", "t"}, {"target", "c"}}}}};
+  };
+  const json schema = {{"type", "object"}, {"properties", {{"a", {{"type", "number"}}}}}};
+  REQUIRE(s.call("POST", "/api/v1/workflows",
+                 {{"definition", flow("Add one!",
+                                      {{"exposeViaMcp", true},
+                                       {"description", "Adds one to a."},
+                                       {"inputSchema", schema}},
+                                      "return [{sum: $input.first().json.a + 1}]")}})
+              .first == 201);
+  REQUIRE(s.call("POST", "/api/v1/workflows",
+                 {{"definition", flow("Hidden", json::object(), "return [{n: 1}]")}})
+              .first == 201);
+  REQUIRE(
+      s.call("POST", "/api/v1/workflows",
+             {{"definition", flow("Boom", {{"exposeViaMcp", true}}, "throw new Error('nope')")}})
+          .first == 201);
+
+  // Tokens: made and revoked in Settings, shown once.
+  auto [st, made] = s.call("POST", "/api/v1/settings/mcp/tokens", {{"name", "Claude Code"}});
+  REQUIRE(st == 201);
+  const std::string token = made["token"];
+  CHECK(token.starts_with("sutra_"));
+  auto [gst, cfg] = s.call("GET", "/api/v1/settings/mcp");
+  CHECK(cfg["readTools"] == false);
+  REQUIRE(cfg["tokens"].size() == 1);
+  CHECK(cfg["tokens"][0]["name"] == "Claude Code");
+  CHECK(!cfg["tokens"][0].contains("token"));
+  CHECK(s.call("POST", "/api/v1/settings/mcp/tokens", {{"name", ""}}).first == 400);
+
+  // Auth: an MCP token only; a foreign Origin is refused even with one.
+  auto r = rpc(call(1, "initialize", {{"protocolVersion", "2025-06-18"}}), "");
+  CHECK(r.status == 401);
+  CHECK(r.headers["www-authenticate"] == "Bearer");
+  CHECK(rpc(call(1, "ping"), "sutra_nope").status == 401);
+  CHECK(rpc(call(1, "ping"), token, {{"origin", "https://evil.example"}, {"host", "sutra.test"}})
+            .status == 403);
+  CHECK(rpc(call(1, "ping"), token, {{"origin", "http://sutra.test"}, {"host", "sutra.test"}})
+            .status == 200);
+  CHECK(rpc(json(""), token, json::object(), "GET").status == 405);
+
+  r = rpc(call(1, "initialize", {{"protocolVersion", "2025-06-18"}}), token);
+  REQUIRE(r.status == 200);
+  auto j = json::parse(r.body);
+  CHECK(j["id"] == 1);
+  CHECK(j["result"]["protocolVersion"] == "2025-06-18");
+  CHECK(j["result"]["serverInfo"]["name"] == "sutra");
+  CHECK(j["result"]["capabilities"].contains("tools"));
+  CHECK(json::parse(rpc(call(1, "initialize", {{"protocolVersion", "1999-01-01"}}), token)
+                        .body)["result"]["protocolVersion"] == "2025-11-25");
+  r = rpc(json{{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}}, token);
+  CHECK(r.status == 202);
+  CHECK(r.body.empty());
+  CHECK(json::parse(rpc(json("{"), token).body)["error"]["code"] == -32700);
+  CHECK(json::parse(rpc(call(2, "resources/list"), token).body)["error"]["code"] == -32601);
+
+  j = json::parse(rpc(call(3, "tools/list"), token).body)["result"]["tools"];
+  REQUIRE(j.size() == 2);
+  CHECK(j[0]["name"] == "Add_one_");
+  CHECK(j[0]["description"] == "Adds one to a.");
+  CHECK(j[0]["inputSchema"] == schema);
+  CHECK(j[1]["name"] == "Boom");
+  CHECK(j[1]["description"] == "Runs the sutra workflow \"Boom\".");
+
+  j = json::parse(
+      rpc(call(4, "tools/call", {{"name", "Add_one_"}, {"arguments", {{"a", 41}}}}), token).body);
+  CHECK(j["id"] == 4);
+  CHECK(j["result"]["isError"] == false);
+  CHECK(json::parse(j["result"]["content"][0]["text"].get<std::string>()) ==
+        json::array({{{"sum", 42}}}));
+  j = json::parse(rpc(call(5, "tools/call", {{"name", "Boom"}}), token).body);
+  CHECK(j["result"]["isError"] == true);
+  CHECK(j["result"]["content"][0]["text"].get<std::string>().find("nope") != std::string::npos);
+  CHECK(
+      json::parse(rpc(call(6, "tools/call", {{"name", "Hidden"}}), token).body)["error"]["code"] ==
+      -32602);
+
+  // Read-only tools: off until Settings turns them on.
+  CHECK(json::parse(rpc(call(7, "tools/call", {{"name", "list_workflows"}}), token).body)
+            .contains("error"));
+  CHECK(s.call("PUT", "/api/v1/settings/mcp", {{"readTools", true}}).second["readTools"] == true);
+  CHECK(json::parse(rpc(call(8, "tools/list"), token).body)["result"]["tools"].size() == 4);
+  j = json::parse(rpc(call(9, "tools/call", {{"name", "list_workflows"}}), token).body);
+  CHECK(j["result"]["isError"] == false);
+  CHECK(json::parse(j["result"]["content"][0]["text"].get<std::string>())["items"].size() == 3);
+  j = json::parse(
+      rpc(call(10, "tools/call", {{"name", "get_execution"}, {"arguments", {{"id", "nope"}}}}),
+          token)
+          .body);
+  CHECK(j["result"]["isError"] == true);
+
+  // Revoked: the next request fails.
+  CHECK(s.call("DELETE", "/api/v1/settings/mcp/tokens/" + cfg["tokens"][0]["id"].get<std::string>())
+            .first == 204);
+  CHECK(rpc(call(11, "ping"), token).status == 401);
+  CHECK(s.call("DELETE", "/api/v1/settings/mcp/tokens/nope").first == 404);
+}

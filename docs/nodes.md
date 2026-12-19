@@ -166,6 +166,8 @@ Behaviour: [workflow-format.md](workflow-format.md#executecommand-parameters).
 
 | Parameter | Type | Required |
 |---|---|---|
+| `description` | string |  |
+| `exposeViaMcp` | boolean |  |
 | `inputSchema` | any |  |
 
 ## fileTrigger

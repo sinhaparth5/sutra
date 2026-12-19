@@ -177,8 +177,13 @@ std::map<std::string_view, Native> natives() {
       // Started by executeWorkflow / a failed run's errorWorkflow with their items; run directly,
       // manual triggers.
       // inputSchema: JSON Schema of the item it takes, which aiAgent gives the model for this
-      // workflow as a tool.
-      {"executeWorkflowTrigger", {{{"inputSchema", json::object()}}, native<manual_trigger>}},
+      // workflow as a tool. exposeViaMcp: also a tool of the server's /mcp endpoint, described by
+      // description.
+      {"executeWorkflowTrigger",
+       {{{"inputSchema", json::object()},
+         {"exposeViaMcp", {{"type", "boolean"}}},
+         {"description", {{"type", "string"}}}},
+        native<manual_trigger>}},
       {"errorTrigger", {json::object(), native<manual_trigger>}},
       {"if", {group["properties"], native<if_node>}},
       {"filter", {group["properties"], native<filter_node>}},

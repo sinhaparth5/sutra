@@ -66,6 +66,10 @@ struct ExecutionResult {
   std::map<std::string, NodeRun> nodes;  // by node id; only nodes reachable from `start`
 };
 
+// What a finished run returns to its caller (executeWorkflow, an MCP tool call): every item of the
+// last node that finished with output.
+Items final_items(const ExecutionResult& res);
+
 // EXECUTION_STARTED, NODE_RUNNING, NODE_COMPLETED, NODE_FAILED, EXECUTION_FINISHED.
 // NODE_COMPLETED / NODE_FAILED data: status, items (total), itemCount {port: n}, durationMs, error,
 // logs (when any).

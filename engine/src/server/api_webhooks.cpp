@@ -154,6 +154,7 @@ void Api::webhook(std::string_view method, std::string_view target, const json& 
       if (j > i) seg.push_back(url_decode(path.substr(i, j - i)));
       i = j + 1;
     }
+    if (seg.size() == 1 && seg[0] == "mcp") return mcp(method, headers, body, done);
     if (!seg.empty() &&
         (seg[0] == "form" || seg[0] == "form-test" || seg[0] == "chat" || seg[0] == "chat-test")) {
       const bool test = seg[0].ends_with("-test");

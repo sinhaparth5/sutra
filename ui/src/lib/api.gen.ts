@@ -252,7 +252,7 @@ export interface paths {
     put?: never
     /**
      * Listen for test events for 120 s
-     * @description Registers the saved definition's webhookTriggers under `/webhook-test/{id}/{path}` and its formTriggers under `/form-test/{id}/{path}`, active or not, for 120 s (calling again restarts the window). Events run with mode `test`. 400 `no_webhook` when the workflow has no enabled webhookTrigger or formTrigger.
+     * @description Registers the saved definition's webhookTriggers under `/webhook-test/{id}/{path}`, its formTriggers under `/form-test/{id}/{path}` and its chatTriggers under `/chat-test/{id}/{path}`, active or not, for 120 s (calling again restarts the window). Events run with mode `test`. 400 `no_webhook` when the workflow has no enabled webhookTrigger, formTrigger or chatTrigger.
      */
     post: operations['listenWebhookTest']
     delete?: never
@@ -735,6 +735,61 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/settings/mcp': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The MCP server's tokens and read-only tools switch (#96)
+     * @description POST /mcp (outside /api/v1) is an MCP server on the Streamable HTTP transport: JSON-RPC initialize, ping, tools/list and tools/call, answered as JSON. It takes only the tokens made here, as a bearer token; they do not work on /api/v1, and API tokens and cookies do not work on /mcp. Each executeWorkflowTrigger with exposeViaMcp is a tool (its description and inputSchema); a call runs the workflow with the arguments as its item and returns the last node's items as JSON text. readTools adds list_workflows and get_execution.
+     */
+    get: operations['getMcpSettings']
+    /** Turn the read-only tools on or off */
+    put: operations['putMcpSettings']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/settings/mcp/tokens': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Create an MCP token; the secret is in this response only */
+    post: operations['createMcpToken']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/settings/mcp/tokens/{id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /** Revoke an MCP token */
+    delete: operations['deleteMcpToken']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/assistant': {
     parameters: {
       query?: never
@@ -853,6 +908,15 @@ export interface components {
       throttleMinutes: number
       /** @description for the /executions/{id} link, e.g. https://sutra.example.com */
       baseUrl: string
+    }
+    McpSettings: {
+      /** @description also list_workflows and get_execution as tools */
+      readTools: boolean
+      tokens: {
+        id: string
+        name: string
+        createdAt: string | null
+      }[]
     }
     AssistantSettings: {
       /** @description an anthropicApiKey or openaiApiKey credential; empty = an Ollama server */
@@ -2652,6 +2716,105 @@ export interface operations {
         }
       }
       400: components['responses']['BadRequest']
+    }
+  }
+  getMcpSettings: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Tokens never include the secret */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['McpSettings']
+        }
+      }
+    }
+  }
+  putMcpSettings: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          readTools: boolean
+        }
+      }
+    }
+    responses: {
+      /** @description Saved */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['McpSettings']
+        }
+      }
+      400: components['responses']['BadRequest']
+    }
+  }
+  createMcpToken: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          name: string
+        }
+      }
+    }
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            id: string
+            name: string
+            token: string
+          }
+        }
+      }
+      400: components['responses']['BadRequest']
+    }
+  }
+  deleteMcpToken: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Revoked */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      404: components['responses']['NotFound']
     }
   }
   askAssistant: {
