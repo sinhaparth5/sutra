@@ -1,0 +1,61 @@
+{
+  "description": "Append every POSTed JSON body as a row in a spreadsheet.",
+  "tags": ["webhook", "google"],
+  "workflow": {
+    "version": 1,
+    "name": "Webhook to Google Sheets",
+    "nodes": [
+      {
+        "id": "n1",
+        "name": "Webhook",
+        "type": "webhookTrigger",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "parameters": {
+          "path": "sheet-row",
+          "method": "POST"
+        }
+      },
+      {
+        "id": "n2",
+        "name": "Append row",
+        "type": "googleSheets.appendRow",
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "parameters": {
+          "credential": "",
+          "spreadsheetId": "YOUR_SPREADSHEET_ID",
+          "range": "Sheet1",
+          "values": ["{{ $now }}", "{{ $json.body.name }}", "{{ $json.body.email }}"]
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "n1",
+        "sourcePort": "main",
+        "target": "n2",
+        "targetPort": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "note1",
+        "text": "**Setup**\n\n- Connect Google on *Append row*\n- Paste the spreadsheet id from its URL\n- POST `{\"name\": ..., \"email\": ...}` to `/webhook/sheet-row`",
+        "position": {
+          "x": 0,
+          "y": -220
+        },
+        "size": {
+          "width": 320,
+          "height": 180
+        },
+        "color": "yellow"
+      }
+    ]
+  }
+}

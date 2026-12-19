@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   LayoutGrid,
+  LayoutTemplate,
   MoreHorizontal,
   Plus,
   Search,
@@ -38,6 +39,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { TemplateGallery } from '@/components/template-gallery'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { WorkflowListItem } from '@/lib/api'
@@ -82,6 +84,9 @@ function WorkflowsPage() {
   const [deleting, setDeleting] = useState<{ w?: WorkflowListItem; open: boolean }>({ open: false })
   const [dragging, setDragging] = useState(false)
   const file = useRef<HTMLInputElement>(null)
+  const [gallery, setGallery] = useState(false)
+  const open = (w: { id: string }) =>
+    void navigate({ to: '/workflows/$workflowId', params: { workflowId: w.id } })
 
   const all = data?.items ?? []
   const rows = applyView(all, filters, sort)
@@ -213,6 +218,9 @@ function WorkflowsPage() {
               hidden
               onChange={(e) => void importFiles(e.target.files).then(() => (e.target.value = ''))}
             />
+            <Button variant="outline" size="sm" onClick={() => setGallery(true)}>
+              <LayoutTemplate /> Templates
+            </Button>
             <Button variant="outline" size="sm" onClick={() => file.current?.click()}>
               <Upload /> Import
             </Button>
@@ -230,14 +238,14 @@ function WorkflowsPage() {
                   onClick={() =>
                     create.mutate(
                       { version: 1, name: 'Untitled workflow', nodes: [], edges: [] },
-                      {
-                        onSuccess: (w) =>
-                          void navigate({ to: '/workflows/$workflowId', params: { workflowId: w.id } }),
-                      },
+                      { onSuccess: open },
                     )
                   }
                 >
                   <Plus /> New workflow
+                </Button>
+                <Button variant="outline" onClick={() => setGallery(true)}>
+                  <LayoutTemplate /> Start from a template
                 </Button>
                 <Button variant="outline" onClick={() => file.current?.click()}>
                   <Upload /> Import JSON
@@ -263,6 +271,12 @@ function WorkflowsPage() {
           </EmptyState>
         )}
       </Page>
+
+      <TemplateGallery
+        open={gallery}
+        onOpenChange={setGallery}
+        onPick={(t) => create.mutate(t.workflow, { onSuccess: open })}
+      />
 
       <Dialog open={deleting.open} onOpenChange={(open) => setDeleting((d) => ({ ...d, open }))}>
         <DialogContent>

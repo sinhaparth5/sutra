@@ -1,0 +1,103 @@
+{
+  "description": "Remember what was already seen in a data table and only pass new items on.",
+  "tags": ["rss", "tables", "slack"],
+  "workflow": {
+    "version": 1,
+    "name": "Dedupe a feed with a data table",
+    "nodes": [
+      {
+        "id": "n1",
+        "name": "Feed",
+        "type": "rssTrigger",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "parameters": {
+          "url": "https://github.blog/feed/",
+          "pollMinutes": 15
+        }
+      },
+      {
+        "id": "n2",
+        "name": "Seen before?",
+        "type": "dataTable",
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "parameters": {
+          "operation": "exists",
+          "table": "seen",
+          "filterColumn": "guid",
+          "filterValue": "{{ $json.id }}"
+        }
+      },
+      {
+        "id": "n3",
+        "name": "Remember",
+        "type": "dataTable",
+        "position": {
+          "x": 600,
+          "y": 0
+        },
+        "parameters": {
+          "operation": "insert",
+          "table": "seen",
+          "values": {
+            "guid": "{{ $json.id }}"
+          }
+        }
+      },
+      {
+        "id": "n4",
+        "name": "Post to Slack",
+        "type": "slack.postMessage",
+        "position": {
+          "x": 900,
+          "y": 0
+        },
+        "parameters": {
+          "credential": "",
+          "channel": "#news",
+          "text": "{{ $json.title }} {{ $json.link }}"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "n1",
+        "sourcePort": "main",
+        "target": "n2",
+        "targetPort": 0
+      },
+      {
+        "source": "n2",
+        "sourcePort": "false",
+        "target": "n3",
+        "targetPort": 0
+      },
+      {
+        "source": "n2",
+        "sourcePort": "false",
+        "target": "n4",
+        "targetPort": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "note1",
+        "text": "**Setup**\n\n- On the Tables page, create a table `seen` with a unique string column `guid`\n- Add a Slack token on *Post to Slack*",
+        "position": {
+          "x": 0,
+          "y": -220
+        },
+        "size": {
+          "width": 320,
+          "height": 180
+        },
+        "color": "yellow"
+      }
+    ]
+  }
+}

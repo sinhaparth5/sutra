@@ -1,0 +1,88 @@
+{
+  "description": "Answer every Telegram message with an LLM reply.",
+  "tags": ["telegram", "ai"],
+  "workflow": {
+    "version": 1,
+    "name": "Telegram AI bot",
+    "nodes": [
+      {
+        "id": "n1",
+        "name": "Telegram",
+        "type": "telegramTrigger",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "parameters": {
+          "credential": ""
+        }
+      },
+      {
+        "id": "n2",
+        "name": "Reply",
+        "type": "openai.chatCompletion",
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "parameters": {
+          "credential": "",
+          "model": "gpt-4o-mini",
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a friendly, concise assistant."
+            },
+            {
+              "role": "user",
+              "content": "{{ $json.body.message.text }}"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n3",
+        "name": "Send",
+        "type": "telegram.sendMessage",
+        "position": {
+          "x": 600,
+          "y": 0
+        },
+        "parameters": {
+          "credential": "",
+          "chatId": "{{ $node[\"Telegram\"].json.body.message.chat.id }}",
+          "text": "{{ $json.choices[0].message.content }}"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "n1",
+        "sourcePort": "main",
+        "target": "n2",
+        "targetPort": 0
+      },
+      {
+        "source": "n2",
+        "sourcePort": "main",
+        "target": "n3",
+        "targetPort": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "note1",
+        "text": "**Setup**\n\n- Create a bot with @BotFather and add its token on *Telegram* and *Send*\n- Add an OpenAI key on *Reply*\n- Set `SUTRA_PUBLIC_URL`, then activate",
+        "position": {
+          "x": 0,
+          "y": -220
+        },
+        "size": {
+          "width": 320,
+          "height": 180
+        },
+        "color": "yellow"
+      }
+    ]
+  }
+}

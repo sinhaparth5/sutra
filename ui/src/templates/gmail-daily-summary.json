@@ -1,0 +1,155 @@
+{
+  "description": "Every morning, summarize yesterday's unread mail with an LLM and email the digest.",
+  "tags": ["schedule", "google", "ai", "email"],
+  "workflow": {
+    "version": 1,
+    "name": "Daily Gmail summary",
+    "nodes": [
+      {
+        "id": "n1",
+        "name": "Every morning",
+        "type": "scheduleTrigger",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "parameters": {
+          "cron": "0 8 * * *"
+        }
+      },
+      {
+        "id": "n2",
+        "name": "Unread mail",
+        "type": "gmail.searchMessages",
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "parameters": {
+          "credential": "",
+          "query": "is:unread newer_than:1d",
+          "maxResults": 50
+        }
+      },
+      {
+        "id": "n3",
+        "name": "Get message",
+        "type": "gmail.getMessage",
+        "position": {
+          "x": 600,
+          "y": 0
+        },
+        "parameters": {
+          "credential": "",
+          "messageId": "{{ $json.id }}",
+          "format": "metadata"
+        }
+      },
+      {
+        "id": "n4",
+        "name": "Join snippets",
+        "type": "aggregate",
+        "position": {
+          "x": 900,
+          "y": 0
+        },
+        "parameters": {
+          "fields": [
+            {
+              "field": "snippet",
+              "operation": "concatenate",
+              "as": "snippets",
+              "separator": "\n---\n"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n5",
+        "name": "Summarize",
+        "type": "openai.chatCompletion",
+        "position": {
+          "x": 1200,
+          "y": 0
+        },
+        "parameters": {
+          "credential": "",
+          "model": "gpt-4o-mini",
+          "messages": [
+            {
+              "role": "system",
+              "content": "Summarize these emails as a short bulleted digest. Flag anything that needs a reply."
+            },
+            {
+              "role": "user",
+              "content": "{{ $json.snippets }}"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n6",
+        "name": "Email digest",
+        "type": "resend.sendEmail",
+        "position": {
+          "x": 1500,
+          "y": 0
+        },
+        "parameters": {
+          "credential": "",
+          "from": "sutra <digest@yourdomain.com>",
+          "to": ["you@example.com"],
+          "subject": "Your mail digest for {{ $today.slice(0, 10) }}",
+          "text": "{{ $json.choices[0].message.content }}"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "n1",
+        "sourcePort": "main",
+        "target": "n2",
+        "targetPort": 0
+      },
+      {
+        "source": "n2",
+        "sourcePort": "main",
+        "target": "n3",
+        "targetPort": 0
+      },
+      {
+        "source": "n3",
+        "sourcePort": "main",
+        "target": "n4",
+        "targetPort": 0
+      },
+      {
+        "source": "n4",
+        "sourcePort": "main",
+        "target": "n5",
+        "targetPort": 0
+      },
+      {
+        "source": "n5",
+        "sourcePort": "main",
+        "target": "n6",
+        "targetPort": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "note1",
+        "text": "**Setup**\n\n- Connect Google on both Gmail nodes\n- Add an OpenAI key on *Summarize*\n- Add a Resend key and your addresses on *Email digest*",
+        "position": {
+          "x": 0,
+          "y": -220
+        },
+        "size": {
+          "width": 320,
+          "height": 180
+        },
+        "color": "yellow"
+      }
+    ]
+  }
+}

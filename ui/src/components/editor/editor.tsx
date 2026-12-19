@@ -40,6 +40,7 @@ import {
   Sparkles,
   Trash2,
   X,
+  LayoutTemplate,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
@@ -51,6 +52,7 @@ import { Assistant } from '@/components/editor/assistant'
 import { History } from '@/components/editor/history'
 import { NodePalette } from '@/components/editor/node-palette'
 import { Shortcuts } from '@/components/editor/shortcuts'
+import { TemplateGallery } from '@/components/template-gallery'
 import { NoteNode } from '@/components/editor/note-node'
 import { WorkflowEdge, WorkflowNode } from '@/components/editor/workflow-node'
 import { Badge } from '@/components/ui/badge'
@@ -164,6 +166,7 @@ function Canvas({ workflow, types, replay }: Props) {
   const [help, setHelp] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [assistantOpen, setAssistantOpen] = useState(false)
+  const [gallery, setGallery] = useState(false)
   const [inspecting, setInspecting] = useState<string>()
   const [tip, setTip] = useState<{ x: number; y: number; text: string }>()
   const wrapper = useRef<HTMLDivElement>(null)
@@ -799,11 +802,25 @@ function Canvas({ workflow, types, replay }: Props) {
                       <Sparkles />
                       Describe what to build
                     </Button>
+                    <Button variant="outline" onClick={() => setGallery(true)}>
+                      <LayoutTemplate />
+                      Use a template
+                    </Button>
                   </div>
                 </div>
               </div>
             )}
             <Shortcuts open={help} onOpenChange={setHelp} />
+            {!ro && (
+              <TemplateGallery
+                open={gallery}
+                onOpenChange={setGallery}
+                onPick={(t) => {
+                  setGallery(false)
+                  applyProposal(t.workflow)
+                }}
+              />
+            )}
             {!ro && (
               <History workflow={workflow} dirty={dirty} open={historyOpen} onOpenChange={setHistoryOpen} />
             )}

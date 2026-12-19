@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -109,4 +110,21 @@ TEST_CASE("parse errors come back as a diagnostic") {
   REQUIRE(ds.size() == 1);
   CHECK(ds[0].path == "nodes[0].name");
   CHECK(ds[0].message == "is required");
+}
+
+TEST_CASE("every workflow template in ui/src/templates validates", "[validate][templates]") {
+  int count = 0;
+  for (const auto& e :
+       std::filesystem::directory_iterator{SUTRA_EXAMPLES_DIR "/../ui/src/templates"}) {
+    std::ifstream f{e.path()};
+    const auto t = nlohmann::json::parse(f);
+    INFO(e.path().filename().string());
+    REQUIRE(t["description"].is_string());
+    REQUIRE(t["tags"].is_array());
+    const auto diags = validate_workflow(t["workflow"].dump());
+    for (const auto& d : diags) UNSCOPED_INFO(d.path << ": " << d.message);
+    CHECK_FALSE(has_errors(diags));
+    ++count;
+  }
+  CHECK(count >= 8);
 }

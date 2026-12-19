@@ -1,0 +1,60 @@
+{
+  "description": "Post every new entry of a feed to a Slack channel.",
+  "tags": ["rss", "slack"],
+  "workflow": {
+    "version": 1,
+    "name": "RSS to Slack",
+    "nodes": [
+      {
+        "id": "n1",
+        "name": "Feed",
+        "type": "rssTrigger",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "parameters": {
+          "url": "https://github.blog/feed/",
+          "pollMinutes": 15
+        }
+      },
+      {
+        "id": "n2",
+        "name": "Post to Slack",
+        "type": "slack.postMessage",
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "parameters": {
+          "credential": "",
+          "channel": "#news",
+          "text": "*{{ $json.title }}*\n{{ $json.link }}"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "n1",
+        "sourcePort": "main",
+        "target": "n2",
+        "targetPort": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "note1",
+        "text": "**Setup**\n\n- Set the feed URL\n- Add a Slack bot token on *Post to Slack* and pick the channel\n- Activate: the first poll only remembers what is in the feed",
+        "position": {
+          "x": 0,
+          "y": -220
+        },
+        "size": {
+          "width": 320,
+          "height": 180
+        },
+        "color": "yellow"
+      }
+    ]
+  }
+}

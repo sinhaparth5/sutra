@@ -1,0 +1,88 @@
+{
+  "description": "Mirror newly opened GitHub issues into a Linear team.",
+  "tags": ["github", "linear"],
+  "workflow": {
+    "version": 1,
+    "name": "GitHub issue to Linear",
+    "nodes": [
+      {
+        "id": "n1",
+        "name": "GitHub",
+        "type": "githubTrigger",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "parameters": {
+          "credential": "",
+          "owner": "your-org",
+          "repo": "your-repo",
+          "events": ["issues"]
+        }
+      },
+      {
+        "id": "n2",
+        "name": "Opened?",
+        "type": "if",
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "parameters": {
+          "conditions": [
+            {
+              "left": "{{ $json.body.action }}",
+              "operator": "eq",
+              "right": "opened",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n3",
+        "name": "Create issue",
+        "type": "linear.createIssue",
+        "position": {
+          "x": 600,
+          "y": 0
+        },
+        "parameters": {
+          "credential": "",
+          "teamId": "YOUR_TEAM_ID",
+          "title": "{{ $json.body.issue.title }}",
+          "description": "{{ $json.body.issue.body }}\n\nFrom {{ $json.body.issue.html_url }}"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "n1",
+        "sourcePort": "main",
+        "target": "n2",
+        "targetPort": 0
+      },
+      {
+        "source": "n2",
+        "sourcePort": "true",
+        "target": "n3",
+        "targetPort": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "note1",
+        "text": "**Setup**\n\n- Add a GitHub token with `admin:repo_hook` and set owner and repo\n- Add a Linear API key and your team id\n- Set `SUTRA_PUBLIC_URL` so GitHub can reach this server, then activate",
+        "position": {
+          "x": 0,
+          "y": -220
+        },
+        "size": {
+          "width": 320,
+          "height": 180
+        },
+        "color": "yellow"
+      }
+    ]
+  }
+}

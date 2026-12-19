@@ -1,0 +1,87 @@
+{
+  "description": "Email a receipt when Stripe reports a successful charge.",
+  "tags": ["webhook", "stripe", "email"],
+  "workflow": {
+    "version": 1,
+    "name": "Stripe charge receipt",
+    "nodes": [
+      {
+        "id": "n1",
+        "name": "Stripe webhook",
+        "type": "webhookTrigger",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "parameters": {
+          "path": "stripe",
+          "method": "POST"
+        }
+      },
+      {
+        "id": "n2",
+        "name": "Charge succeeded?",
+        "type": "if",
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "parameters": {
+          "conditions": [
+            {
+              "left": "{{ $json.body.type }}",
+              "operator": "eq",
+              "right": "charge.succeeded",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n3",
+        "name": "Send receipt",
+        "type": "resend.sendEmail",
+        "position": {
+          "x": 600,
+          "y": 0
+        },
+        "parameters": {
+          "credential": "",
+          "from": "Billing <billing@yourdomain.com>",
+          "to": ["{{ $json.body.data.object.billing_details.email }}"],
+          "subject": "Your receipt",
+          "text": "Thanks! We received {{ ($json.body.data.object.amount / 100).toFixed(2) }} {{ $json.body.data.object.currency.toUpperCase() }}."
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "n1",
+        "sourcePort": "main",
+        "target": "n2",
+        "targetPort": 0
+      },
+      {
+        "source": "n2",
+        "sourcePort": "true",
+        "target": "n3",
+        "targetPort": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "note1",
+        "text": "**Setup**\n\n- In Stripe, add a webhook endpoint `<your url>/webhook/stripe` for `charge.succeeded`\n- Add a Resend key and sender on *Send receipt*\n- For production, set the webhook's HMAC check to Stripe's signing secret",
+        "position": {
+          "x": 0,
+          "y": -220
+        },
+        "size": {
+          "width": 320,
+          "height": 180
+        },
+        "color": "yellow"
+      }
+    ]
+  }
+}

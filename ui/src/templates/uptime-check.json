@@ -1,0 +1,80 @@
+{
+  "description": "Request a URL every five minutes and alert Slack when it fails.",
+  "tags": ["schedule", "http", "slack", "monitoring"],
+  "workflow": {
+    "version": 1,
+    "name": "Uptime check",
+    "nodes": [
+      {
+        "id": "n1",
+        "name": "Every 5 minutes",
+        "type": "scheduleTrigger",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "parameters": {
+          "interval": 300
+        }
+      },
+      {
+        "id": "n2",
+        "name": "Check site",
+        "type": "httpRequest",
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "parameters": {
+          "url": "https://example.com",
+          "method": "GET",
+          "timeoutMs": 10000
+        },
+        "onError": "errorPort"
+      },
+      {
+        "id": "n3",
+        "name": "Alert",
+        "type": "slack.postMessage",
+        "position": {
+          "x": 600,
+          "y": 0
+        },
+        "parameters": {
+          "credential": "",
+          "channel": "#alerts",
+          "text": ":rotating_light: https://example.com is down: {{ $json.error.message }}"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "n1",
+        "sourcePort": "main",
+        "target": "n2",
+        "targetPort": 0
+      },
+      {
+        "source": "n2",
+        "sourcePort": "error",
+        "target": "n3",
+        "targetPort": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "note1",
+        "text": "**Setup**\n\n- Set the URL on *Check site*\n- Failures (errors, timeouts, non-2xx) leave by the `error` port\n- Add a Slack token on *Alert*, then activate",
+        "position": {
+          "x": 0,
+          "y": -220
+        },
+        "size": {
+          "width": 320,
+          "height": 180
+        },
+        "color": "yellow"
+      }
+    ]
+  }
+}
